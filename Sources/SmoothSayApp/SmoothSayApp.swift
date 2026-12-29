@@ -2,56 +2,90 @@ import AppKit
 import SmoothSayCore
 import SwiftUI
 
-/// Entry point for the SmoothSay macOS menu-bar application.
+/// Entry point for the SmoothSay macOS menu-bar and settings application.
 @main
 struct SmoothSayApp: App {
     @State private var viewModel = AppViewModel()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         MenuBarExtra("SmoothSay", systemImage: viewModel.menuBarIconName) {
-            Text(viewModel.statusText)
-                .foregroundStyle(.secondary)
-
-            Divider()
-
-            if !viewModel.permissions.microphoneAuthorized {
-                Button("Grant Microphone Access…") {
-                    Task {
-                        await viewModel.resolveMicrophonePermission()
-                    }
-                }
-            }
-
-            if !viewModel.permissions.accessibilityTrusted {
-                Button("Grant Accessibility Access…") {
-                    viewModel.permissions.openAccessibilitySettings()
-                }
-            }
-
-            Button("Refresh Permissions") {
-                viewModel.refreshPermissionsAndSyncMonitor()
-            }
-
-            Divider()
-
-            Text("Hotkey: \(viewModel.hotkeyDisplayName)")
-                .foregroundStyle(.secondary)
-
-            Toggle("Enabled", isOn: $viewModel.isEnabled)
-
-            Divider()
-
-            Text(versionText)
-                .foregroundStyle(.secondary)
-
-            Divider()
-
-            Button("Quit SmoothSay") {
-                viewModel.shutdown()
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
+            MenuBarContentView(viewModel: viewModel)
         }
+        .onChange(of: viewModel.shouldAutoOpenMainWindow) { _, shouldOpen in
+            guard shouldOpen else { return }
+            viewModel.consumeAutoOpenRequest()
+            viewModel.openMainWindow(using: openWindow)
+        }
+
+        Window("SmoothSay", id: AppViewModel.mainWindowID) {
+            MainWindowView(viewModel: viewModel)
+        }
+        .defaultSize(width: 820, height: 580)
+    }
+}
+
+private struct MenuBarContentView: View {
+    @Bindable var viewModel: AppViewModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(viewModel.statusText)
+            .foregroundStyle(.secondary)
+
+        Divider()
+
+        Button("Open SmoothSay…") {
+            viewModel.openMainWindow(using: openWindow)
+        }
+        .keyboardShortcut(",")
+
+        if !viewModel.permissions.microphoneAuthorized {
+            Button("Grant Microphone Access…") {
+                Task {
+                    await viewModel.resolveMicrophonePermission()
+                }
+            }
+        }
+
+        if !viewModel.permissions.accessibilityTrusted {
+            Button("Grant Accessibility Access…") {
+                viewModel.requestAccessibilityAccess()
+            }
+        }
+
+        if viewModel.downloadedModelIDs.isEmpty {
+            Button("Download Whisper Model…") {
+                viewModel.openMainWindow(tab: .models, using: openWindow)
+            }
+        }
+
+        Button("Refresh Permissions") {
+            viewModel.refreshPermissionsAndSyncMonitor()
+        }
+
+        Divider()
+
+        Text("Hotkey: \(viewModel.hotkeyDisplayName)")
+            .foregroundStyle(.secondary)
+
+        Text("Model: \(viewModel.activeModelSummary)")
+            .foregroundStyle(.secondary)
+
+        Toggle("Enabled", isOn: $viewModel.isEnabled)
+
+        Divider()
+
+        Text(versionText)
+            .foregroundStyle(.secondary)
+
+        Divider()
+
+        Button("Quit SmoothSay") {
+            viewModel.shutdown()
+            NSApplication.shared.terminate(nil)
+        }
+        .keyboardShortcut("q")
     }
 
     private var versionText: String {

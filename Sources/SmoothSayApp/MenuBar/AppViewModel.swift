@@ -1,73 +1,184 @@
 import AppKit
 import Foundation
 import Observation
+import os
 import SmoothSayCore
+import SwiftUI
 
-/// Coordinates global hotkey events, audio capture, permission monitoring, and
-/// the non-activating floating HUD for Phase 1 dictation capture.
+/// Coordinates global hotkeys, `DictationOrchestrator`, `ModelManager`, permissions,
+/// settings persistence, and the non-activating floating HUD.
 @MainActor
 @Observable
 final class AppViewModel {
-    private enum Timing {
+    static let mainWindowID = "main"
+
+    enum Timing {
         static let donePreviewDuration: Duration = .milliseconds(1_400)
-        static let errorPreviewDuration: Duration = .milliseconds(2_400)
+        static let errorPreviewDuration: Duration = .milliseconds(2_800)
         static let permissionPollInterval: Duration = .milliseconds(1_500)
     }
 
-    private(set) var state: DictationState = .idle
+    var state: DictationState = .idle
     let permissions: PermissionsMonitor
+
+    var selectedTab: MainWindowTab = .overview
+    private(set) var shouldAutoOpenMainWindow = false
+
     var hotkeyConfig: HotkeyConfig {
-        didSet { hotkeyMonitor.updateBinding(hotkeyConfig) }
+        didSet {
+            guard hotkeyConfig != oldValue else { return }
+            AppSettingsStore.saveHotkeyConfig(hotkeyConfig, to: userDefaults)
+            hotkeyMonitor.updateBinding(hotkeyConfig)
+        }
     }
+
+    var selectedModelID: String {
+        didSet {
+            guard selectedModelID != oldValue else { return }
+            let updatedModelID = selectedModelID
+            AppSettingsStore.saveSelectedModelID(updatedModelID, to: userDefaults)
+            selectedModelLock.withLock { $0 = updatedModelID }
+            Task { [whisperAdapter] in
+                await whisperAdapter.unload()
+            }
+        }
+    }
+
+    var selectedLanguage: DictationLanguage {
+        didSet {
+            guard selectedLanguage != oldValue else { return }
+            let updatedLanguage = selectedLanguage
+            AppSettingsStore.saveLanguage(updatedLanguage, to: userDefaults)
+            languageLock.withLock { $0 = updatedLanguage }
+        }
+    }
+
     var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
+            AppSettingsStore.saveIsEnabled(isEnabled, to: userDefaults)
             handleEnabledChange()
         }
     }
 
-    private let hotkeyMonitor: HotkeyMonitor
-    private let audioCapture: AudioCapture
-    private let hudPanel: FloatingHUDPanel
+    var downloadedModelIDs: Set<String> = []
+    var downloadProgressByModelID: [String: Double] = [:]
+    var downloadTasks: [String: Task<Void, Never>] = [:]
+    var modelActionError: String?
+
+    let modelManager: ModelManager
+    let whisperAdapter: WhisperCppAdapter
+    let hotkeyMonitor: HotkeyMonitor
+    let orchestrator: DictationOrchestrator
+    let hudPanel: FloatingHUDPanel
+
+    private let userDefaults: UserDefaults
+    private let selectedModelLock: OSAllocatedUnfairLock<String>
+    private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
 
     private var isStarted = false
-    private var isMonitorRunning = false
-    private var hasReportedMonitorStartFailure = false
-    private var captureSessionID: UInt64 = 0
-    private var pendingCancelTask: Task<Void, Never>?
-    private var hotkeyEventsTask: Task<Void, Never>?
-    private var rmsStreamTask: Task<Void, Never>?
-    private var hudDismissTask: Task<Void, Never>?
-    private var permissionWatchTask: Task<Void, Never>?
+    private var hasCheckedInitialSetup = false
+    var isMonitorRunning = false
+    var hasReportedMonitorStartFailure = false
+    var hotkeyEventsTask: Task<Void, Never>?
+    var orchestratorStateTask: Task<Void, Never>?
+    var hudDismissTask: Task<Void, Never>?
+    var permissionWatchTask: Task<Void, Never>?
     private var appActivationObserver: NSObjectProtocol?
     private var appTerminationObserver: NSObjectProtocol?
 
     init(
         permissions: PermissionsMonitor = PermissionsMonitor(),
-        hotkeyConfig: HotkeyConfig = HotkeyConfig(),
-        isEnabled: Bool = true
+        userDefaults: UserDefaults = .standard,
+        modelManager: ModelManager = ModelManager()
     ) {
         self.permissions = permissions
-        self.hotkeyConfig = hotkeyConfig
-        self.isEnabled = isEnabled
-        self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: hotkeyConfig)
-        self.audioCapture = AudioCapture(adapter: AVAudioEngineAdapter())
+        self.userDefaults = userDefaults
+        self.modelManager = modelManager
+
+        let initialHotkey = AppSettingsStore.loadHotkeyConfig(from: userDefaults)
+        let initialModelID = AppSettingsStore.loadSelectedModelID(from: userDefaults)
+        let initialLanguage = AppSettingsStore.loadLanguage(from: userDefaults)
+        let initialEnabled = AppSettingsStore.loadIsEnabled(from: userDefaults)
+
+        self.hotkeyConfig = initialHotkey
+        self.selectedModelID = initialModelID
+        self.selectedLanguage = initialLanguage
+        self.isEnabled = initialEnabled
+
+        let modelLock = OSAllocatedUnfairLock(initialState: initialModelID)
+        let langLock = OSAllocatedUnfairLock(initialState: initialLanguage)
+        self.selectedModelLock = modelLock
+        self.languageLock = langLock
+
+        let audioCapture = AudioCapture(adapter: AVAudioEngineAdapter())
+        let whisperAdapter = WhisperCppAdapter(modelURLProvider: {
+            let preferredID = modelLock.withLock { $0 }
+            if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
+               await modelManager.isDownloaded(preferred) {
+                return await modelManager.localURL(for: preferred)
+            }
+            if let fallback = await modelManager.downloadedModels().first {
+                return await modelManager.localURL(for: fallback)
+            }
+            return nil
+        })
+
+        self.whisperAdapter = whisperAdapter
+        self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: initialHotkey)
+        self.orchestrator = DictationOrchestrator(
+            audioCapture: audioCapture,
+            primarySTT: whisperAdapter,
+            textInjector: SystemTextInjector(),
+            contextProvider: {
+                STTContext(languageHint: langLock.withLock { $0.sttLanguageHint })
+            }
+        )
         self.hudPanel = FloatingHUDPanel()
         startIfNeeded()
     }
 
-    /// Starts permission observation and global hotkey monitoring when enabled.
+    /// Starts permission observation, orchestrator state forwarding, and global hotkey monitoring.
     func startIfNeeded() {
         guard !isStarted else { return }
         isStarted = true
 
+        orchestratorStateTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for await newState in self.orchestrator.stateStream {
+                guard !Task.isCancelled else { break }
+                self.handleOrchestratorState(newState)
+            }
+        }
+
         appActivationObserver = observeNotification(NSApplication.didBecomeActiveNotification) { viewModel in
             viewModel.refreshPermissionsAndSyncMonitor()
+            Task { @MainActor [weak viewModel] in
+                await viewModel?.refreshDownloadedModels()
+            }
         }
         appTerminationObserver = observeNotification(NSApplication.willTerminateNotification) { viewModel in
             viewModel.shutdown()
         }
+
         refreshPermissionsAndSyncMonitor()
+        Task { @MainActor [weak self] in
+            await self?.performInitialSetupCheck()
+        }
+    }
+
+    /// Activates the app and opens the main SmoothSay window, optionally focusing a specific tab.
+    func openMainWindow(tab: MainWindowTab? = nil, using openWindow: OpenWindowAction) {
+        if let tab {
+            selectedTab = tab
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: Self.mainWindowID)
+    }
+
+    /// Marks a pending automatic window-open trigger as handled.
+    func consumeAutoOpenRequest() {
+        shouldAutoOpenMainWindow = false
     }
 
     /// Refreshes permissions and triggers microphone access request or opens Settings.
@@ -82,13 +193,19 @@ final class AppViewModel {
         syncMonitorState()
     }
 
+    /// Triggers the native macOS Accessibility prompt and refreshes monitor state.
+    func requestAccessibilityAccess() {
+        permissions.requestAccessibilityPrompt()
+        syncMonitorState()
+    }
+
     /// Refreshes permissions and ensures hotkey monitoring reflects current trust state.
     func refreshPermissionsAndSyncMonitor() {
         permissions.refresh()
         syncMonitorState()
     }
 
-    /// Cancels all active tasks, stops capture and hotkey monitoring, and hides the HUD.
+    /// Cancels all active tasks, stops capture/orchestrator/hotkey monitoring, and hides the HUD.
     func shutdown() {
         if let observer = appActivationObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -98,258 +215,34 @@ final class AppViewModel {
             NotificationCenter.default.removeObserver(observer)
             appTerminationObserver = nil
         }
+
+        cancelAllModelDownloads()
+        orchestratorStateTask?.cancel()
+        orchestratorStateTask = nil
         stopActiveWork(hideHUD: true)
         permissionWatchTask?.cancel()
         permissionWatchTask = nil
-    }
-}
 
-private extension AppViewModel {
-    func handleEnabledChange() {
-        hasReportedMonitorStartFailure = false
-        if isEnabled {
-            refreshPermissionsAndSyncMonitor()
-        } else {
-            stopActiveWork(hideHUD: true)
-            permissionWatchTask?.cancel()
-            permissionWatchTask = nil
-            state = .idle
+        Task { [whisperAdapter] in
+            await whisperAdapter.unload()
         }
     }
 
-    private var shouldWatchPermissions: Bool {
-        !permissions.allRequiredGranted || (permissions.accessibilityTrusted && !isMonitorRunning)
-    }
+    private func performInitialSetupCheck() async {
+        await refreshDownloadedModels()
+        guard !hasCheckedInitialSetup else { return }
+        hasCheckedInitialSetup = true
 
-    func syncMonitorState() {
-        guard isEnabled else { return }
-        if permissions.accessibilityTrusted {
-            startHotkeyMonitorIfNeeded()
-        } else {
-            hasReportedMonitorStartFailure = false
-            stopHotkeyMonitor()
-        }
-
-        if shouldWatchPermissions {
-            startPermissionWatchIfNeeded()
-        } else {
-            permissionWatchTask?.cancel()
-            permissionWatchTask = nil
+        if !permissions.allRequiredGranted {
+            selectedTab = .permissions
+            shouldAutoOpenMainWindow = true
+        } else if downloadedModelIDs.isEmpty {
+            selectedTab = .models
+            shouldAutoOpenMainWindow = true
         }
     }
 
-    func startPermissionWatchIfNeeded() {
-        guard permissionWatchTask == nil else { return }
-        permissionWatchTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Timing.permissionPollInterval)
-                guard !Task.isCancelled, let self else { break }
-                self.permissions.refresh()
-                self.syncMonitorState()
-                if !self.shouldWatchPermissions {
-                    break
-                }
-            }
-        }
-    }
-
-    func startHotkeyMonitorIfNeeded() {
-        guard isEnabled, !isMonitorRunning else { return }
-        do {
-            try hotkeyMonitor.start()
-            isMonitorRunning = true
-            hasReportedMonitorStartFailure = false
-            let stream = hotkeyMonitor.events
-            hotkeyEventsTask?.cancel()
-            hotkeyEventsTask = Task { @MainActor [weak self] in
-                for await action in stream {
-                    guard !Task.isCancelled, let self else { break }
-                    await self.handleHotkeyAction(action)
-                }
-            }
-        } catch {
-            isMonitorRunning = false
-            if !hasReportedMonitorStartFailure {
-                hasReportedMonitorStartFailure = true
-                presentTransientError(.accessibilityPermissionDenied)
-            }
-        }
-    }
-
-    func stopHotkeyMonitor() {
-        hotkeyEventsTask?.cancel()
-        hotkeyEventsTask = nil
-        if isMonitorRunning {
-            hotkeyMonitor.stop()
-            isMonitorRunning = false
-        }
-    }
-
-    func clearTransientTasks() {
-        rmsStreamTask?.cancel()
-        rmsStreamTask = nil
-        hudDismissTask?.cancel()
-        hudDismissTask = nil
-    }
-
-    @discardableResult
-    func enqueueCaptureCancel() -> (sessionID: UInt64, task: Task<Void, Never>) {
-        captureSessionID &+= 1
-        let sessionID = captureSessionID
-        let previousCancel = pendingCancelTask
-        let cancelTask = Task { [audioCapture] in
-            await previousCancel?.value
-            await audioCapture.cancelCapture()
-        }
-        pendingCancelTask = cancelTask
-        return (sessionID, cancelTask)
-    }
-
-    func stopActiveWork(hideHUD: Bool) {
-        stopHotkeyMonitor()
-        clearTransientTasks()
-        enqueueCaptureCancel()
-        state = .idle
-        if hideHUD { hudPanel.hide() }
-    }
-
-    func handleHotkeyAction(_ action: HotkeyAction) async {
-        guard isEnabled else { return }
-        switch action {
-        case .holdStart:
-            guard !state.isActive else { return }
-            await beginRecording()
-        case .holdEnd:
-            guard case .recording = state else { return }
-            await finishRecording()
-        case .doubleTapToggle:
-            if case .recording = state {
-                await finishRecording()
-            } else if !state.isActive {
-                await beginRecording()
-            }
-        case .cancel:
-            await cancelRecording()
-        }
-    }
-
-    func beginRecording() async {
-        hudDismissTask?.cancel()
-        hudDismissTask = nil
-
-        guard await ensureMicrophoneAuthorizedForRecording() else {
-            return
-        }
-
-        await pendingCancelTask?.value
-        guard !Task.isCancelled, isEnabled else { return }
-
-        captureSessionID &+= 1
-        let sessionID = captureSessionID
-
-        do {
-            let levelStream = try await audioCapture.startCapture()
-            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else {
-                if captureSessionID == sessionID {
-                    await audioCapture.cancelCapture()
-                }
-                return
-            }
-            state = .recording(level: 0)
-            hudPanel.show(with: state)
-            startRMSStream(levelStream)
-        } catch {
-            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
-            presentCaptureError(error)
-        }
-    }
-
-    func ensureMicrophoneAuthorizedForRecording() async -> Bool {
-        permissions.refresh()
-        syncMonitorState()
-        if permissions.microphoneAuthorized {
-            return true
-        }
-        if permissions.canPromptMicrophoneDirectly {
-            let granted = await permissions.requestMicrophoneAccess()
-            guard !Task.isCancelled, isEnabled else { return false }
-            syncMonitorState()
-            if granted {
-                if !state.isActive {
-                    state = .idle
-                    hudPanel.hide()
-                }
-            } else {
-                presentTransientError(.microphonePermissionDenied)
-            }
-            return false
-        }
-        presentTransientError(.microphonePermissionDenied)
-        return false
-    }
-
-    func startRMSStream(_ levelStream: AsyncStream<Float>) {
-        rmsStreamTask?.cancel()
-        rmsStreamTask = Task { @MainActor [weak self] in
-            for await level in levelStream {
-                guard !Task.isCancelled, let self else { break }
-                if case .recording = self.state {
-                    self.state = .recording(level: level)
-                    self.hudPanel.show(with: self.state)
-                }
-            }
-        }
-    }
-
-    func finishRecording() async {
-        let sessionID = captureSessionID
-        rmsStreamTask?.cancel()
-        rmsStreamTask = nil
-        do {
-            let buffer = try await audioCapture.stopCapture()
-            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
-            state = .done(preview: String(format: "Recorded %.1fs", buffer.duration))
-            hudPanel.show(with: state)
-            scheduleHUDDismiss(after: Timing.donePreviewDuration)
-        } catch {
-            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
-            presentCaptureError(error)
-        }
-    }
-
-    func cancelRecording() async {
-        clearTransientTasks()
-        let (sessionID, cancelTask) = enqueueCaptureCancel()
-        await cancelTask.value
-        guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
-        state = .idle
-        hudPanel.hide()
-    }
-
-    func presentCaptureError(_ error: Error) {
-        let dictationError = (error as? DictationError)
-            ?? .audioCaptureFailed(error.localizedDescription)
-        presentTransientError(dictationError)
-    }
-
-    func presentTransientError(_ error: DictationError) {
-        state = .error(error)
-        hudPanel.show(with: state)
-        scheduleHUDDismiss(after: Timing.errorPreviewDuration)
-    }
-
-    func scheduleHUDDismiss(after delay: Duration) {
-        hudDismissTask?.cancel()
-        hudDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self else { return }
-            self.state = .idle
-            self.hudPanel.hide()
-            self.hudDismissTask = nil
-        }
-    }
-
-    func observeNotification(
+    private func observeNotification(
         _ name: Notification.Name,
         handler: @escaping @MainActor (AppViewModel) -> Void
     ) -> NSObjectProtocol {

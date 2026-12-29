@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 import AVFoundation
 import Observation
 
@@ -35,6 +35,22 @@ final class PermissionsMonitor {
         let granted = await AVCaptureDevice.requestAccess(for: .audio)
         refresh()
         return granted
+    }
+
+    /// Prompts macOS to display the Accessibility permission dialog and register
+    /// SmoothSay in Privacy & Security > Accessibility, then refreshes state.
+    @discardableResult
+    func requestAccessibilityPrompt() -> Bool {
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        let options = [promptKey: true] as CFDictionary
+        let trusted = AXIsProcessTrustedWithOptions(options)
+        refresh()
+        return trusted
+    }
+
+    /// Reveals the running SmoothSay application bundle in Finder for easy drag-and-drop.
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     /// Opens System Settings directly to Privacy & Security > Accessibility.

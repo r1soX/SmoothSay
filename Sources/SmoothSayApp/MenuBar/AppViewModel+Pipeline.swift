@@ -1,0 +1,210 @@
+import Foundation
+import SmoothSayCore
+
+extension AppViewModel {
+    func handleEnabledChange() {
+        hasReportedMonitorStartFailure = false
+        if isEnabled {
+            refreshPermissionsAndSyncMonitor()
+        } else {
+            stopActiveWork(hideHUD: true)
+            permissionWatchTask?.cancel()
+            permissionWatchTask = nil
+            state = .idle
+        }
+    }
+
+    private var shouldWatchPermissions: Bool {
+        !permissions.allRequiredGranted || (permissions.accessibilityTrusted && !isMonitorRunning)
+    }
+
+    func syncMonitorState() {
+        guard isEnabled else { return }
+        if permissions.accessibilityTrusted {
+            startHotkeyMonitorIfNeeded()
+        } else {
+            hasReportedMonitorStartFailure = false
+            stopHotkeyMonitor()
+        }
+
+        if shouldWatchPermissions {
+            startPermissionWatchIfNeeded()
+        } else {
+            permissionWatchTask?.cancel()
+            permissionWatchTask = nil
+        }
+    }
+
+    func startPermissionWatchIfNeeded() {
+        guard permissionWatchTask == nil else { return }
+        permissionWatchTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Timing.permissionPollInterval)
+                guard !Task.isCancelled, let self else { break }
+                self.permissions.refresh()
+                self.syncMonitorState()
+                if !self.shouldWatchPermissions {
+                    break
+                }
+            }
+            if let self {
+                self.permissionWatchTask = nil
+            }
+        }
+    }
+
+    func startHotkeyMonitorIfNeeded() {
+        guard isEnabled, !isMonitorRunning else { return }
+        do {
+            try hotkeyMonitor.start()
+            isMonitorRunning = true
+            hasReportedMonitorStartFailure = false
+            let stream = hotkeyMonitor.events
+            hotkeyEventsTask?.cancel()
+            hotkeyEventsTask = Task { @MainActor [weak self] in
+                for await action in stream {
+                    guard !Task.isCancelled, let self else { break }
+                    await self.handleHotkeyAction(action)
+                }
+            }
+        } catch {
+            isMonitorRunning = false
+            if !hasReportedMonitorStartFailure {
+                hasReportedMonitorStartFailure = true
+                presentTransientError(.accessibilityPermissionDenied)
+            }
+        }
+    }
+
+    func stopHotkeyMonitor() {
+        hotkeyEventsTask?.cancel()
+        hotkeyEventsTask = nil
+        if isMonitorRunning {
+            hotkeyMonitor.stop()
+            isMonitorRunning = false
+        }
+    }
+
+    func stopActiveWork(hideHUD: Bool) {
+        stopHotkeyMonitor()
+        hudDismissTask?.cancel()
+        hudDismissTask = nil
+        Task { [orchestrator] in
+            await orchestrator.cancel()
+        }
+        state = .idle
+        if hideHUD {
+            hudPanel.hide()
+        }
+    }
+
+    func handleHotkeyAction(_ action: HotkeyAction) async {
+        guard isEnabled else { return }
+
+        switch action {
+        case .holdStart:
+            guard !state.isActive else { return }
+            guard await preflightDictationStart() else { return }
+            await orchestrator.handle(.holdStart)
+        case .doubleTapToggle:
+            if !state.isActive {
+                guard await preflightDictationStart() else { return }
+            }
+            await orchestrator.handle(.doubleTapToggle)
+        case .holdEnd:
+            await orchestrator.handle(.holdEnd)
+        case .cancel:
+            if !state.isActive, state != .idle {
+                hudDismissTask?.cancel()
+                hudDismissTask = nil
+                state = .idle
+                hudPanel.hide()
+            }
+            await orchestrator.handle(.cancel)
+        }
+    }
+
+    func handleOrchestratorState(_ newState: DictationState) {
+        hudDismissTask?.cancel()
+        hudDismissTask = nil
+
+        state = newState
+        switch newState {
+        case .idle:
+            hudPanel.hide()
+        case .recording, .transcribing, .polishing, .inserting:
+            hudPanel.show(with: newState)
+        case .done:
+            hudPanel.show(with: newState)
+            scheduleHUDDismiss(after: Timing.donePreviewDuration)
+        case .error:
+            hudPanel.show(with: newState)
+            scheduleHUDDismiss(after: Timing.errorPreviewDuration)
+        }
+    }
+
+    private func preflightDictationStart() async -> Bool {
+        hudDismissTask?.cancel()
+        hudDismissTask = nil
+
+        guard await ensureMicrophoneAuthorizedForRecording() else {
+            return false
+        }
+        guard await ensureModelAvailableForDictation() else {
+            return false
+        }
+        return true
+    }
+
+    private func ensureMicrophoneAuthorizedForRecording() async -> Bool {
+        permissions.refresh()
+        syncMonitorState()
+        if permissions.microphoneAuthorized {
+            return true
+        }
+        if permissions.canPromptMicrophoneDirectly {
+            let granted = await permissions.requestMicrophoneAccess()
+            guard !Task.isCancelled, isEnabled else { return false }
+            syncMonitorState()
+            if granted {
+                if !state.isActive {
+                    state = .idle
+                    hudPanel.hide()
+                }
+            } else {
+                presentTransientError(.microphonePermissionDenied)
+            }
+            return false
+        }
+        presentTransientError(.microphonePermissionDenied)
+        return false
+    }
+
+    private func ensureModelAvailableForDictation() async -> Bool {
+        await refreshDownloadedModels()
+        guard !downloadedModelIDs.isEmpty else {
+            presentTransientError(.transcriptionFailed(
+                "No Whisper model downloaded. Open SmoothSay → Models to download one."
+            ))
+            return false
+        }
+        return true
+    }
+
+    func presentTransientError(_ error: DictationError) {
+        state = .error(error)
+        hudPanel.show(with: state)
+        scheduleHUDDismiss(after: Timing.errorPreviewDuration)
+    }
+
+    private func scheduleHUDDismiss(after delay: Duration) {
+        hudDismissTask?.cancel()
+        hudDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.state = .idle
+            self.hudPanel.hide()
+            self.hudDismissTask = nil
+        }
+    }
+}

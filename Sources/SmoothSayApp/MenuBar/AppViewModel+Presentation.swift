@@ -1,6 +1,25 @@
 import SmoothSayCore
 
 extension AppViewModel {
+    var activeModelDescriptor: WhisperModelDescriptor? {
+        if downloadedModelIDs.contains(selectedModelID),
+           let selected = WhisperModelDescriptor.catalog.first(where: { $0.id == selectedModelID }) {
+            return selected
+        }
+        return WhisperModelDescriptor.catalog.first(where: { downloadedModelIDs.contains($0.id) })
+    }
+
+    var activeModelSummary: String {
+        if let active = activeModelDescriptor {
+            return active.displayName
+        }
+        return "None downloaded"
+    }
+
+    var isReadyForDictation: Bool {
+        isEnabled && permissions.allRequiredGranted && !downloadedModelIDs.isEmpty
+    }
+
     var hotkeyDisplayName: String {
         switch hotkeyConfig.trigger {
         case .rightOption:
@@ -8,7 +27,7 @@ extension AppViewModel {
         case .leftOption:
             return "Left Option"
         case .fn:
-            return "Fn"
+            return "Fn (🌐)"
         case let .custom(keyCode, modifiers):
             let modifierNames: [(HotkeyModifiers, String)] = [
                 (.control, "Control"), (.option, "Option"),
@@ -25,6 +44,7 @@ extension AppViewModel {
         case .idle:
             if !permissions.accessibilityTrusted { return "Status: Needs Accessibility" }
             if !permissions.microphoneAuthorized { return "Status: Needs Microphone" }
+            if downloadedModelIDs.isEmpty { return "Status: Needs Whisper Model" }
             return "Status: Ready"
         case .recording: return "Status: Recording…"
         case .transcribing: return "Status: Transcribing…"
