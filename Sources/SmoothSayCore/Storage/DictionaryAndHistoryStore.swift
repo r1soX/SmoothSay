@@ -1,8 +1,6 @@
 import Foundation
 import SQLite3
 
-private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-
 /// Errors thrown by ``DictionaryAndHistoryStore``.
 public enum DictionaryAndHistoryStoreError: Error, Sendable, Equatable, LocalizedError {
     case failedToOpenDatabase(String)
@@ -50,116 +48,46 @@ public struct DictationHistoryEntry: Sendable, Equatable, Codable, Identifiable 
     }
 }
 
-private final class SQLiteHandle: @unchecked Sendable {
-    let pointer: OpaquePointer
-
-    init(databaseURL: URL) throws {
-        let parentDir = databaseURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
-
-        var rawPointer: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-        let openResult = sqlite3_open_v2(databaseURL.path, &rawPointer, flags, nil)
-        guard openResult == SQLITE_OK, let opened = rawPointer else {
-            let message = rawPointer.map { String(cString: sqlite3_errmsg($0)) } ?? "Unknown SQLite error"
-            if let rawPointer {
-                sqlite3_close_v2(rawPointer)
-            }
-            throw DictionaryAndHistoryStoreError.failedToOpenDatabase(message)
-        }
-        self.pointer = opened
-        try configureAndMigrate()
-    }
-
-    deinit {
-        sqlite3_close_v2(pointer)
-    }
-
-    func execute(_ sql: String) throws {
-        var errorMessage: UnsafeMutablePointer<CChar>?
-        let result = sqlite3_exec(pointer, sql, nil, nil, &errorMessage)
-        if result != SQLITE_OK {
-            let message = errorMessage.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(pointer))
-            sqlite3_free(errorMessage)
-            throw DictionaryAndHistoryStoreError.sqliteError(code: result, message: message)
-        }
-    }
-
-    func prepare(_ sql: String) throws -> OpaquePointer {
-        var statement: OpaquePointer?
-        let result = sqlite3_prepare_v2(pointer, sql, -1, &statement, nil)
-        guard result == SQLITE_OK, let statement else {
-            throw makeError(code: result)
-        }
-        return statement
-    }
-
-    func stepDone(_ statement: OpaquePointer) throws {
-        let result = sqlite3_step(statement)
-        guard result == SQLITE_DONE else {
-            throw makeError(code: result)
-        }
-    }
-
-    func bindText(_ value: String, at index: Int32, in statement: OpaquePointer) {
-        sqlite3_bind_text(statement, index, value, -1, sqliteTransient)
-    }
-
-    func bindOptionalText(_ value: String?, at index: Int32, in statement: OpaquePointer) {
-        if let value {
-            bindText(value, at: index, in: statement)
-        } else {
-            sqlite3_bind_null(statement, index)
-        }
-    }
-
-    func columnText(at index: Int32, in statement: OpaquePointer) -> String? {
-        guard sqlite3_column_type(statement, index) != SQLITE_NULL,
-              let cString = sqlite3_column_text(statement, index)
-        else {
-            return nil
-        }
-        return String(cString: cString)
-    }
-
-    func makeError(code: Int32) -> DictionaryAndHistoryStoreError {
-        .sqliteError(code: code, message: String(cString: sqlite3_errmsg(pointer)))
-    }
-
-    private func configureAndMigrate() throws {
-        try execute("PRAGMA busy_timeout=2000;")
-        try execute("PRAGMA journal_mode=WAL;")
-        try execute("""
-            CREATE TABLE IF NOT EXISTS dictionary_entries (
-                id TEXT PRIMARY KEY,
-                term TEXT NOT NULL,
-                replacement TEXT,
-                created_at REAL NOT NULL
-            );
-            """)
-        try execute("""
-            CREATE TABLE IF NOT EXISTS dictation_history (
-                id TEXT PRIMARY KEY,
-                created_at REAL NOT NULL,
-                raw_text TEXT NOT NULL,
-                final_text TEXT NOT NULL,
-                used_ai INTEGER NOT NULL,
-                app_name TEXT,
-                app_bundle_id TEXT
-            );
-            """)
-        try execute("""
-            CREATE INDEX IF NOT EXISTS idx_dictation_history_created_at
-            ON dictation_history(created_at DESC);
-            """)
-    }
-}
-
 /// SQLite3-backed persistence for user dictionary terms and dictation history.
 public actor DictionaryAndHistoryStore {
     public static let defaultMaxHistoryEntries = 200
+    public static let supportedSchemaVersion = 1
+
+    public static let schemaMigrations: [DatabaseMigration] = [
+        DatabaseMigration(
+            version: 1,
+            name: "initial_dictionary_and_history",
+            statements: [
+                """
+                CREATE TABLE IF NOT EXISTS dictionary_entries (
+                    id TEXT PRIMARY KEY,
+                    term TEXT NOT NULL,
+                    replacement TEXT,
+                    created_at REAL NOT NULL
+                );
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS dictation_history (
+                    id TEXT PRIMARY KEY,
+                    created_at REAL NOT NULL,
+                    raw_text TEXT NOT NULL,
+                    final_text TEXT NOT NULL,
+                    used_ai INTEGER NOT NULL,
+                    app_name TEXT,
+                    app_bundle_id TEXT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_dictation_history_created_at
+                ON dictation_history(created_at DESC);
+                """
+            ]
+        )
+    ]
 
     public let databaseURL: URL
+    public nonisolated let isReadOnlyDowngrade: Bool
+    public nonisolated let schemaVersion: Int
     private let maxHistoryEntries: Int
     private let db: SQLiteHandle
 
@@ -178,15 +106,33 @@ public actor DictionaryAndHistoryStore {
         maxHistoryEntries: Int = defaultMaxHistoryEntries
     ) throws {
         let resolvedURL = databaseURL ?? Self.defaultDatabaseURL()
+        let outcome = try MigrationRunner.migrate(
+            databaseURL: resolvedURL,
+            migrations: Self.schemaMigrations,
+            maxBackups: 3,
+            allowReadOnlyDowngrade: true
+        )
         self.databaseURL = resolvedURL
+        self.isReadOnlyDowngrade = outcome.isReadOnlyDowngrade
+        self.schemaVersion = outcome.currentVersion
         self.maxHistoryEntries = max(1, maxHistoryEntries)
-        self.db = try SQLiteHandle(databaseURL: resolvedURL)
+        self.db = try SQLiteHandle(databaseURL: resolvedURL, readOnly: outcome.isReadOnlyDowngrade)
+    }
+
+    private func ensureWritable() throws {
+        if isReadOnlyDowngrade {
+            throw MigrationError.downgradeDetected(
+                stored: schemaVersion,
+                supported: Self.supportedSchemaVersion
+            )
+        }
     }
 
     // MARK: - Dictionary CRUD
 
     /// Adds or updates a validated ``DictionaryEntry``.
     public func addDictionaryEntry(_ entry: DictionaryEntry) throws {
+        try ensureWritable()
         let sql = """
             INSERT OR REPLACE INTO dictionary_entries (id, term, replacement, created_at)
             VALUES (?, ?, ?, ?);
@@ -204,6 +150,7 @@ public actor DictionaryAndHistoryStore {
     /// Validates and persists a dictionary term and optional canonical replacement.
     @discardableResult
     public func addDictionaryEntry(term: String, replacement: String? = nil) throws -> DictionaryEntry {
+        try ensureWritable()
         guard let entry = DictionaryEntry(term: term, replacement: replacement) else {
             throw DictionaryAndHistoryStoreError.invalidEntry("Dictionary term must not be empty.")
         }
@@ -248,6 +195,7 @@ public actor DictionaryAndHistoryStore {
 
     /// Deletes a dictionary entry by identifier.
     public func deleteDictionaryEntry(id: UUID) throws {
+        try ensureWritable()
         let statement = try db.prepare("DELETE FROM dictionary_entries WHERE id = ?;")
         defer { sqlite3_finalize(statement) }
 
@@ -257,6 +205,7 @@ public actor DictionaryAndHistoryStore {
 
     /// Removes all dictionary entries.
     public func clearDictionary() throws {
+        try ensureWritable()
         try db.execute("DELETE FROM dictionary_entries;")
     }
 
@@ -282,6 +231,7 @@ public actor DictionaryAndHistoryStore {
 
     /// Appends a dictation history entry and enforces the configured retention cap.
     public func appendHistoryEntry(_ entry: DictationHistoryEntry) throws {
+        try ensureWritable()
         try db.execute("BEGIN IMMEDIATE;")
         do {
             let insertSQL = """
@@ -368,6 +318,7 @@ public actor DictionaryAndHistoryStore {
 
     /// Deletes a history entry by identifier.
     public func deleteHistoryEntry(id: UUID) throws {
+        try ensureWritable()
         let statement = try db.prepare("DELETE FROM dictation_history WHERE id = ?;")
         defer { sqlite3_finalize(statement) }
 
@@ -377,6 +328,7 @@ public actor DictionaryAndHistoryStore {
 
     /// Removes all history entries.
     public func clearHistory() throws {
+        try ensureWritable()
         try db.execute("DELETE FROM dictation_history;")
     }
 }
