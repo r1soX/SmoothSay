@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - dev
+  pull_request:
+    branches:
+      - dev
+      - main
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+
+      - name: Run SwiftLint
+        run: swiftlint lint --strict
+
+      - name: Run Swift Package tests
+        run: swift test
+
+      - name: Generate Xcode project and build macOS app
+        run: |
+          xcodegen generate
+          xcodebuild -project SmoothSay.xcodeproj -scheme SmoothSay -configuration Debug -destination 'platform=macOS,arch=arm64' CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
+
+      - name: Validate CHANGELOG.md
+        run: grep -q "^## \[Unreleased\]$" CHANGELOG.md
