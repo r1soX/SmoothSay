@@ -45,9 +45,14 @@ extension AppViewModel {
         downloadProgressByModelID[model.id] = 0
 
         let manager = modelManager
-        let progressHandler = makeProgressHandler(for: model.id, token: token)
+        let progressHandler = Self.makeThrottledProgressHandler { [weak self] progress in
+            guard let self,
+                  self.downloadTaskTokens[model.id] == token,
+                  self.downloadTasks[model.id] != nil else { return }
+            self.downloadProgressByModelID[model.id] = progress
+        }
 
-        let task = Task { @MainActor [weak self] in
+        downloadTasks[model.id] = Task { @MainActor [weak self] in
             defer {
                 if self?.downloadTaskTokens[model.id] == token {
                     self?.downloadTaskTokens.removeValue(forKey: model.id)
@@ -55,25 +60,30 @@ extension AppViewModel {
                     self?.downloadProgressByModelID.removeValue(forKey: model.id)
                 }
             }
-
-            do {
-                _ = try await manager.download(model, onProgress: progressHandler)
-
-                guard !Task.isCancelled, let self, self.downloadTaskTokens[model.id] == token else { return }
-                let hadActiveDownloadedModel = self.downloadedModelIDs.contains(self.selectedModelID)
-                await self.refreshDownloadedModels()
-                if !hadActiveDownloadedModel {
-                    self.selectedModelID = model.id
-                }
-            } catch is CancellationError {
-                // Download cancelled intentionally by user or shutdown.
-            } catch {
-                guard !Task.isCancelled, let self, self.downloadTaskTokens[model.id] == token else { return }
-                self.modelActionError = error.localizedDescription
-            }
+            await self?.performWhisperDownload(model, token: token, manager: manager, onProgress: progressHandler)
         }
+    }
 
-        downloadTasks[model.id] = task
+    private func performWhisperDownload(
+        _ model: WhisperModelDescriptor,
+        token: UUID,
+        manager: ModelManager,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async {
+        do {
+            _ = try await manager.download(model, onProgress: onProgress)
+            guard !Task.isCancelled, downloadTaskTokens[model.id] == token else { return }
+            let hadActiveDownloadedModel = downloadedModelIDs.contains(selectedModelID)
+            await refreshDownloadedModels()
+            if !hadActiveDownloadedModel {
+                selectedModelID = model.id
+            }
+        } catch is CancellationError {
+            // Download cancelled intentionally by user or shutdown.
+        } catch {
+            guard !Task.isCancelled, downloadTaskTokens[model.id] == token else { return }
+            modelActionError = error.localizedDescription
+        }
     }
 
     /// Cancels an in-progress download for `model`.
@@ -119,9 +129,11 @@ extension AppViewModel {
         }
     }
 
-    private func makeProgressHandler(for modelID: String, token: UUID) -> @Sendable (Double) -> Void {
+    static func makeThrottledProgressHandler(
+        onMainUpdate: @escaping @MainActor @Sendable (Double) -> Void
+    ) -> @Sendable (Double) -> Void {
         let lastReported = OSAllocatedUnfairLock(initialState: -1.0)
-        return { [weak self] progress in
+        return { progress in
             let shouldEmit = lastReported.withLock { previous -> Bool in
                 if progress >= 1.0 || previous < 0 || abs(progress - previous) >= 0.005 {
                     previous = progress
@@ -130,12 +142,8 @@ extension AppViewModel {
                 return false
             }
             guard shouldEmit else { return }
-            let target = self
             Task { @MainActor in
-                guard let target,
-                      target.downloadTaskTokens[modelID] == token,
-                      target.downloadTasks[modelID] != nil else { return }
-                target.downloadProgressByModelID[modelID] = progress
+                onMainUpdate(progress)
             }
         }
     }

@@ -1,0 +1,282 @@
+import SmoothSayCore
+import SwiftUI
+
+/// Management screen for the user's personal vocabulary dictionary and local dictation history.
+struct DictionaryAndHistoryView: View {
+    @Bindable var viewModel: AppViewModel
+
+    @State private var termInput = ""
+    @State private var replacementInput = ""
+    @State private var editingEntry: DictionaryEntry?
+    @State private var copiedHistoryID: UUID?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                headerSection
+
+                if let error = viewModel.storageError {
+                    errorBanner(error)
+                }
+
+                dictionarySection
+                historySection
+            }
+            .padding(24)
+        }
+        .task {
+            await viewModel.refreshDictionaryAndHistory()
+        }
+    }
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Dictionary & History")
+                .font(.title2.bold())
+            Text(
+                "Add custom names or technical jargon to improve recognition, and browse or copy " +
+                "recent local dictations stored in smoothsay.sqlite."
+            )
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var dictionarySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Personal Dictionary")
+                    .font(.headline)
+                Spacer()
+                if !viewModel.dictionaryEntries.isEmpty {
+                    Button("Clear All", role: .destructive) {
+                        Task {
+                            await viewModel.clearDictionary()
+                            cancelEditing()
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            HStack(spacing: 8) {
+                TextField("Term (e.g. SmoothSay, Kubernetes)", text: $termInput)
+                    .textFieldStyle(.roundedBorder)
+
+                TextField("Canonical spelling (optional)", text: $replacementInput)
+                    .textFieldStyle(.roundedBorder)
+
+                Button(editingEntry == nil ? "Add" : "Save") {
+                    submitDictionaryEntry()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(termInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if editingEntry != nil {
+                    Button("Cancel", action: cancelEditing)
+                }
+            }
+
+            if viewModel.dictionaryEntries.isEmpty {
+                Text("No dictionary entries yet. Terms added here guide both Whisper and AI post-processing.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(viewModel.dictionaryEntries) { entry in
+                        dictionaryRow(entry)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func dictionaryRow(_ entry: DictionaryEntry) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.term)
+                    .font(.subheadline.weight(.semibold))
+                if let replacement = entry.replacement {
+                    Text("→ \(replacement)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            Button("Edit") {
+                editingEntry = entry
+                termInput = entry.term
+                replacementInput = entry.replacement ?? ""
+            }
+            .buttonStyle(.borderless)
+
+            Button(role: .destructive) {
+                Task {
+                    if editingEntry?.id == entry.id {
+                        cancelEditing()
+                    }
+                    await viewModel.deleteDictionaryEntry(id: entry.id)
+                }
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Recent Dictation History")
+                    .font(.headline)
+                Spacer()
+                if !viewModel.historyEntries.isEmpty {
+                    Button("Clear All", role: .destructive) {
+                        Task {
+                            await viewModel.clearHistory()
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            if viewModel.historyEntries.isEmpty {
+                Text("Your recent dictations will appear here after you dictate text.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(viewModel.historyEntries) { entry in
+                        HistoryEntryRow(
+                            entry: entry,
+                            isCopied: copiedHistoryID == entry.id,
+                            onCopy: {
+                                viewModel.copyHistoryText(entry.finalText)
+                                copiedHistoryID = entry.id
+                            },
+                            onDelete: {
+                                Task {
+                                    await viewModel.deleteHistoryEntry(id: entry.id)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            Text(message)
+                .font(.callout)
+            Spacer()
+            Button("Dismiss") {
+                viewModel.storageError = nil
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(12)
+        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func submitDictionaryEntry() {
+        let term = termInput
+        let replacement = replacementInput
+        let existing = editingEntry
+        cancelEditing()
+
+        Task {
+            if let existing {
+                await viewModel.updateDictionaryEntry(existing, term: term, replacement: replacement)
+            } else {
+                await viewModel.addDictionaryEntry(term: term, replacement: replacement)
+            }
+        }
+    }
+
+    private func cancelEditing() {
+        editingEntry = nil
+        termInput = ""
+        replacementInput = ""
+    }
+}
+
+private struct HistoryEntryRow: View {
+    let entry: DictationHistoryEntry
+    let isCopied: Bool
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            headerRow
+
+            Text(entry.finalText)
+                .font(.callout)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if entry.usedAI && entry.rawText != entry.finalText {
+                Text("Raw: \(entry.rawText)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 8) {
+            Text(entry.appName ?? "Unknown App")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Text(entry.usedAI ? "AI" : "Raw")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(entry.usedAI ? .purple : .secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    (entry.usedAI ? Color.purple : Color.secondary).opacity(0.14),
+                    in: Capsule()
+                )
+
+            Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button(action: onCopy) {
+                Label(
+                    isCopied ? "Copied" : "Copy",
+                    systemImage: isCopied ? "checkmark" : "doc.on.doc"
+                )
+                .font(.caption)
+            }
+            .buttonStyle(.borderless)
+
+            Button(role: .destructive, action: onDelete) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+}

@@ -72,6 +72,9 @@ private struct MenuBarContentView: View {
         Text("Model: \(viewModel.activeModelSummary)")
             .foregroundStyle(.secondary)
 
+        Text("AI: \(viewModel.aiSummaryText)")
+            .foregroundStyle(.secondary)
+
         Toggle("Enabled", isOn: $viewModel.isEnabled)
 
         Divider()

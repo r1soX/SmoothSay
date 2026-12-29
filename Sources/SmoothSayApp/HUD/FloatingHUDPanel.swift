@@ -11,6 +11,7 @@ final class FloatingHUDPanel: NSPanel {
         case recording
         case transcribing
         case polishing
+        case awaitingReview
         case inserting
         case done
         case error
@@ -21,12 +22,17 @@ final class FloatingHUDPanel: NSPanel {
             case .recording: self = .recording
             case .transcribing: self = .transcribing
             case .polishing: self = .polishing
+            case .awaitingReview: self = .awaitingReview
             case .inserting: self = .inserting
             case .done: self = .done
             case .error: self = .error
             }
         }
     }
+
+    var onChooseRaw: (@MainActor () -> Void)?
+    var onChooseAI: (@MainActor () -> Void)?
+    var onCancel: (@MainActor () -> Void)?
 
     private var currentState: DictationState = .idle
     private let hostingView: NSHostingView<FloatingHUDView>
@@ -67,9 +73,10 @@ final class FloatingHUDPanel: NSPanel {
 
         let previousKind = StateKind(currentState)
         let newKind = StateKind(state)
-        let textChanged = Self.displayText(for: currentState) != Self.displayText(for: state)
+        let textChanged = Self.displayKey(for: currentState) != Self.displayKey(for: state)
         currentState = state
-        hostingView.rootView = FloatingHUDView(state: state)
+        ignoresMouseEvents = newKind != .awaitingReview
+        hostingView.rootView = makeHUDView(for: state)
 
         let needsLayout = !isVisible || previousKind != newKind || textChanged
         if needsLayout {
@@ -93,9 +100,19 @@ final class FloatingHUDPanel: NSPanel {
 
     /// Hides the floating HUD panel without affecting application focus.
     func hide() {
+        ignoresMouseEvents = true
         currentState = .idle
-        hostingView.rootView = FloatingHUDView(state: .idle)
+        hostingView.rootView = makeHUDView(for: .idle)
         orderOut(nil)
+    }
+
+    private func makeHUDView(for state: DictationState) -> FloatingHUDView {
+        FloatingHUDView(
+            state: state,
+            onChooseRaw: { [weak self] in self?.onChooseRaw?() },
+            onChooseAI: { [weak self] in self?.onChooseAI?() },
+            onCancel: { [weak self] in self?.onCancel?() }
+        )
     }
 
     private func targetOrigin(for size: NSSize) -> NSPoint? {
@@ -112,10 +129,15 @@ final class FloatingHUDPanel: NSPanel {
         return NSPoint(x: posX.rounded(), y: posY.rounded())
     }
 
-    private static func displayText(for state: DictationState) -> String? {
+    private static func displayKey(for state: DictationState) -> String? {
         switch state {
-        case .idle, .recording, .transcribing, .polishing, .inserting:
+        case .idle, .transcribing, .polishing, .inserting:
             return nil
+        case let .recording(_, livePreview):
+            let trimmed = livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        case let .awaitingReview(rawText, aiPreview, isAIPreparing):
+            return "\(rawText)|\(aiPreview ?? "")|\(isAIPreparing)"
         case let .done(preview):
             return preview
         case let .error(error):

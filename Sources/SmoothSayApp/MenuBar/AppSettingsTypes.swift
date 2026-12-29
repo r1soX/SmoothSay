@@ -31,6 +31,9 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case permissions
     case models
     case hotkeysAndLanguage
+    case aiAndPrivacy
+    case dictionaryAndHistory
+    case about
 
     var id: String { rawValue }
 
@@ -41,9 +44,15 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
         case .permissions:
             return "Permissions"
         case .models:
-            return "Models"
+            return "Models (Whisper)"
         case .hotkeysAndLanguage:
             return "Hotkeys & Language"
+        case .aiAndPrivacy:
+            return "AI & Privacy"
+        case .dictionaryAndHistory:
+            return "Dictionary & History"
+        case .about:
+            return "About"
         }
     }
 
@@ -57,17 +66,53 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return "arrow.down.circle"
         case .hotkeysAndLanguage:
             return "keyboard"
+        case .aiAndPrivacy:
+            return "sparkles"
+        case .dictionaryAndHistory:
+            return "text.book.closed"
+        case .about:
+            return "info.circle"
         }
     }
 }
 
-/// Persists and loads user settings for `AppViewModel` via `UserDefaults`.
+/// Value type grouping all non-secret AI post-processing configuration persisted in `UserDefaults`.
+struct AISettingsConfig: Equatable, Sendable {
+    var mode: PostProcessingMode
+    var provider: LLMProviderKind
+    var selectedLLMModelID: String
+    var ollamaBaseURL: String
+    var ollamaModelName: String
+    var openAIBaseURL: String
+    var openAIModelName: String
+}
+
+/// Persists and loads non-secret user settings for `AppViewModel` via `UserDefaults`.
+/// Sensitive credentials (such as cloud LLM API keys) are stored strictly in macOS Keychain.
 enum AppSettingsStore {
+    enum Defaults {
+        static let ollamaBaseURL = "http://127.0.0.1:11434/v1"
+        static let ollamaModelName = "qwen2.5:3b"
+        static let openAIBaseURL = "https://api.openai.com/v1"
+        static let openAIModelName = "gpt-4o-mini"
+    }
+
+    enum KeychainKey {
+        static let openAIAPIKey = "smoothsay.llm.openaiCompatible.apiKey"
+    }
+
     private enum Key {
         static let hotkeyConfig = "smoothsay.hotkeyConfig"
         static let selectedModelID = "smoothsay.selectedModelID"
         static let dictationLanguage = "smoothsay.dictationLanguage"
         static let isEnabled = "smoothsay.isEnabled"
+        static let postProcessingMode = "smoothsay.postProcessingMode"
+        static let llmProviderKind = "smoothsay.llmProviderKind"
+        static let selectedLLMModelID = "smoothsay.selectedLLMModelID"
+        static let ollamaBaseURL = "smoothsay.ollamaBaseURL"
+        static let ollamaModelName = "smoothsay.ollamaModelName"
+        static let openAIBaseURL = "smoothsay.openAIBaseURL"
+        static let openAIModelName = "smoothsay.openAIModelName"
     }
 
     static func loadHotkeyConfig(from defaults: UserDefaults) -> HotkeyConfig {
@@ -114,5 +159,103 @@ enum AppSettingsStore {
 
     static func saveIsEnabled(_ enabled: Bool, to defaults: UserDefaults) {
         defaults.set(enabled, forKey: Key.isEnabled)
+    }
+
+    static func loadPostProcessingMode(from defaults: UserDefaults) -> PostProcessingMode {
+        guard let stored = defaults.string(forKey: Key.postProcessingMode),
+              let mode = PostProcessingMode(rawValue: stored) else {
+            return .askInHUD
+        }
+        return mode
+    }
+
+    static func savePostProcessingMode(_ mode: PostProcessingMode, to defaults: UserDefaults) {
+        defaults.set(mode.rawValue, forKey: Key.postProcessingMode)
+    }
+
+    static func loadLLMProviderKind(from defaults: UserDefaults) -> LLMProviderKind {
+        guard let stored = defaults.string(forKey: Key.llmProviderKind),
+              let kind = LLMProviderKind(rawValue: stored) else {
+            return .localLlama
+        }
+        return kind
+    }
+
+    static func saveLLMProviderKind(_ kind: LLMProviderKind, to defaults: UserDefaults) {
+        defaults.set(kind.rawValue, forKey: Key.llmProviderKind)
+    }
+
+    static func loadSelectedLLMModelID(from defaults: UserDefaults) -> String {
+        guard let stored = defaults.string(forKey: Key.selectedLLMModelID),
+              LLMModelDescriptor.catalog.contains(where: { $0.id == stored }) else {
+            return LLMModelDescriptor.defaultModel.id
+        }
+        return stored
+    }
+
+    static func saveSelectedLLMModelID(_ modelID: String, to defaults: UserDefaults) {
+        defaults.set(modelID, forKey: Key.selectedLLMModelID)
+    }
+
+    static func loadString(forKey key: String, defaultValue: String, from defaults: UserDefaults) -> String {
+        let stored = defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let stored, !stored.isEmpty else {
+            return defaultValue
+        }
+        return stored
+    }
+
+    static func loadOllamaBaseURL(from defaults: UserDefaults) -> String {
+        loadString(forKey: Key.ollamaBaseURL, defaultValue: Defaults.ollamaBaseURL, from: defaults)
+    }
+
+    static func saveOllamaBaseURL(_ value: String, to defaults: UserDefaults) {
+        defaults.set(value, forKey: Key.ollamaBaseURL)
+    }
+
+    static func loadOllamaModelName(from defaults: UserDefaults) -> String {
+        loadString(forKey: Key.ollamaModelName, defaultValue: Defaults.ollamaModelName, from: defaults)
+    }
+
+    static func saveOllamaModelName(_ value: String, to defaults: UserDefaults) {
+        defaults.set(value, forKey: Key.ollamaModelName)
+    }
+
+    static func loadOpenAIBaseURL(from defaults: UserDefaults) -> String {
+        loadString(forKey: Key.openAIBaseURL, defaultValue: Defaults.openAIBaseURL, from: defaults)
+    }
+
+    static func saveOpenAIBaseURL(_ value: String, to defaults: UserDefaults) {
+        defaults.set(value, forKey: Key.openAIBaseURL)
+    }
+
+    static func loadOpenAIModelName(from defaults: UserDefaults) -> String {
+        loadString(forKey: Key.openAIModelName, defaultValue: Defaults.openAIModelName, from: defaults)
+    }
+
+    static func saveOpenAIModelName(_ value: String, to defaults: UserDefaults) {
+        defaults.set(value, forKey: Key.openAIModelName)
+    }
+
+    static func loadAISettings(from defaults: UserDefaults) -> AISettingsConfig {
+        AISettingsConfig(
+            mode: loadPostProcessingMode(from: defaults),
+            provider: loadLLMProviderKind(from: defaults),
+            selectedLLMModelID: loadSelectedLLMModelID(from: defaults),
+            ollamaBaseURL: loadOllamaBaseURL(from: defaults),
+            ollamaModelName: loadOllamaModelName(from: defaults),
+            openAIBaseURL: loadOpenAIBaseURL(from: defaults),
+            openAIModelName: loadOpenAIModelName(from: defaults)
+        )
+    }
+
+    static func saveAISettings(_ config: AISettingsConfig, to defaults: UserDefaults) {
+        savePostProcessingMode(config.mode, to: defaults)
+        saveLLMProviderKind(config.provider, to: defaults)
+        saveSelectedLLMModelID(config.selectedLLMModelID, to: defaults)
+        saveOllamaBaseURL(config.ollamaBaseURL, to: defaults)
+        saveOllamaModelName(config.ollamaModelName, to: defaults)
+        saveOpenAIBaseURL(config.openAIBaseURL, to: defaults)
+        saveOpenAIModelName(config.openAIModelName, to: defaults)
     }
 }

@@ -2,6 +2,41 @@ import Foundation
 import SmoothSayCore
 
 extension AppViewModel {
+    func resolveMicrophonePermission() async {
+        permissions.refresh()
+        if permissions.canPromptMicrophoneDirectly {
+            let granted = await permissions.requestMicrophoneAccess()
+            if !granted { permissions.openMicrophoneSettings() }
+        } else if !permissions.microphoneAuthorized {
+            permissions.openMicrophoneSettings()
+        }
+        syncMonitorState()
+    }
+
+    func requestAccessibilityAccess() {
+        permissions.requestAccessibilityPrompt()
+        syncMonitorState()
+    }
+
+    func refreshPermissionsAndSyncMonitor() {
+        permissions.refresh()
+        syncMonitorState()
+    }
+
+    func performInitialSetupCheck() async {
+        await refreshDownloadedModels()
+        await refreshDownloadedLLMModels()
+        await refreshDictionaryAndHistory()
+        refreshHelperStatus()
+        guard markInitialSetupCompleted() else { return }
+
+        if !permissions.allRequiredGranted {
+            requestAutoOpenMainWindow(on: .permissions)
+        } else if downloadedModelIDs.isEmpty {
+            requestAutoOpenMainWindow(on: .models)
+        }
+    }
+
     func handleEnabledChange() {
         hasReportedMonitorStartFailure = false
         if isEnabled {
@@ -124,6 +159,18 @@ extension AppViewModel {
         }
     }
 
+    func chooseRawFromHUD() async {
+        await orchestrator.chooseRaw()
+    }
+
+    func chooseAIFromHUD() async {
+        await orchestrator.chooseAI()
+    }
+
+    func cancelFromHUD() async {
+        await orchestrator.cancel()
+    }
+
     private func preflightAndDispatch(_ action: HotkeyAction) async {
         guard await preflightDictationStart() else { return }
         guard !Task.isCancelled, isEnabled else { return }
@@ -138,11 +185,14 @@ extension AppViewModel {
         switch newState {
         case .idle:
             hudPanel.hide()
-        case .recording, .transcribing, .polishing, .inserting:
+        case .recording, .transcribing, .polishing, .awaitingReview, .inserting:
             hudPanel.show(with: newState)
         case .done:
             hudPanel.show(with: newState)
             scheduleHUDDismiss(after: Timing.donePreviewDuration)
+            Task { @MainActor [weak self] in
+                await self?.refreshHistoryEntries()
+            }
         case .error:
             hudPanel.show(with: newState)
             scheduleHUDDismiss(after: Timing.errorPreviewDuration)

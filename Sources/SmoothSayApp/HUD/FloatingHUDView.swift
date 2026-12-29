@@ -1,22 +1,49 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Compact dark glass capsule displaying live dictation progress, waveform,
-/// completion preview, or error status inside ``FloatingHUDPanel``.
+/// Compact dark glass HUD displaying live dictation progress, live transcript preview,
+/// interactive Variant A review choices, completion preview, or error status inside ``FloatingHUDPanel``.
 struct FloatingHUDView: View {
     let state: DictationState
+    var onChooseRaw: () -> Void = {}
+    var onChooseAI: () -> Void = {}
+    var onCancel: () -> Void = {}
+
+    private var usesExpandedCard: Bool {
+        switch state {
+        case let .recording(_, livePreview):
+            return !livePreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .awaitingReview:
+            return true
+        case .idle, .transcribing, .polishing, .inserting, .done, .error:
+            return false
+        }
+    }
+
+    private var cornerRadius: CGFloat {
+        usesExpandedCard ? 16 : 22
+    }
 
     var body: some View {
         Group {
             switch state {
             case .idle:
                 EmptyView()
-            case let .recording(level):
-                RecordingWaveformContent(level: level)
+            case let .recording(level, livePreview):
+                RecordingWaveformContent(level: level, livePreview: livePreview)
             case .transcribing:
                 ProgressStatusContent(title: "Transcribing…")
             case .polishing:
                 ProgressStatusContent(title: "Polishing…")
+            case let .awaitingReview(rawText, aiPreview, isAIPreparing):
+                AwaitingReviewContent(
+                    rawText: rawText,
+                    aiPreview: aiPreview,
+                    isAIPreparing: isAIPreparing,
+                    onChooseRaw: onChooseRaw,
+                    onChooseAI: onChooseAI,
+                    onCancel: onCancel
+                )
             case .inserting:
                 ProgressStatusContent(title: "Inserting…")
             case let .done(preview):
@@ -25,15 +52,15 @@ struct FloatingHUDView: View {
                 ErrorStatusContent(message: error.localizedDescription)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, usesExpandedCard ? 16 : 16)
+        .padding(.vertical, usesExpandedCard ? 12 : 10)
         .background {
-            Capsule()
-                .fill(Color.black.opacity(0.76))
-                .background(.ultraThinMaterial, in: Capsule())
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Color.black.opacity(0.80))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .overlay {
-            Capsule()
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
         }
         .environment(\.colorScheme, .dark)
@@ -45,24 +72,40 @@ private struct RecordingWaveformContent: View {
     private static let barWeights: [CGFloat] = [0.42, 0.68, 0.92, 1.0, 0.78, 1.0, 0.88, 0.64, 0.45]
 
     let level: Float
+    let livePreview: String
+
+    private var trimmedPreview: String {
+        livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         let clampedLevel = level.isFinite ? CGFloat(min(max(level, 0), 1)) : 0
-        HStack(spacing: 10) {
-            Circle()
-                .fill(Color.red)
-                .frame(width: 8, height: 8)
-
-            HStack(spacing: 3) {
-                ForEach(Array(Self.barWeights.enumerated()), id: \.offset) { index, weight in
-                    let height = barHeight(level: clampedLevel, weight: weight, index: index)
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 3, height: height)
-                }
+        VStack(spacing: 8) {
+            if !trimmedPreview.isEmpty {
+                Text(trimmedPreview)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(2)
+                    .truncationMode(.head)
+                    .frame(maxWidth: 340, alignment: .leading)
             }
-            .frame(height: 22)
-            .animation(.easeOut(duration: 0.08), value: clampedLevel)
+
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 8, height: 8)
+
+                HStack(spacing: 3) {
+                    ForEach(Array(Self.barWeights.enumerated()), id: \.offset) { index, weight in
+                        let height = barHeight(level: clampedLevel, weight: weight, index: index)
+                        Capsule()
+                            .fill(Color.white.opacity(0.92))
+                            .frame(width: 3, height: height)
+                    }
+                }
+                .frame(height: 22)
+                .animation(.easeOut(duration: 0.08), value: clampedLevel)
+            }
         }
     }
 
@@ -73,6 +116,97 @@ private struct RecordingWaveformContent: View {
         let phaseBoost = index.isMultiple(of: 2) ? 1.0 : 0.88
         let dynamic = (maxHeight - minHeight) * shaped * weight * phaseBoost
         return min(maxHeight, max(minHeight, minHeight + dynamic))
+    }
+}
+
+private struct AwaitingReviewContent: View {
+    let rawText: String
+    let aiPreview: String?
+    let isAIPreparing: Bool
+    let onChooseRaw: () -> Void
+    let onChooseAI: () -> Void
+    let onCancel: () -> Void
+
+    private var trimmedAI: String? {
+        guard let aiPreview else { return nil }
+        let trimmed = aiPreview.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let aiText = trimmedAI, aiText != rawText {
+                    previewBlock(label: "AI", text: aiText, tint: .purple)
+                    previewBlock(label: "Raw", text: rawText, tint: .secondary)
+                } else {
+                    Text(trimmedAI ?? rawText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(3)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 360, alignment: .leading)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onChooseRaw) {
+                    Text("Как есть")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onChooseAI) {
+                    HStack(spacing: 5) {
+                        if isAIPreparing {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(.white)
+                        }
+                        Text("✨ Улучшить ИИ")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.accentColor.opacity(0.85), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                Button(action: onCancel) {
+                    Text("✕")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 24, height: 24)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Cancel dictation")
+            }
+            .frame(maxWidth: 360)
+        }
+    }
+
+    private func previewBlock(label: String, text: String, tint: Color) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(tint.opacity(0.55), in: Capsule())
+
+            Text(text)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.white.opacity(label == "AI" ? 1.0 : 0.72))
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .frame(maxWidth: 320, alignment: .leading)
+        }
     }
 }
 

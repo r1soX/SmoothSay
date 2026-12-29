@@ -16,6 +16,21 @@ extension AppViewModel {
         return "None downloaded"
     }
 
+    var aiSummaryText: String {
+        let modeName: String = switch aiSettings.mode {
+        case .askInHUD: "Ask in HUD"
+        case .autoAI: "Auto AI"
+        case .autoRaw: "Auto Raw"
+        }
+        let providerName: String = switch aiSettings.provider {
+        case .localLlama: "Local Qwen2.5"
+        case .ollama: "Ollama"
+        case .openAICompatible: "Cloud OpenAI"
+        case .disabled: "Off"
+        }
+        return "\(modeName) · \(providerName)"
+    }
+
     var isReadyForDictation: Bool {
         isEnabled && permissions.allRequiredGranted && !downloadedModelIDs.isEmpty
     }
@@ -49,6 +64,7 @@ extension AppViewModel {
         case .recording: return "Status: Recording…"
         case .transcribing: return "Status: Transcribing…"
         case .polishing: return "Status: Polishing…"
+        case .awaitingReview: return "Status: Review in HUD…"
         case .inserting: return "Status: Inserting…"
         case let .done(preview): return "Status: \(preview)"
         case let .error(error): return "Status: Error (\(error.localizedDescription))"
@@ -60,7 +76,7 @@ extension AppViewModel {
         switch state {
         case .recording: return "waveform.circle.fill"
         case .error: return "exclamationmark.triangle"
-        case .idle, .transcribing, .polishing, .inserting, .done: return "waveform"
+        case .idle, .transcribing, .polishing, .awaitingReview, .inserting, .done: return "waveform"
         }
     }
 }

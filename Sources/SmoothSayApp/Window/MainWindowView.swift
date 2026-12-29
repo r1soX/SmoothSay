@@ -2,7 +2,7 @@ import SmoothSayCore
 import SwiftUI
 
 /// Main macOS configuration window hosting Overview, Permissions Wizard,
-/// Whisper Models Downloader, and Hotkeys & Language settings.
+/// Whisper Models Downloader, Hotkeys & Language, AI & Privacy, Dictionary & History, and About.
 struct MainWindowView: View {
     @Bindable var viewModel: AppViewModel
 
@@ -13,16 +13,19 @@ struct MainWindowView: View {
                     .tag(tab)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 240)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 250)
         } detail: {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(minWidth: 740, minHeight: 500)
+        .frame(minWidth: 760, minHeight: 520)
         .onAppear {
             viewModel.refreshPermissionsAndSyncMonitor()
+            viewModel.refreshHelperStatus()
             Task {
                 await viewModel.refreshDownloadedModels()
+                await viewModel.refreshDownloadedLLMModels()
+                await viewModel.refreshDictionaryAndHistory()
             }
         }
     }
@@ -38,6 +41,12 @@ struct MainWindowView: View {
             ModelsSettingsView(viewModel: viewModel)
         case .hotkeysAndLanguage:
             HotkeysAndLanguageView(viewModel: viewModel)
+        case .aiAndPrivacy:
+            AISettingsView(viewModel: viewModel)
+        case .dictionaryAndHistory:
+            DictionaryAndHistoryView(viewModel: viewModel)
+        case .about:
+            AboutView()
         }
     }
 }
