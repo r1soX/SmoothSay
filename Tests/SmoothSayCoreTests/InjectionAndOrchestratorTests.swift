@@ -6,19 +6,23 @@ import SmoothSayCore
 
 private final class FakeAudioInputAdapter: AudioInputAdapter, @unchecked Sendable {
     typealias SampleHandler = @Sendable ([Float]) -> Void
-    private let state = OSAllocatedUnfairLock<(onSamples: SampleHandler?, stopCount: Int)>(initialState: (nil, 0))
+    typealias StartHook = @Sendable (@escaping SampleHandler) throws -> Void
+    private struct State { var onSamples: SampleHandler?; var stopCount = 0; var onStart: StartHook? }
+    private let state = OSAllocatedUnfairLock(initialState: State())
     var stopCount: Int { state.withLock { $0.stopCount } }
-    func start(onSamples: @escaping SampleHandler) throws { state.withLock { $0.onSamples = onSamples } }
+    func setOnStart(_ hook: StartHook?) { state.withLock { $0.onStart = hook } }
+    func start(onSamples: @escaping SampleHandler) throws {
+        let hook = state.withLock { $0.onSamples = onSamples; return $0.onStart }
+        try hook?(onSamples)
+    }
     func stop() { state.withLock { $0.stopCount += 1; $0.onSamples = nil } }
     func emit(_ samples: [Float]) { state.withLock { $0.onSamples }?(samples) }
 }
 
 private final class FakePasteboardAdapter: PasteboardAdapter, @unchecked Sendable {
     private struct State {
-        var items: [PasteboardItemData]
-        var changeCount: Int
-        var writeCalls: [String] = []
-        var restoreCalls: [PasteboardSnapshot] = []
+        var items: [PasteboardItemData]; var changeCount: Int
+        var writeCalls: [String] = []; var restoreCalls: [PasteboardSnapshot] = []
     }
     private let state: OSAllocatedUnfairLock<State>
     init(initialItems: [PasteboardItemData] = [], initialChangeCount: Int = 1) {
@@ -30,14 +34,14 @@ private final class FakePasteboardAdapter: PasteboardAdapter, @unchecked Sendabl
     func snapshot() -> PasteboardSnapshot { state.withLock { .init(items: $0.items, changeCount: $0.changeCount) } }
     func currentChangeCount() -> Int { state.withLock { $0.changeCount } }
     func writeTransientString(_ text: String) -> Int {
-        state.withLock { state in
-            state.writeCalls.append(text); state.changeCount += 1
-            state.items = [PasteboardItemData(types: [
+        state.withLock { st in
+            st.writeCalls.append(text); st.changeCount += 1
+            st.items = [PasteboardItemData(types: [
                 NSPasteboard.PasteboardType.string.rawValue: Data(text.utf8),
                 SystemPasteboardAdapter.transientTypeIdentifier: Data(),
                 SystemPasteboardAdapter.concealedTypeIdentifier: Data()
             ])]
-            return state.changeCount
+            return st.changeCount
         }
     }
     func restore(_ snapshot: PasteboardSnapshot) {
@@ -61,6 +65,7 @@ private final class FakeKeyPoster: KeyPoster, @unchecked Sendable {
         try handler?()
     }
 }
+
 private final class FakeDirectAXInserter: DirectAXInserter, @unchecked Sendable {
     private struct State { var shouldSucceed = false; var calls: [(String, AppContext)] = [] }
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -70,6 +75,7 @@ private final class FakeDirectAXInserter: DirectAXInserter, @unchecked Sendable 
         state.withLock { $0.calls.append((text, context)); return $0.shouldSucceed }
     }
 }
+
 private final class FakeSTTAdapter: STTEngineAdapter, @unchecked Sendable {
     typealias Handler = @Sendable (AudioBuffer, STTContext) async throws -> TranscriptResult
     private struct State { var handler: Handler?; var calls: [(AudioBuffer, STTContext)] = [] }
@@ -100,16 +106,10 @@ private final class FakeTextInjector: TextInjectorAdapter, @unchecked Sendable {
 private actor AsyncGate {
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
-    func open() {
-        isOpen = true
-        waiters.forEach { $0.resume() }
-        waiters.removeAll()
-    }
+    func open() { isOpen = true; waiters.forEach { $0.resume() }; waiters.removeAll() }
     func wait() async {
-        if isOpen { return }
-        await withCheckedContinuation { continuation in
-            if isOpen { continuation.resume() } else { waiters.append(continuation) }
-        }
+        guard !isOpen else { return }
+        await withCheckedContinuation { cont in if isOpen { cont.resume() } else { waiters.append(cont) } }
     }
 }
 
@@ -142,13 +142,11 @@ struct TextInjectorTests {
         let injector = SystemTextInjector(
             pasteboard: pasteboard, keyPoster: keyPoster, axInserter: axInserter, restoreDelay: .milliseconds(5)
         )
-
-        let vscode = AppContext(bundleIdentifier: "com.microsoft.vscode", appName: "VS Code")
-        try await injector.insert("Dictated phrase", into: vscode)
-        #expect(axInserter.calls.isEmpty)
-        #expect(pasteboard.writeCalls == ["Dictated phrase"])
-        #expect(keyPoster.postCount == 1)
-        #expect(pasteboard.restoreCalls.count == 1)
+        try await injector.insert(
+            "Dictated phrase", into: AppContext(bundleIdentifier: "com.microsoft.vscode", appName: "VS Code")
+        )
+        #expect(axInserter.calls.isEmpty); #expect(pasteboard.writeCalls == ["Dictated phrase"])
+        #expect(keyPoster.postCount == 1); #expect(pasteboard.restoreCalls.count == 1)
         #expect(pasteboard.currentItems == initialItems)
     }
 
@@ -159,22 +157,19 @@ struct TextInjectorTests {
             NSPasteboard.PasteboardType.string.rawValue: Data("Before".utf8)
         ])]
         let pasteboard = FakePasteboardAdapter(initialItems: originalItems, initialChangeCount: 10)
-        let keyPoster = FakeKeyPoster()
-        let postGate = AsyncGate()
+        let keyPoster = FakeKeyPoster(); let postGate = AsyncGate()
         keyPoster.setOnPost { Task { await postGate.open() } }
         let injector = SystemTextInjector(
             pasteboard: pasteboard, keyPoster: keyPoster,
             axInserter: FakeDirectAXInserter(), restoreDelay: .milliseconds(40)
         )
-
-        let terminal = AppContext(bundleIdentifier: "com.apple.terminal", appName: "Terminal")
-        let insertTask = Task { try await injector.insert("Dictated phrase", into: terminal) }
-        await postGate.wait()
-        pasteboard.simulateExternalCopy("Copied by another app")
-        try await insertTask.value
-
-        #expect(keyPoster.postCount == 1)
-        #expect(pasteboard.restoreCalls.isEmpty)
+        let insertTask = Task {
+            try await injector.insert(
+                "Dictated phrase", into: AppContext(bundleIdentifier: "com.apple.terminal", appName: "Terminal")
+            )
+        }
+        await postGate.wait(); pasteboard.simulateExternalCopy("Copied by another app"); try await insertTask.value
+        #expect(keyPoster.postCount == 1); #expect(pasteboard.restoreCalls.isEmpty)
         #expect(pasteboard.currentItems == [
             PasteboardItemData(types: [NSPasteboard.PasteboardType.string.rawValue: Data("Copied by another app".utf8)])
         ])
@@ -182,16 +177,12 @@ struct TextInjectorTests {
 
     @Test("SystemPasteboardAdapter builds transient/concealed items and round-trips multi-UTI items")
     func testSystemPasteboardAdapterMultiUTIAndTransientMarkers() {
-        let pngData = Data([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02])
-        let rtfData = Data("{\\rtf1\\ansi Rich}".utf8)
-        let textData = Data("Plain".utf8)
-        let fileData = Data("file:///tmp/notes.md".utf8)
+        let pngData = Data([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02]); let rtfData = Data("{\\rtf1\\ansi Rich}".utf8)
+        let textData = Data("Plain".utf8); let fileData = Data("file:///tmp/notes.md".utf8)
         let item1 = NSPasteboardItem()
-        item1.setData(pngData, forType: .png)
-        item1.setData(rtfData, forType: .rtf)
+        item1.setData(pngData, forType: .png); item1.setData(rtfData, forType: .rtf)
         item1.setData(textData, forType: .string)
-        let item2 = NSPasteboardItem()
-        item2.setData(fileData, forType: .fileURL)
+        let item2 = NSPasteboardItem(); item2.setData(fileData, forType: .fileURL)
 
         let captured = SystemPasteboardAdapter.captureItems(from: [item1, item2])
         #expect(captured.count == 2)
@@ -218,28 +209,23 @@ struct TextInjectorTests {
         let pasteboard = FakePasteboardAdapter(initialItems: [
             PasteboardItemData(types: [NSPasteboard.PasteboardType.string.rawValue: Data("Keep".utf8)])
         ])
-        let keyPoster = FakeKeyPoster()
-        let axInserter = FakeDirectAXInserter()
+        let keyPoster = FakeKeyPoster(); let axInserter = FakeDirectAXInserter()
         axInserter.setShouldSucceed(true)
         let injector = SystemTextInjector(
             pasteboard: pasteboard, keyPoster: keyPoster, axInserter: axInserter, restoreDelay: .milliseconds(5)
         )
-
         let notes = AppContext(bundleIdentifier: "com.apple.notes", appName: "Notes")
         try await injector.insert("Native AX text", into: notes)
-        #expect(axInserter.calls.count == 1)
-        #expect(pasteboard.writeCalls.isEmpty)
+        #expect(axInserter.calls.count == 1); #expect(pasteboard.writeCalls.isEmpty)
 
         let chrome = AppContext(bundleIdentifier: "com.google.Chrome", appName: "Google Chrome")
         try await injector.insert("Browser text", into: chrome)
-        #expect(axInserter.calls.count == 1)
-        #expect(pasteboard.writeCalls == ["Browser text"])
+        #expect(axInserter.calls.count == 1); #expect(pasteboard.writeCalls == ["Browser text"])
         #expect(keyPoster.postCount == 1)
         #expect(SystemTextInjector.adaptiveRestoreDelay(for: notes) == .milliseconds(100))
         #expect(SystemTextInjector.adaptiveRestoreDelay(for: chrome) == .milliseconds(200))
 
-        axInserter.setShouldSucceed(false)
-        keyPoster.setOnPost { throw DictationError.accessibilityPermissionDenied }
+        axInserter.setShouldSucceed(false); keyPoster.setOnPost { throw DictationError.accessibilityPermissionDenied }
         await #expect(throws: DictationError.accessibilityPermissionDenied) {
             try await injector.insert("Should rollback", into: notes)
         }
@@ -248,17 +234,12 @@ struct TextInjectorTests {
 }
 
 private struct OrchestratorHarness {
-    let audio = FakeAudioInputAdapter()
-    let primary = FakeSTTAdapter()
-    let injector = FakeTextInjector()
+    let audio = FakeAudioInputAdapter(); let primary = FakeSTTAdapter(); let injector = FakeTextInjector()
     let sut: DictationOrchestrator
-
     init(fallback: FakeSTTAdapter? = nil) {
         self.sut = DictationOrchestrator(
             audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
-            primarySTT: primary,
-            fallbackSTT: fallback,
-            textInjector: injector
+            primarySTT: primary, fallbackSTT: fallback, textInjector: injector
         )
     }
 }
@@ -281,10 +262,8 @@ struct DictationOrchestratorTests {
         await env.sut.handle(.holdStart); env.audio.emit(makeSpeechSamples()); await env.sut.handle(.holdEnd)
 
         let states = await collector.value
-        #expect(states.contains(.recording(level: 0)))
-        #expect(states.contains(.transcribing))
-        #expect(states.contains(.inserting))
-        #expect(states.last == .done(preview: "Hello SmoothSay"))
+        #expect(states.contains(.recording(level: 0))); #expect(states.contains(.transcribing))
+        #expect(states.contains(.inserting)); #expect(states.last == .done(preview: "Hello SmoothSay"))
         #expect(env.injector.insertedEntries.first?.text == "Hello SmoothSay")
         #expect(env.injector.insertedEntries.first?.context == expectedApp)
     }
@@ -303,8 +282,7 @@ struct DictationOrchestratorTests {
 
         let states = await collector.value
         #expect(states.last == .done(preview: "Recovered via Groq"))
-        #expect(env.primary.calls.count == 1)
-        #expect(fallback.calls.count == 1)
+        #expect(env.primary.calls.count == 1); #expect(fallback.calls.count == 1)
         #expect(env.injector.insertedEntries.map(\.text) == ["Recovered via Groq"])
     }
 
@@ -314,38 +292,26 @@ struct DictationOrchestratorTests {
         env.primary.setHandler { buf, _ in
             TranscriptResult(text: "Second attempt", language: "en", duration: buf.duration, engineName: "fake")
         }
-
         let collector = Task { await collectUntilTerminal(from: env.sut.stateStream) }
-        await env.sut.handle(.holdStart)
-        env.audio.emit(makeSpeechSamples())
-        await env.sut.handle(.cancel)
-        #expect(env.audio.stopCount == 1)
-        #expect(env.primary.calls.isEmpty)
+        await env.sut.handle(.holdStart); env.audio.emit(makeSpeechSamples()); await env.sut.handle(.cancel)
+        #expect(env.audio.stopCount == 1); #expect(env.primary.calls.isEmpty)
 
+        await env.sut.handle(.doubleTapToggle); env.audio.emit(makeSpeechSamples())
         await env.sut.handle(.doubleTapToggle)
-        env.audio.emit(makeSpeechSamples())
-        await env.sut.handle(.doubleTapToggle)
-
         let states = await collector.value
-        #expect(states.contains(.idle))
-        #expect(states.last == .done(preview: "Second attempt"))
+        #expect(states.contains(.idle)); #expect(states.last == .done(preview: "Second attempt"))
         #expect(env.injector.insertedEntries.map(\.text) == ["Second attempt"])
     }
 
     @Test("Cancelling during transcribing stops pipeline and never inserts stale text")
     func testCancelDuringTranscribingNeverInsertsStaleText() async {
-        let sttStarted = AsyncGate()
-        let releaseSTT = AsyncGate()
-        let fallback = FakeSTTAdapter()
+        let sttStarted = AsyncGate(); let releaseSTT = AsyncGate(); let fallback = FakeSTTAdapter()
         let env = OrchestratorHarness(fallback: fallback)
         env.primary.setHandler { buf, _ in
-            await sttStarted.open()
-            await releaseSTT.wait()
+            await sttStarted.open(); await releaseSTT.wait()
             return TranscriptResult(text: "Stale text", language: "en", duration: buf.duration, engineName: "slow")
         }
-
-        let transcribingReached = AsyncGate()
-        let idleAfterCancel = AsyncGate()
+        let transcribingReached = AsyncGate(); let idleAfterCancel = AsyncGate()
         let streamTask = Task { () -> [DictationState] in
             var seen: [DictationState] = []
             for await state in env.sut.stateStream {
@@ -355,20 +321,14 @@ struct DictationOrchestratorTests {
             }
             return seen
         }
-
         await env.sut.handle(.holdStart); env.audio.emit(makeSpeechSamples()); await env.sut.handle(.holdEnd)
-        await sttStarted.wait()
-        await transcribingReached.wait()
-        await env.sut.handle(.cancel)
-        await idleAfterCancel.wait()
-        await releaseSTT.open()
+        await sttStarted.wait(); await transcribingReached.wait(); await env.sut.handle(.cancel)
+        await idleAfterCancel.wait(); await releaseSTT.open()
         try? await Task.sleep(for: .milliseconds(20))
 
         let states = await streamTask.value
-        #expect(states.contains(.transcribing))
-        #expect(states.last == .idle)
-        #expect(fallback.calls.isEmpty)
-        #expect(env.injector.insertedEntries.isEmpty)
+        #expect(states.contains(.transcribing)); #expect(states.last == .idle)
+        #expect(fallback.calls.isEmpty); #expect(env.injector.insertedEntries.isEmpty)
     }
 
     @Test("Empty or whitespace-only transcript emits error and never pastes blank spaces")
@@ -388,5 +348,49 @@ struct DictationOrchestratorTests {
             return
         }
         #expect(env.injector.insertedEntries.isEmpty)
+    }
+
+    private func runSuspendedStart(
+        startAction: HotkeyAction, stopAction: HotkeyAction, emitSamples: Bool
+    ) async -> (states: [DictationState], env: OrchestratorHarness) {
+        let startEntered = AsyncGate()
+        let releaseStart = DispatchSemaphore(value: 0)
+        let env = OrchestratorHarness()
+        env.audio.setOnStart { onSamples in
+            Task { await startEntered.open() }
+            releaseStart.wait()
+            if emitSamples { onSamples(makeSpeechSamples()) }
+        }
+        env.primary.setHandler { buf, _ in
+            TranscriptResult(text: "Quick tap text", language: "en", duration: buf.duration, engineName: "fake")
+        }
+        let collector = Task { await collectUntilTerminal(from: env.sut.stateStream) }
+        let startTask = Task { await env.sut.handle(startAction) }
+        await startEntered.wait()
+        #expect(await env.sut.currentState == .idle)
+        await env.sut.handle(stopAction)
+        releaseStart.signal()
+        await startTask.value
+        return (await collector.value, env)
+    }
+
+    @Test("holdEnd and doubleTapToggle arriving while startCapture is suspended finish cleanly")
+    func testStopDuringStartCaptureReentrancyWindow() async {
+        let holdRun = await runSuspendedStart(startAction: .holdStart, stopAction: .holdEnd, emitSamples: true)
+        #expect(holdRun.states.contains(.recording(level: 0)))
+        #expect(holdRun.states.contains(.transcribing))
+        #expect(holdRun.states.last == .done(preview: "Quick tap text"))
+        #expect(holdRun.env.audio.stopCount == 1)
+        #expect(holdRun.env.injector.insertedEntries.map(\.text) == ["Quick tap text"])
+        #expect(await holdRun.env.sut.currentState == .done(preview: "Quick tap text"))
+
+        let toggleRun = await runSuspendedStart(
+            startAction: .doubleTapToggle, stopAction: .doubleTapToggle, emitSamples: false
+        )
+        #expect(toggleRun.states.contains(.recording(level: 0)))
+        #expect(toggleRun.states.last == .error(.recordingTooShort))
+        #expect(toggleRun.env.audio.stopCount == 1)
+        #expect(await toggleRun.env.sut.currentState == .error(.recordingTooShort))
+        #expect(await toggleRun.env.sut.currentState.isActive == false)
     }
 }

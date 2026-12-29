@@ -19,10 +19,13 @@ public actor DictationOrchestrator {
 
     private let stateContinuation: AsyncStream<DictationState>.Continuation
     private var activeSessionID: UInt64 = 0
+    private var isStartingRecording = false
+    private var pendingStopAfterStart = false
     private var isStoppingRecording = false
     private var pendingCaptureTask: Task<Void, Never>?
     private var rmsTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
+    private var activeTargetContext: AppContext?
 
     public init(
         audioCapture: AudioCapture,
@@ -57,13 +60,19 @@ public actor DictationOrchestrator {
     public func handle(_ action: HotkeyAction) async {
         switch action {
         case .holdStart:
-            guard !currentState.isActive else { return }
+            guard !currentState.isActive, !isStartingRecording else { return }
             await beginRecording()
         case .holdEnd:
+            if isStartingRecording {
+                pendingStopAfterStart = true
+                return
+            }
             guard case .recording = currentState, !isStoppingRecording else { return }
             await finishRecordingAndProcess()
         case .doubleTapToggle:
-            if case .recording = currentState, !isStoppingRecording {
+            if isStartingRecording {
+                pendingStopAfterStart = true
+            } else if case .recording = currentState, !isStoppingRecording {
                 await finishRecordingAndProcess()
             } else if !currentState.isActive {
                 await beginRecording()
@@ -76,7 +85,10 @@ public actor DictationOrchestrator {
     /// Cancels any active recording, transcription, or insertion and resets to `.idle`.
     public func cancel() async {
         activeSessionID &+= 1
+        isStartingRecording = false
+        pendingStopAfterStart = false
         isStoppingRecording = false
+        activeTargetContext = nil
 
         rmsTask?.cancel()
         rmsTask = nil
@@ -94,8 +106,6 @@ public actor DictationOrchestrator {
         }
     }
 
-    private var activeTargetContext: AppContext?
-
     private func setState(_ newState: DictationState) {
         currentState = newState
         stateContinuation.yield(newState)
@@ -104,16 +114,28 @@ public actor DictationOrchestrator {
     private func isSessionActive(_ sessionID: UInt64) -> Bool {
         !Task.isCancelled && activeSessionID == sessionID
     }
+
+    private func resetStartFlags(for sessionID: UInt64) {
+        guard activeSessionID == sessionID else { return }
+        isStartingRecording = false
+        pendingStopAfterStart = false
+    }
 }
 
 private extension DictationOrchestrator {
     func beginRecording() async {
-        await pendingCaptureTask?.value
-        guard !Task.isCancelled, !currentState.isActive else { return }
+        guard !Task.isCancelled, !currentState.isActive, !isStartingRecording else { return }
 
         activeSessionID &+= 1
         let sessionID = activeSessionID
-        isStoppingRecording = false
+        isStartingRecording = true
+        pendingStopAfterStart = false
+
+        await pendingCaptureTask?.value
+        guard !Task.isCancelled, !currentState.isActive, activeSessionID == sessionID else {
+            resetStartFlags(for: sessionID)
+            return
+        }
 
         let targetContext = textInjector.captureActiveAppContext()
         let startTask = Task<AsyncStream<Float>, any Error> { [audioCapture] in
@@ -126,18 +148,42 @@ private extension DictationOrchestrator {
         do {
             let levelStream = try await startTask.value
             pendingCaptureTask = nil
-            guard !Task.isCancelled, activeSessionID == sessionID else {
-                return
-            }
-
-            setState(.recording(level: 0))
-            startRMSStream(levelStream, sessionID: sessionID, targetContext: targetContext)
+            await completeRecordingStart(
+                levelStream: levelStream,
+                targetContext: targetContext,
+                sessionID: sessionID
+            )
         } catch is CancellationError {
             pendingCaptureTask = nil
+            resetStartFlags(for: sessionID)
         } catch {
             pendingCaptureTask = nil
+            resetStartFlags(for: sessionID)
             guard !Task.isCancelled, activeSessionID == sessionID else { return }
+            activeTargetContext = nil
             setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
+        }
+    }
+
+    func completeRecordingStart(
+        levelStream: AsyncStream<Float>,
+        targetContext: AppContext,
+        sessionID: UInt64
+    ) async {
+        guard !Task.isCancelled, activeSessionID == sessionID else {
+            resetStartFlags(for: sessionID)
+            return
+        }
+
+        let shouldStopImmediately = pendingStopAfterStart
+        resetStartFlags(for: sessionID)
+        activeTargetContext = targetContext
+        setState(.recording(level: 0))
+
+        if shouldStopImmediately {
+            await finishRecordingAndProcess()
+        } else {
+            startRMSStream(levelStream, sessionID: sessionID, targetContext: targetContext)
         }
     }
 
@@ -168,6 +214,7 @@ private extension DictationOrchestrator {
 
     func finishRecordingAndProcess() async {
         let sessionID = activeSessionID
+        resetStartFlags(for: sessionID)
         isStoppingRecording = true
         rmsTask?.cancel()
         rmsTask = nil
@@ -189,10 +236,12 @@ private extension DictationOrchestrator {
         } catch is CancellationError {
             pendingCaptureTask = nil
             isStoppingRecording = false
+            resetStartFlags(for: sessionID)
             return
         } catch {
             pendingCaptureTask = nil
             isStoppingRecording = false
+            resetStartFlags(for: sessionID)
             guard !Task.isCancelled, activeSessionID == sessionID else { return }
             setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
             return
@@ -248,6 +297,7 @@ private extension DictationOrchestrator {
             return nil
         } catch {
             guard isSessionActive(sessionID) else { return nil }
+            resetStartFlags(for: sessionID)
             setState(.error(Self.mapError(error) { .transcriptionFailed($0) }))
             return nil
         }
@@ -256,6 +306,7 @@ private extension DictationOrchestrator {
 
         let cleanedText = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedText.isEmpty else {
+            resetStartFlags(for: sessionID)
             setState(.error(.transcriptionFailed("Transcription returned empty text.")))
             return nil
         }
@@ -277,11 +328,13 @@ private extension DictationOrchestrator {
             return
         } catch {
             guard isSessionActive(sessionID) else { return }
+            resetStartFlags(for: sessionID)
             setState(.error(Self.mapError(error) { .insertionFailed($0) }))
             return
         }
 
         guard isSessionActive(sessionID) else { return }
+        resetStartFlags(for: sessionID)
         setState(.done(preview: Self.makePreview(from: cleanedText)))
     }
 
