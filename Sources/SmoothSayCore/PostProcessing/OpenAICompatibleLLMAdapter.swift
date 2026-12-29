@@ -108,6 +108,12 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
     }
 
     private func buildRequest(systemPrompt: String, userPrompt: String) throws -> URLRequest {
+        if !Self.isLocalhostURL(baseURL), baseURL.scheme?.lowercased() != "https" {
+            throw DictationError.postProcessingFailed(
+                "Refusing to send API key over insecure HTTP to non-localhost endpoint."
+            )
+        }
+
         let endpointURL = Self.completionsURL(from: baseURL)
         var request = URLRequest(url: endpointURL)
         request.httpMethod = "POST"

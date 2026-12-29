@@ -280,4 +280,31 @@ struct LLMAdapterTests {
             try await adapter.process("hello world", context: context, dictionary: [])
         }
     }
+
+    @Test("OpenAICompatibleLLMAdapter rejects cleartext http:// to non-localhost endpoints without sending requests")
+    func openAICompatibleRejectsNonLocalhostHTTP() async {
+        let transport = MockLLMHTTPTransport()
+        let adapter = OpenAICompatibleLLMAdapter(
+            baseURL: URL(string: "http://api.example.com/v1")!,
+            model: "gpt-4o-mini",
+            apiKeyProvider: { "sk-proj-secret" },
+            transport: transport
+        )
+        let context = AppContext(bundleIdentifier: nil, appName: "Notes", category: .notes)
+
+        do {
+            _ = try await adapter.process("hello world", context: context, dictionary: [])
+            Issue.record("Expected DictationError.postProcessingFailed for non-localhost HTTP endpoint")
+        } catch let error as DictationError {
+            guard case let .postProcessingFailed(message) = error else {
+                Issue.record("Unexpected DictationError case: \(error)")
+                return
+            }
+            #expect(message.contains("insecure HTTP"))
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+
+        #expect(transport.requests.isEmpty)
+    }
 }

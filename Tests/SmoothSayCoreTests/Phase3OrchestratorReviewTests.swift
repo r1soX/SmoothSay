@@ -66,10 +66,10 @@ struct Phase3OrchestratorReviewTests {
         let awaitingGate = AsyncGate()
         let aiReadyGate = AsyncGate()
         let collector = watchStates(from: env.sut.stateStream) { _, state in
-            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true) = state {
+            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true, aiUnavailableReason: nil) = state {
                 await awaitingGate.open()
             }
-            if case .awaitingReview(_, aiPreview: "Polished AI text.", isAIPreparing: false) = state {
+            if case .awaitingReview(_, aiPreview: "Polished AI text.", isAIPreparing: false, _) = state {
                 await aiReadyGate.open()
             }
             if case .done = state { return true }
@@ -111,7 +111,7 @@ struct Phase3OrchestratorReviewTests {
 
         let awaitingGate = AsyncGate()
         let collector = watchStates(from: env.sut.stateStream) { _, state in
-            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true) = state {
+            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true, aiUnavailableReason: nil) = state {
                 await awaitingGate.open()
             }
             if case .done = state { return true }
@@ -178,7 +178,7 @@ struct Phase3OrchestratorReviewTests {
 
         let readyGate = AsyncGate()
         let collector = watchStates(from: env.sut.stateStream) { _, state in
-            if case .awaitingReview(rawText: "Raw fallback text", aiPreview: nil, isAIPreparing: false) = state {
+            if case .awaitingReview("Raw fallback text", nil, false, "AI unavailable") = state {
                 await readyGate.open()
             }
             if case .done = state { return true }
@@ -190,8 +190,36 @@ struct Phase3OrchestratorReviewTests {
         await env.sut.chooseAI()
 
         let states = await collector.value
-        #expect(states.last == .done(preview: "Raw fallback text"))
+        #expect(states.last == .done(preview: "Raw fallback text", aiFallbackUsed: true))
         #expect(env.injector.insertedEntries.map(\.text) == ["Raw fallback text"])
+    }
+
+    @Test("askInHUD mode marks AI disabled when postProcessor is nil")
+    func testAskInHUDMarksAIDisabledWhenPostProcessorIsNil() async {
+        let audio = FakeAudioInputAdapter()
+        let primary = FakeSTTAdapter()
+        primary.setHandler { buf, _ in
+            TranscriptResult(text: "Raw without AI", language: "en", duration: buf.duration, engineName: "p")
+        }
+        let sut = DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
+            primarySTT: primary, textInjector: FakeTextInjector(), postProcessor: nil, mode: .askInHUD
+        )
+
+        let readyGate = AsyncGate()
+        let collector = watchStates(from: sut.stateStream) { _, state in
+            if case .awaitingReview("Raw without AI", nil, false, "AI is disabled") = state {
+                await readyGate.open()
+            }
+            if case .done = state { return true }
+            return false
+        }
+
+        await sut.handle(.holdStart); audio.emit(makePhase3SpeechSamples()); await sut.handle(.holdEnd)
+        await readyGate.wait(); await sut.chooseRaw()
+
+        let states = await collector.value
+        #expect(states.last == .done(preview: "Raw without AI", aiFallbackUsed: false))
     }
 
     @Test("Cancelling during awaitingReview resets to idle without inserting or saving history")

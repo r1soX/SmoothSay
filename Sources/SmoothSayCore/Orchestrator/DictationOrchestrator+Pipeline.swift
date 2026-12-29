@@ -1,6 +1,20 @@
 import Foundation
 
 extension DictationOrchestrator {
+    struct DictationOutcome: Sendable {
+        let finalText: String
+        let rawText: String
+        let usedAI: Bool
+        let aiFallbackUsed: Bool
+
+        init(finalText: String, rawText: String, usedAI: Bool, aiFallbackUsed: Bool = false) {
+            self.finalText = finalText
+            self.rawText = rawText
+            self.usedAI = usedAI
+            self.aiFallbackUsed = aiFallbackUsed
+        }
+    }
+
     private static let previewCharacterLimit = 80
 
     func runTranscriptionAndPostProcessing(
@@ -22,9 +36,7 @@ extension DictationOrchestrator {
         switch mode {
         case .autoRaw:
             await insertAndRecordHistory(
-                finalText: rawText,
-                rawText: rawText,
-                usedAI: false,
+                DictationOutcome(finalText: rawText, rawText: rawText, usedAI: false),
                 into: targetContext,
                 sessionID: sessionID
             )
@@ -50,9 +62,7 @@ extension DictationOrchestrator {
     ) async {
         guard let processor = postProcessor else {
             await insertAndRecordHistory(
-                finalText: rawText,
-                rawText: rawText,
-                usedAI: false,
+                DictationOutcome(finalText: rawText, rawText: rawText, usedAI: false),
                 into: targetContext,
                 sessionID: sessionID
             )
@@ -72,9 +82,12 @@ extension DictationOrchestrator {
         guard isSessionActive(sessionID) else { return }
 
         await insertAndRecordHistory(
-            finalText: aiResult ?? rawText,
-            rawText: rawText,
-            usedAI: aiResult != nil,
+            DictationOutcome(
+                finalText: aiResult ?? rawText,
+                rawText: rawText,
+                usedAI: aiResult != nil,
+                aiFallbackUsed: aiResult == nil
+            ),
             into: targetContext,
             sessionID: sessionID
         )
@@ -95,7 +108,14 @@ extension DictationOrchestrator {
                 aiPreview: nil,
                 isAIPreparing: false
             )
-            setState(.awaitingReview(rawText: rawText, aiPreview: nil, isAIPreparing: false))
+            setState(
+                .awaitingReview(
+                    rawText: rawText,
+                    aiPreview: nil,
+                    isAIPreparing: false,
+                    aiUnavailableReason: "AI is disabled"
+                )
+            )
             return
         }
 
@@ -138,7 +158,14 @@ extension DictationOrchestrator {
         review.aiPreview = aiText
         review.isAIPreparing = false
         pendingReview = review
-        setState(.awaitingReview(rawText: review.rawText, aiPreview: aiText, isAIPreparing: false))
+        setState(
+            .awaitingReview(
+                rawText: review.rawText,
+                aiPreview: aiText,
+                isAIPreparing: false,
+                aiUnavailableReason: aiText == nil ? "AI unavailable" : nil
+            )
+        )
     }
 
     static func executePostProcessor(
@@ -207,16 +234,14 @@ extension DictationOrchestrator {
     }
 
     func insertAndRecordHistory(
-        finalText: String,
-        rawText: String,
-        usedAI: Bool,
+        _ outcome: DictationOutcome,
         into targetContext: AppContext,
         sessionID: UInt64
     ) async {
         setState(.inserting)
 
         do {
-            try await textInjector.insert(finalText, into: targetContext)
+            try await textInjector.insert(outcome.finalText, into: targetContext)
         } catch is CancellationError {
             return
         } catch DictationError.cancelled {
@@ -232,9 +257,9 @@ extension DictationOrchestrator {
 
         if let historyStore {
             let entry = DictationHistoryEntry(
-                rawText: rawText,
-                finalText: finalText,
-                usedAI: usedAI,
+                rawText: outcome.rawText,
+                finalText: outcome.finalText,
+                usedAI: outcome.usedAI,
                 appName: targetContext.appName,
                 appBundleIdentifier: targetContext.bundleIdentifier
             )
@@ -243,7 +268,12 @@ extension DictationOrchestrator {
 
         guard isSessionActive(sessionID) else { return }
         resetStartFlags(for: sessionID)
-        setState(.done(preview: Self.makePreview(from: finalText)))
+        setState(
+            .done(
+                preview: Self.makePreview(from: outcome.finalText),
+                aiFallbackUsed: outcome.aiFallbackUsed
+            )
+        )
     }
 
     func transcribeWithFallback(

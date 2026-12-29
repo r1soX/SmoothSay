@@ -1,5 +1,31 @@
 import Foundation
+import os
 import whisper
+
+/// Thread-safe cancellation flag bridged into `whisper_full`'s C `abort_callback`.
+private final class WhisperAbortFlag: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: false)
+
+    var isAborted: Bool {
+        state.withLock { $0 }
+    }
+
+    func cancel() {
+        state.withLock { $0 = true }
+    }
+}
+
+private let whisperAbortCallback: @convention(c) (UnsafeMutableRawPointer?) -> Bool = { userData in
+    guard let userData else { return false }
+    let flag = Unmanaged<WhisperAbortFlag>.fromOpaque(userData).takeUnretainedValue()
+    return flag.isAborted
+}
+
+private struct WhisperRunConfiguration: Sendable {
+    let audioDuration: TimeInterval
+    let language: String?
+    let initialPrompt: String?
+}
 
 /// Owns a `whisper_context` pointer and guarantees deterministic C-heap deallocation.
 private final class WhisperContextBox: @unchecked Sendable {
@@ -88,14 +114,23 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
         let normalizedLanguage = Self.normalizeLanguageHint(context.languageHint)
         let normalizedPrompt = Self.normalizePrompt(context.initialPrompt)
-
-        let status = runWhisperFull(
-            on: activeContext.pointer,
-            samples: pcm16k,
+        let configuration = WhisperRunConfiguration(
             audioDuration: audio.duration,
             language: normalizedLanguage,
             initialPrompt: normalizedPrompt
         )
+        let abortFlag = WhisperAbortFlag()
+
+        let status = await withTaskCancellationHandler {
+            Self.runWhisperFull(
+                on: activeContext,
+                samples: pcm16k,
+                configuration: configuration,
+                abortFlag: abortFlag
+            )
+        } onCancel: {
+            abortFlag.cancel()
+        }
 
         try Task.checkCancellation()
 
@@ -114,27 +149,30 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         )
     }
 
-    private func runWhisperFull(
-        on context: OpaquePointer,
+    private static func runWhisperFull(
+        on contextBox: WhisperContextBox,
         samples: [Float],
-        audioDuration: TimeInterval,
-        language: String?,
-        initialPrompt: String?
+        configuration: WhisperRunConfiguration,
+        abortFlag: WhisperAbortFlag
     ) -> Int32 {
-        let baseParams = makeFullParams(audioDuration: audioDuration)
-        return Self.withOptionalCString(language) { languagePointer in
-            Self.withOptionalCString(initialPrompt) { promptPointer in
-                var params = baseParams
-                params.language = languagePointer
-                params.initial_prompt = promptPointer
+        let baseParams = makeFullParams(audioDuration: configuration.audioDuration)
+        return withOptionalCString(configuration.language) { languagePointer in
+            withOptionalCString(configuration.initialPrompt) { promptPointer in
+                withExtendedLifetime(abortFlag) {
+                    var params = baseParams
+                    params.language = languagePointer
+                    params.initial_prompt = promptPointer
+                    params.abort_callback = whisperAbortCallback
+                    params.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
 
-                return samples.withUnsafeBufferPointer { samplesBuffer in
-                    whisper_full(
-                        context,
-                        params,
-                        samplesBuffer.baseAddress,
-                        Int32(samplesBuffer.count)
-                    )
+                    return samples.withUnsafeBufferPointer { samplesBuffer in
+                        whisper_full(
+                            contextBox.pointer,
+                            params,
+                            samplesBuffer.baseAddress,
+                            Int32(samplesBuffer.count)
+                        )
+                    }
                 }
             }
         }
@@ -215,7 +253,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         unload()
     }
 
-    private func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
+    private static func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         let activeCores = ProcessInfo.processInfo.activeProcessorCount
         // Keep helper threads on Performance cores alongside Metal GPU.

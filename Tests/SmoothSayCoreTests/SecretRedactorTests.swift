@@ -253,6 +253,17 @@ struct SecretRedactorTests {
         #expect(SecretRedactor.restore(result.sanitizedText, using: result.vault) == input)
     }
 
+    @Test("Redacts keyword-adjacent values resembling non-numeric placeholders")
+    func testRedactsFakePlaceholderLookalikeSecret() {
+        let input = "password=__SECRET_REAL_PW__"
+        let result = SecretRedactor.redact(input)
+
+        #expect(result.vault.count == 1)
+        #expect(result.sanitizedText == "password=__SECRET_1__")
+        #expect(!result.sanitizedText.contains("__SECRET_REAL_PW__"))
+        #expect(SecretRedactor.restore(result.sanitizedText, using: result.vault) == input)
+    }
+
     @Test("InMemorySecretStore supports save, load, overwrite, delete, and key validation")
     func testInMemorySecretStoreLifecycle() throws {
         let store = InMemorySecretStore()

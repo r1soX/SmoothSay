@@ -134,9 +134,7 @@ public actor DictationOrchestrator {
         speculativeAITask = nil
 
         await insertAndRecordHistory(
-            finalText: review.rawText,
-            rawText: review.rawText,
-            usedAI: false,
+            DictationOutcome(finalText: review.rawText, rawText: review.rawText, usedAI: false),
             into: review.targetContext,
             sessionID: review.sessionID
         )
@@ -171,9 +169,12 @@ public actor DictationOrchestrator {
 
         let finalText = aiText ?? review.rawText
         await insertAndRecordHistory(
-            finalText: finalText,
-            rawText: review.rawText,
-            usedAI: aiText != nil,
+            DictationOutcome(
+                finalText: finalText,
+                rawText: review.rawText,
+                usedAI: aiText != nil,
+                aiFallbackUsed: aiText == nil
+            ),
             into: review.targetContext,
             sessionID: review.sessionID
         )

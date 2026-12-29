@@ -2,6 +2,7 @@ import Foundation
 
 extension DictationOrchestrator {
     private static let livePreviewMinimumDuration: TimeInterval = 0.3
+    private static let livePreviewMaxSamples = 15 * 16_000
 
     func beginRecording() async {
         guard !Task.isCancelled, !currentState.isActive, !isStartingRecording else { return }
@@ -114,7 +115,10 @@ extension DictationOrchestrator {
         }
 
         let samples = await audioCapture.snapshotSamples()
-        let trimmed = AudioProcessor.trimSilence(samples, sampleRate: 16_000)
+        let recentSamples = samples.count > Self.livePreviewMaxSamples
+            ? Array(samples.suffix(Self.livePreviewMaxSamples))
+            : samples
+        let trimmed = AudioProcessor.trimSilence(recentSamples, sampleRate: 16_000)
         let buffer = AudioBuffer(samples: trimmed, sampleRate: 16_000)
         guard !buffer.isEmpty, buffer.duration >= Self.livePreviewMinimumDuration else {
             return true

@@ -15,7 +15,9 @@ struct FloatingHUDView: View {
             return !livePreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .awaitingReview:
             return true
-        case .idle, .transcribing, .polishing, .inserting, .done, .error:
+        case let .done(_, aiFallbackUsed):
+            return aiFallbackUsed
+        case .idle, .transcribing, .polishing, .inserting, .error:
             return false
         }
     }
@@ -35,24 +37,25 @@ struct FloatingHUDView: View {
                 ProgressStatusContent(title: "Transcribing…")
             case .polishing:
                 ProgressStatusContent(title: "Polishing…")
-            case let .awaitingReview(rawText, aiPreview, isAIPreparing):
+            case let .awaitingReview(rawText, aiPreview, isAIPreparing, aiUnavailableReason):
                 AwaitingReviewContent(
                     rawText: rawText,
                     aiPreview: aiPreview,
                     isAIPreparing: isAIPreparing,
+                    aiUnavailableReason: aiUnavailableReason,
                     onChooseRaw: onChooseRaw,
                     onChooseAI: onChooseAI,
                     onCancel: onCancel
                 )
             case .inserting:
                 ProgressStatusContent(title: "Inserting…")
-            case let .done(preview):
-                DoneStatusContent(preview: preview)
+            case let .done(preview, aiFallbackUsed):
+                DoneStatusContent(preview: preview, aiFallbackUsed: aiFallbackUsed)
             case let .error(error):
                 ErrorStatusContent(message: error.localizedDescription)
             }
         }
-        .padding(.horizontal, usesExpandedCard ? 16 : 16)
+        .padding(.horizontal, 16)
         .padding(.vertical, usesExpandedCard ? 12 : 10)
         .background {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -64,7 +67,6 @@ struct FloatingHUDView: View {
                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
         }
         .environment(\.colorScheme, .dark)
-        .fixedSize()
     }
 }
 
@@ -88,6 +90,7 @@ private struct RecordingWaveformContent: View {
                     .lineLimit(2)
                     .truncationMode(.head)
                     .frame(maxWidth: 340, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 10) {
@@ -123,6 +126,7 @@ private struct AwaitingReviewContent: View {
     let rawText: String
     let aiPreview: String?
     let isAIPreparing: Bool
+    let aiUnavailableReason: String?
     let onChooseRaw: () -> Void
     let onChooseAI: () -> Void
     let onCancel: () -> Void
@@ -131,6 +135,10 @@ private struct AwaitingReviewContent: View {
         guard let aiPreview else { return nil }
         let trimmed = aiPreview.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private var isAIDisabled: Bool {
+        aiUnavailableReason != nil
     }
 
     var body: some View {
@@ -146,7 +154,18 @@ private struct AwaitingReviewContent: View {
                         .lineLimit(3)
                         .truncationMode(.tail)
                         .frame(maxWidth: 360, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+
+            if let reason = aiUnavailableReason, !reason.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(reason)
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(.orange)
             }
 
             HStack(spacing: 8) {
@@ -171,9 +190,14 @@ private struct AwaitingReviewContent: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.accentColor.opacity(0.85), in: Capsule())
+                    .background(
+                        Color.accentColor.opacity(isAIDisabled ? 0.35 : 0.85),
+                        in: Capsule()
+                    )
+                    .opacity(isAIDisabled ? 0.5 : 1.0)
                 }
                 .buttonStyle(.plain)
+                .disabled(isAIDisabled)
 
                 Spacer(minLength: 4)
 
@@ -206,6 +230,7 @@ private struct AwaitingReviewContent: View {
                 .lineLimit(2)
                 .truncationMode(.tail)
                 .frame(maxWidth: 320, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -228,19 +253,33 @@ private struct ProgressStatusContent: View {
 
 private struct DoneStatusContent: View {
     let preview: String
+    let aiFallbackUsed: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: aiFallbackUsed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(aiFallbackUsed ? .orange : .green)
 
-            Text(preview)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 260, alignment: .leading)
+                Text(preview)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 260, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if aiFallbackUsed {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("AI fallback — raw text")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(.orange)
+            }
         }
     }
 }
@@ -260,6 +299,7 @@ private struct ErrorStatusContent: View {
                 .lineLimit(2)
                 .truncationMode(.tail)
                 .frame(maxWidth: 280, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

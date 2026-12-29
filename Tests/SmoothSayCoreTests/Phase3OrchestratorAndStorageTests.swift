@@ -257,7 +257,7 @@ struct Phase3OrchestratorAndStorageTests {
 
         let states = await collector.value
         #expect(states.contains(.polishing))
-        #expect(states.last == .done(preview: "Raw transcript preserved"))
+        #expect(states.last == .done(preview: "Raw transcript preserved", aiFallbackUsed: true))
         #expect(injector.insertedEntries.map(\.text) == ["Raw transcript preserved"])
 
         let history = try await store.listHistoryEntries()

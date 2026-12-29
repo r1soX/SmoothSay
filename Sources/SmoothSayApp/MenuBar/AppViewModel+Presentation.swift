@@ -66,7 +66,7 @@ extension AppViewModel {
         case .polishing: return "Status: Polishing…"
         case .awaitingReview: return "Status: Review in HUD…"
         case .inserting: return "Status: Inserting…"
-        case let .done(preview): return "Status: \(preview)"
+        case let .done(preview, _): return "Status: \(preview)"
         case let .error(error): return "Status: Error (\(error.localizedDescription))"
         }
     }

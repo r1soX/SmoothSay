@@ -28,37 +28,38 @@ public struct RedactionResult: Sendable, Equatable {
     }
 }
 
+private struct SecretDetectionRule: @unchecked Sendable {
+    let regex: NSRegularExpression
+    let captureGroup: Int
+    let trimTrailingDot: Bool
+    let validator: @Sendable (String) -> Bool
+
+    init?(
+        pattern: String,
+        options: NSRegularExpression.Options = [],
+        captureGroup: Int = 0,
+        trimTrailingDot: Bool = false,
+        validator: @escaping @Sendable (String) -> Bool = { _ in true }
+    ) {
+        guard let compiled = try? NSRegularExpression(pattern: pattern, options: options) else {
+            return nil
+        }
+        self.regex = compiled
+        self.captureGroup = captureGroup
+        self.trimTrailingDot = trimTrailingDot
+        self.validator = validator
+    }
+}
+
+private struct SecretCandidateMatch {
+    let range: Range<String.Index>
+    let secret: String
+}
+
 /// Deterministic, zero-I/O secret detector and restorer executed before non-localhost LLM calls.
 public enum SecretRedactor {
-    private struct DetectionRule: @unchecked Sendable {
-        let regex: NSRegularExpression
-        let captureGroup: Int
-        let trimTrailingDot: Bool
-        let validator: @Sendable (String) -> Bool
-
-        init?(
-            pattern: String,
-            options: NSRegularExpression.Options = [],
-            captureGroup: Int = 0,
-            trimTrailingDot: Bool = false,
-            validator: @escaping @Sendable (String) -> Bool = { _ in true }
-        ) {
-            guard let compiled = try? NSRegularExpression(pattern: pattern, options: options) else {
-                return nil
-            }
-            self.regex = compiled
-            self.captureGroup = captureGroup
-            self.trimTrailingDot = trimTrailingDot
-            self.validator = validator
-        }
-    }
-
-    private struct CandidateMatch {
-        let range: Range<String.Index>
-        let secret: String
-    }
-
     private static let placeholderRegex = try? NSRegularExpression(pattern: "__SECRET_\\d+__")
+    private static let exactPlaceholderRegex = try? NSRegularExpression(pattern: "^__SECRET_\\d+__$")
 
     private static let secretKeywordsPattern =
         "(?:password|passwd|pwd|api[_-]?key|secret[_-]?key|client[_-]?secret|"
@@ -66,56 +67,56 @@ public enum SecretRedactor {
         + "auth[_-]?token|access[_-]?token|refresh[_-]?token|bearer[_-]?token|"
         + "api[_-]?token|secret|token|пароль|токен|секрет|апи_ключ|api_ключ|секретный_ключ)"
 
-    private static let rules: [DetectionRule] = {
+    private static let rules: [SecretDetectionRule] = {
         let keywordPrefix =
             "(?i)(?<![\\p{L}\\p{N}_])" + secretKeywordsPattern + "(?![\\p{L}\\p{N}_])\\s*(?::=|[:=])\\s*"
 
-        let candidates: [DetectionRule?] = [
+        let candidates: [SecretDetectionRule?] = [
             // 1. PEM private key blocks (highest priority so inner base64 is not split)
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
             ),
             // 2. URL credentials: scheme://user:pass@host
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: "[A-Za-z][A-Za-z0-9+.-]*://([^/\\s:@]*:[^/\\s@]+)@[^\\s/@]+",
                 captureGroup: 1
             ),
             // 3. JSON Web Tokens (3-part base64url starting with eyJ)
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: "\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{8,}\\b"
             ),
             // 4. Structured provider keys & tokens
-            DetectionRule(pattern: "\\bsk-(?:proj|ant|svcacct|admin|or)-[A-Za-z0-9_-]{12,}\\b"),
-            DetectionRule(pattern: "\\bsk-[A-Za-z0-9_-]{20,}\\b"),
-            DetectionRule(pattern: "\\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\\b"),
-            DetectionRule(pattern: "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
-            DetectionRule(pattern: "\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"),
-            DetectionRule(pattern: "\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b"),
-            DetectionRule(pattern: "\\b(?:AKIA|ASIA|AROA|AIDA)[0-9A-Z]{16}\\b"),
-            DetectionRule(pattern: "\\bgsk_[A-Za-z0-9]{16,}\\b"),
-            DetectionRule(pattern: "\\bAIza[0-9A-Za-z_-]{20,}\\b"),
-            DetectionRule(pattern: "\\bhf_[A-Za-z0-9]{16,}\\b"),
-            DetectionRule(pattern: "\\bnpm_[A-Za-z0-9]{20,}\\b"),
-            DetectionRule(pattern: "\\bpypi-[A-Za-z0-9_-]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\bsk-(?:proj|ant|svcacct|admin|or)-[A-Za-z0-9_-]{12,}\\b"),
+            SecretDetectionRule(pattern: "\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\\b"),
+            SecretDetectionRule(pattern: "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b"),
+            SecretDetectionRule(pattern: "\\b(?:AKIA|ASIA|AROA|AIDA)[0-9A-Z]{16}\\b"),
+            SecretDetectionRule(pattern: "\\bgsk_[A-Za-z0-9]{16,}\\b"),
+            SecretDetectionRule(pattern: "\\bAIza[0-9A-Za-z_-]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\bhf_[A-Za-z0-9]{16,}\\b"),
+            SecretDetectionRule(pattern: "\\bnpm_[A-Za-z0-9]{20,}\\b"),
+            SecretDetectionRule(pattern: "\\bpypi-[A-Za-z0-9_-]{20,}\\b"),
             // 5. Authorization Bearer <token>
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: "(?i)\\bbearer\\s+([A-Za-z0-9._~+/=-]{8,})",
                 captureGroup: 1,
                 trimTrailingDot: true,
                 validator: { isLikelyBearerToken($0) }
             ),
             // 6. Keyword-adjacent secrets (quoted and unquoted, English & Russian)
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: keywordPrefix + "\"([^\"\\r\\n]{4,})\"",
                 captureGroup: 1,
                 validator: { isLikelyKeywordSecret($0, isQuoted: true) }
             ),
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: keywordPrefix + "'([^'\\r\\n]{4,})'",
                 captureGroup: 1,
                 validator: { isLikelyKeywordSecret($0, isQuoted: true) }
             ),
-            DetectionRule(
+            SecretDetectionRule(
                 pattern: keywordPrefix + "([^\\s\"'`,;)}\\]" + "]{6,})",
                 captureGroup: 1,
                 trimTrailingDot: true,
@@ -220,9 +221,9 @@ public enum SecretRedactor {
         return output
     }
 
-    private static func collectNonOverlappingMatches(in text: String) -> [CandidateMatch] {
+    private static func collectNonOverlappingMatches(in text: String) -> [SecretCandidateMatch] {
         let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        var accepted: [CandidateMatch] = []
+        var accepted: [SecretCandidateMatch] = []
 
         for rule in rules {
             let regexMatches = rule.regex.matches(in: text, options: [], range: fullRange)
@@ -253,7 +254,7 @@ public enum SecretRedactor {
                     existing.range.overlaps(adjustedRange)
                 }
                 if !overlapsExisting {
-                    accepted.append(CandidateMatch(range: adjustedRange, secret: candidate))
+                    accepted.append(SecretCandidateMatch(range: adjustedRange, secret: candidate))
                 }
             }
         }
@@ -278,7 +279,11 @@ public enum SecretRedactor {
     }
 
     private static func isExistingPlaceholder(_ candidate: String) -> Bool {
-        candidate.hasPrefix("__SECRET_") && candidate.hasSuffix("__")
+        guard let regex = exactPlaceholderRegex else {
+            return false
+        }
+        let range = NSRange(candidate.startIndex..<candidate.endIndex, in: candidate)
+        return regex.firstMatch(in: candidate, options: [], range: range) != nil
     }
 
     private static func isLikelyBearerToken(_ candidate: String) -> Bool {

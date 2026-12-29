@@ -136,10 +136,10 @@ final class FloatingHUDPanel: NSPanel {
         case let .recording(_, livePreview):
             let trimmed = livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
-        case let .awaitingReview(rawText, aiPreview, isAIPreparing):
-            return "\(rawText)|\(aiPreview ?? "")|\(isAIPreparing)"
-        case let .done(preview):
-            return preview
+        case let .awaitingReview(rawText, aiPreview, isAIPreparing, aiUnavailableReason):
+            return "\(rawText)|\(aiPreview ?? "")|\(isAIPreparing)|\(aiUnavailableReason ?? "")"
+        case let .done(preview, aiFallbackUsed):
+            return "\(preview)|\(aiFallbackUsed)"
         case let .error(error):
             return error.localizedDescription
         }

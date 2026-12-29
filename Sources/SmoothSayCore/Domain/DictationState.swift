@@ -4,9 +4,14 @@ public enum DictationState: Sendable, Equatable {
     case recording(level: Float, livePreview: String = "")
     case transcribing
     case polishing
-    case awaitingReview(rawText: String, aiPreview: String?, isAIPreparing: Bool)
+    case awaitingReview(
+        rawText: String,
+        aiPreview: String?,
+        isAIPreparing: Bool,
+        aiUnavailableReason: String? = nil
+    )
     case inserting
-    case done(preview: String)
+    case done(preview: String, aiFallbackUsed: Bool = false)
     case error(DictationError)
 
     /// Indicates whether a dictation pipeline is currently in progress.
