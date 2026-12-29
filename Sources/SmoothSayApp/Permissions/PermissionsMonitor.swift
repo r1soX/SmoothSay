@@ -38,14 +38,28 @@ final class PermissionsMonitor {
     }
 
     /// Prompts macOS to display the Accessibility permission dialog and register
-    /// SmoothSay in Privacy & Security > Accessibility, then refreshes state.
+    /// SmoothSay in Privacy & Security > Accessibility, then opens the pane if still untrusted.
     @discardableResult
     func requestAccessibilityPrompt() -> Bool {
         let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [promptKey: true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(options)
         refresh()
+        if !trusted {
+            openAccessibilitySettings()
+        }
         return trusted
+    }
+
+    /// Clears stale ad-hoc Accessibility TCC entries for SmoothSay and re-prompts macOS.
+    func resetAndRequestAccessibilityPrompt() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.smoothsay.app"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", bundleID]
+        try? process.run()
+        process.waitUntilExit()
+        _ = requestAccessibilityPrompt()
     }
 
     /// Reveals the running SmoothSay application bundle in Finder for easy drag-and-drop.

@@ -104,6 +104,11 @@ struct PermissionsWizardView: View {
                             viewModel.requestAccessibilityAccess()
                         }
                         .buttonStyle(.borderedProminent)
+
+                        Button("Reset Stale Entry") {
+                            viewModel.permissions.resetAndRequestAccessibilityPrompt()
+                            viewModel.refreshPermissionsAndSyncMonitor()
+                        }
                     }
 
                     Button("Open Accessibility Settings") {
@@ -116,9 +121,9 @@ struct PermissionsWizardView: View {
                 }
 
                 Text(
-                    "Clicking \"Request Accessibility Access\" opens the native macOS prompt and " +
-                    "automatically registers SmoothSay in Privacy & Security → Accessibility. " +
-                    "If needed, drag SmoothSay from Finder into the list."
+                    "Clicking \"Request Accessibility Access\" prompts macOS and opens Privacy & Security → " +
+                    "Accessibility. After rebuilding or updating, if SmoothSay is already listed and ON but " +
+                    "not working, click \"Reset Stale Entry\" (or remove it with − and re-add)."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)

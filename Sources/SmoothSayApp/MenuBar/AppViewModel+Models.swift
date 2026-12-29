@@ -3,10 +3,16 @@ import os
 import SmoothSayCore
 
 extension AppViewModel {
-    /// Refreshes the cached set of locally downloaded Whisper models.
+    /// Refreshes the cached set of locally downloaded Whisper models and prewarms the active model.
     func refreshDownloadedModels() async {
         let downloaded = await modelManager.downloadedModels()
         downloadedModelIDs = Set(downloaded.map(\.id))
+        if activeModelDescriptor != nil {
+            let adapter = whisperAdapter
+            Task.detached(priority: .utility) {
+                await adapter.prewarm()
+            }
+        }
     }
 
     /// Returns `true` when `model` is currently downloaded on disk.
@@ -19,11 +25,15 @@ extension AppViewModel {
         downloadProgressByModelID[model.id]
     }
 
-    /// Marks `model` as the active local model for transcription.
+    /// Marks `model` as the active local model for transcription and prewarms it in background.
     func selectModel(_ model: WhisperModelDescriptor) {
         guard isModelDownloaded(model) else { return }
         modelActionError = nil
         selectedModelID = model.id
+        let adapter = whisperAdapter
+        Task.detached(priority: .utility) {
+            await adapter.prewarm()
+        }
     }
 
     /// Starts downloading `model` with throttled progress updates.
