@@ -30,6 +30,7 @@ playground.xcworkspace
 # .swiftpm
 
 .build/
+.swiftpm/
 SmoothSay.xcodeproj/
 
 # CocoaPods
@@ -63,3 +64,4 @@ fastlane/screenshots/**/*.png
 fastlane/test_output
 AGENTS.md
 docs/
+.DS_Store

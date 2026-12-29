@@ -24,4 +24,27 @@ public struct DictionaryEntry: Sendable, Equatable, Codable, Identifiable {
         self.term = normalizedTerm
         self.replacement = resolvedReplacement
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case term
+        case replacement
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(UUID.self, forKey: .id)
+        let term = try container.decode(String.self, forKey: .term)
+        let replacement = try container.decodeIfPresent(String.self, forKey: .replacement)
+
+        guard let entry = Self(id: id, term: term, replacement: replacement) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .term,
+                in: container,
+                debugDescription: "DictionaryEntry term must not be empty."
+            )
+        }
+
+        self = entry
+    }
 }

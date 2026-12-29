@@ -45,8 +45,8 @@ struct SmoothSayApp: App {
 
     private var versionText: String {
         let info = Bundle.main.infoDictionary
-        let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "0.0.0-dev"
-        let buildVersion = info?["CFBundleVersion"] as? String ?? "1"
+        let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "unknown"
+        let buildVersion = info?["CFBundleVersion"] as? String ?? "?"
         return "Version \(shortVersion) (\(buildVersion))"
     }
 }

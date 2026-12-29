@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SmoothSayCore
+import SmoothSayCore
 
 @Suite("Core Domain Types")
 struct DomainTests {
@@ -62,8 +62,83 @@ struct DomainTests {
         #expect(DictionaryEntry(term: "   \t\n  ") == nil)
     }
 
+    @Test("DictionaryEntry Codable round-trip normalizes fields and rejects empty terms")
+    func testDictionaryEntryCodable() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        let originalID = UUID()
+        let entry = try #require(DictionaryEntry(id: originalID, term: "  SmoothSay  ", replacement: "  smooth say  "))
+        let encoded = try encoder.encode(entry)
+        let decoded = try decoder.decode(DictionaryEntry.self, from: encoded)
+        #expect(decoded == entry)
+        #expect(decoded.id == originalID)
+        #expect(decoded.term == "SmoothSay")
+        #expect(decoded.replacement == "smooth say")
+
+        let untrimmedJSON = Data(
+            """
+            {"id":"\(originalID.uuidString)","term":"  whisper.cpp  ","replacement":"  WhisperCpp  "}
+            """.utf8
+        )
+        let normalizedDecoded = try decoder.decode(DictionaryEntry.self, from: untrimmedJSON)
+        #expect(normalizedDecoded.term == "whisper.cpp")
+        #expect(normalizedDecoded.replacement == "WhisperCpp")
+
+        let blankReplacementJSON = Data(
+            """
+            {"id":"\(originalID.uuidString)","term":"SmoothSay","replacement":"   \\n\\t "}
+            """.utf8
+        )
+        let decodedBlankReplacement = try decoder.decode(DictionaryEntry.self, from: blankReplacementJSON)
+        #expect(decodedBlankReplacement.term == "SmoothSay")
+        #expect(decodedBlankReplacement.replacement == nil)
+
+        for invalidTerm in ["", "   \t\n  "] {
+            let encodedTermData = try encoder.encode(invalidTerm)
+            let escapedTerm = try #require(String(bytes: encodedTermData, encoding: .utf8))
+            let invalidJSON = Data(
+                """
+                {"id":"\(originalID.uuidString)","term":\(escapedTerm),"replacement":null}
+                """.utf8
+            )
+            #expect(throws: DecodingError.self) {
+                try decoder.decode(DictionaryEntry.self, from: invalidJSON)
+            }
+        }
+    }
+
+    @Test("AppContext and AppCategory support Codable round-trip")
+    func testAppContextCodableRoundTrip() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        for category in AppCategory.allCases {
+            let categoryData = try encoder.encode(category)
+            let decodedCategory = try decoder.decode(AppCategory.self, from: categoryData)
+            #expect(decodedCategory == category)
+        }
+
+        let context = AppContext(bundleIdentifier: "com.apple.dt.Xcode", appName: "Xcode")
+        let contextData = try encoder.encode(context)
+        let decodedContext = try decoder.decode(AppContext.self, from: contextData)
+        #expect(decodedContext == context)
+
+        let nilBundleContext = AppContext(bundleIdentifier: nil, appName: "Unknown", category: .general)
+        let nilBundleData = try encoder.encode(nilBundleContext)
+        let decodedNilBundle = try decoder.decode(AppContext.self, from: nilBundleData)
+        #expect(decodedNilBundle == nilBundleContext)
+    }
+
     @Test("DictationError provides non-empty localized descriptions for every case")
     func testDictationErrorDescriptions() {
+        #expect(
+            DictationError.audioCaptureFailed("  device disconnected  ").errorDescription
+                == "Audio capture failed: device disconnected"
+        )
+        #expect(DictationError.audioCaptureFailed("").errorDescription == "Audio capture failed.")
+        #expect(DictationError.audioCaptureFailed("   \n\t ").errorDescription == "Audio capture failed.")
+
         let allCases: [DictationError] = [
             .microphonePermissionDenied,
             .accessibilityPermissionDenied,
