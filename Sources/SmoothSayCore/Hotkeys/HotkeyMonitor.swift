@@ -22,8 +22,6 @@ public final class HotkeyMonitor: Sendable {
     }
 
     private struct RawEventTransition {
-        let action: HotkeyAction?
-        let continuation: AsyncStream<HotkeyAction>.Continuation?
         let deadline: HotkeyStateMachine.TimerDeadline?
         let generation: UInt64
         let previousTask: Task<Void, Never>?
@@ -149,8 +147,6 @@ public final class HotkeyMonitor: Sendable {
         let transition = state.withLock { state -> RawEventTransition in
             guard state.isRunning else {
                 return RawEventTransition(
-                    action: nil,
-                    continuation: nil,
                     deadline: nil,
                     generation: 0,
                     previousTask: nil
@@ -161,12 +157,11 @@ public final class HotkeyMonitor: Sendable {
             state.timerTask = nil
             state.timerGeneration &+= 1
 
-            let action = state.stateMachine.process(event)
+            if let action = state.stateMachine.process(event), !state.isStreamFinished {
+                state.continuation.yield(action)
+            }
             let deadline = state.stateMachine.pendingTimerDeadline
-            let continuation = state.isStreamFinished ? nil : state.continuation
             return RawEventTransition(
-                action: action,
-                continuation: continuation,
                 deadline: deadline,
                 generation: state.timerGeneration,
                 previousTask: previousTask
@@ -174,9 +169,6 @@ public final class HotkeyMonitor: Sendable {
         }
 
         transition.previousTask?.cancel()
-        if let action = transition.action {
-            transition.continuation?.yield(action)
-        }
         if let deadline = transition.deadline {
             scheduleTimer(deadline: deadline, generation: transition.generation)
         }
@@ -217,21 +209,14 @@ public final class HotkeyMonitor: Sendable {
         targetTimestamp: TimeInterval,
         expectedGeneration: UInt64
     ) {
-        let result = state.withLock { state -> (
-            action: HotkeyAction?,
-            continuation: AsyncStream<HotkeyAction>.Continuation?
-        ) in
+        state.withLock { state in
             guard state.isRunning, state.timerGeneration == expectedGeneration else {
-                return (nil, nil)
+                return
             }
             state.timerTask = nil
-            let action = state.stateMachine.tick(at: targetTimestamp)
-            let continuation = state.isStreamFinished ? nil : state.continuation
-            return (action, continuation)
-        }
-
-        if let action = result.action {
-            result.continuation?.yield(action)
+            if let action = state.stateMachine.tick(at: targetTimestamp), !state.isStreamFinished {
+                state.continuation.yield(action)
+            }
         }
     }
 }

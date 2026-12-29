@@ -225,4 +225,41 @@ struct HotkeyTests {
         let actions = await collector.value
         #expect(actions.isEmpty)
     }
+
+    @Test("HotkeyMonitor preserves FIFO holdStart then holdEnd order near holdThreshold")
+    func testHotkeyMonitorPreservesOrderNearHoldThreshold() async throws {
+        let adapter = SyntheticKeyEventAdapter()
+        let config = HotkeyConfig(trigger: .rightOption, holdThreshold: 0.015, doubleTapWindow: 0.05)
+        let monitor = HotkeyMonitor(adapter: adapter, config: config)
+
+        let collector = Task<[HotkeyAction], Never> {
+            var collected: [HotkeyAction] = []
+            for await action in monitor.events {
+                collected.append(action)
+            }
+            return collected
+        }
+
+        try monitor.start()
+        for index in 0..<10 {
+            let base = TimeInterval(index)
+            adapter.emit(RawKeyEvent(kind: .triggerDown, timestamp: base))
+            try await Task.sleep(nanoseconds: 15_000_000)
+            adapter.emit(RawKeyEvent(kind: .triggerUp, timestamp: base + 0.02))
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+        monitor.stop()
+
+        let actions = await collector.value
+        var expectHoldStartNext = true
+        for action in actions {
+            if expectHoldStartNext {
+                #expect(action == .holdStart)
+            } else {
+                #expect(action == .holdEnd)
+            }
+            expectHoldStartNext.toggle()
+        }
+        #expect(expectHoldStartNext)
+    }
 }

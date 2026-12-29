@@ -40,32 +40,23 @@ private struct TapContextState: Sendable {
 }
 
 private enum CGEventTranslator {
-    static func translate(
-        _ data: RawCGEventData,
-        state: inout TapContextState
-    ) -> RawKeyEventKind? {
+    private static let modifierMapping: [(HotkeyModifiers, CGEventFlags)] = [
+        (.command, .maskCommand),
+        (.option, .maskAlternate),
+        (.control, .maskControl),
+        (.shift, .maskShift),
+        (.fn, .maskSecondaryFn)
+    ]
+
+    static func translate(_ data: RawCGEventData, state: inout TapContextState) -> RawKeyEventKind? {
+        let modifierSpec: (UInt16, CGEventFlags)
         switch state.config.trigger {
         case .rightOption:
-            return translateModifier(
-                expectedKeyCode: KeyCode.rightOption,
-                expectedFlag: .maskAlternate,
-                data: data,
-                state: &state
-            )
+            modifierSpec = (KeyCode.rightOption, .maskAlternate)
         case .leftOption:
-            return translateModifier(
-                expectedKeyCode: KeyCode.leftOption,
-                expectedFlag: .maskAlternate,
-                data: data,
-                state: &state
-            )
+            modifierSpec = (KeyCode.leftOption, .maskAlternate)
         case .fn:
-            return translateModifier(
-                expectedKeyCode: KeyCode.function,
-                expectedFlag: .maskSecondaryFn,
-                data: data,
-                state: &state
-            )
+            modifierSpec = (KeyCode.function, .maskSecondaryFn)
         case let .custom(expectedKeyCode, expectedModifiers):
             return translateCustom(
                 expectedKeyCode: expectedKeyCode,
@@ -74,6 +65,12 @@ private enum CGEventTranslator {
                 state: &state
             )
         }
+        return translateModifier(
+            expectedKeyCode: modifierSpec.0,
+            expectedFlag: modifierSpec.1,
+            data: data,
+            state: &state
+        )
     }
 
     private static func translateModifier(
@@ -108,9 +105,7 @@ private enum CGEventTranslator {
             return state.isTriggerDown && !addedModifiers.isEmpty ? .otherKeyDown : nil
 
         case .keyDown:
-            guard !data.isAutoRepeat else {
-                return nil
-            }
+            guard !data.isAutoRepeat else { return nil }
             return data.keyCode == KeyCode.escape ? .escapeDown : .otherKeyDown
 
         default:
@@ -126,9 +121,7 @@ private enum CGEventTranslator {
     ) -> RawKeyEventKind? {
         switch data.type {
         case .keyDown:
-            guard !data.isAutoRepeat else {
-                return nil
-            }
+            guard !data.isAutoRepeat else { return nil }
             let currentRelevant = data.flags.intersection(relevantModifierMask)
             if data.keyCode == expectedKeyCode && currentRelevant == expectedFlags {
                 if !state.isTriggerDown {
@@ -164,13 +157,9 @@ private enum CGEventTranslator {
     }
 
     private static func cgEventFlags(from modifiers: HotkeyModifiers) -> CGEventFlags {
-        var flags: CGEventFlags = []
-        if modifiers.contains(.command) { flags.insert(.maskCommand) }
-        if modifiers.contains(.option) { flags.insert(.maskAlternate) }
-        if modifiers.contains(.control) { flags.insert(.maskControl) }
-        if modifiers.contains(.shift) { flags.insert(.maskShift) }
-        if modifiers.contains(.fn) { flags.insert(.maskSecondaryFn) }
-        return flags
+        modifierMapping.reduce(into: CGEventFlags()) { flags, entry in
+            if modifiers.contains(entry.0) { flags.insert(entry.1) }
+        }
     }
 }
 
@@ -185,6 +174,7 @@ private final class TapContext: @unchecked Sendable {
 
     var machPort: UncheckedSendableBox<CFMachPort>? { lock.withLock { $0.tap } }
     var source: UncheckedSendableBox<CFRunLoopSource>? { lock.withLock { $0.runLoopSource } }
+    var isStopped: Bool { lock.withLock { $0.isStopped } }
 
     func attach(tap: CFMachPort, runLoopSource: CFRunLoopSource) {
         let tapBox = UncheckedSendableBox(value: tap)
@@ -195,9 +185,27 @@ private final class TapContext: @unchecked Sendable {
         }
     }
 
-    func attach(runLoop: CFRunLoop) {
+    func attach(runLoop: CFRunLoop) -> Bool {
         let box = UncheckedSendableBox(value: runLoop)
-        lock.withLock { $0.runLoop = box }
+        return lock.withLock { state in
+            guard !state.isStopped else {
+                return false
+            }
+            state.runLoop = box
+            return true
+        }
+    }
+
+    func enableTapIfActive() {
+        let port = lock.withLock { state -> UncheckedSendableBox<CFMachPort>? in
+            guard !state.isStopped else {
+                return nil
+            }
+            return state.tap
+        }
+        if let port = port?.value {
+            CGEvent.tapEnable(tap: port, enable: true)
+        }
     }
 
     func updateConfig(_ config: HotkeyConfig) {
@@ -294,20 +302,12 @@ public final class CGEventTapAdapter: KeyEventSourceAdapter {
     private let activeContext = OSAllocatedUnfairLock<TapContext?>(initialState: nil)
 
     public init() {}
+    deinit { stop() }
 
-    deinit {
+    public func start(config: HotkeyConfig, onEvent: @escaping @Sendable (RawKeyEvent) -> Void) throws {
         stop()
-    }
-
-    public func start(
-        config: HotkeyConfig,
-        onEvent: @escaping @Sendable (RawKeyEvent) -> Void
-    ) throws {
-        stop()
-
         let context = TapContext(config: config, onEvent: onEvent)
         let retainedPointer = Unmanaged.passRetained(context).toOpaque()
-
         let eventMask = CGEventMask(
             (1 << CGEventType.keyDown.rawValue)
                 | (1 << CGEventType.keyUp.rawValue)
@@ -347,49 +347,54 @@ public final class CGEventTapAdapter: KeyEventSourceAdapter {
     }
 
     public func updateConfig(_ config: HotkeyConfig) {
-        let context = activeContext.withLock { $0 }
-        context?.updateConfig(config)
+        activeContext.withLock { $0 }?.updateConfig(config)
     }
 
-    private func spawnRunLoopThread(
-        context: TapContext,
-        retainedPointer: UnsafeMutableRawPointer
-    ) {
+    private func spawnRunLoopThread(context: TapContext, retainedPointer: UnsafeMutableRawPointer) {
         let contextBox = UnmanagedTapContextBox(pointer: retainedPointer)
         let readySemaphore = DispatchSemaphore(value: 0)
         let thread = Thread {
-            guard let runLoop = CFRunLoopGetCurrent() else {
+            guard let runLoop = CFRunLoopGetCurrent(), context.attach(runLoop: runLoop) else {
+                Self.cleanupResources(context: context, runLoop: nil, retainedPointer: contextBox.pointer)
                 readySemaphore.signal()
-                Unmanaged<TapContext>.fromOpaque(contextBox.pointer).release()
                 return
             }
-            context.attach(runLoop: runLoop)
-            if let source = context.source?.value {
-                CFRunLoopAddSource(runLoop, source, .commonModes)
+
+            if let source = context.source?.value { CFRunLoopAddSource(runLoop, source, .commonModes) }
+            context.enableTapIfActive()
+
+            let runLoopBox = UncheckedSendableBox(value: runLoop)
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
+                readySemaphore.signal()
+                if context.isStopped { CFRunLoopStop(runLoopBox.value) }
             }
-            if let port = context.machPort?.value {
-                CGEvent.tapEnable(tap: port, enable: true)
-            }
-            readySemaphore.signal()
 
             CFRunLoopRun()
-
-            if let port = context.machPort?.value {
-                CGEvent.tapEnable(tap: port, enable: false)
-            }
-            if let source = context.source?.value {
-                CFRunLoopRemoveSource(runLoop, source, .commonModes)
-                CFRunLoopSourceInvalidate(source)
-            }
-            if let port = context.machPort?.value {
-                CFMachPortInvalidate(port)
-            }
-            Unmanaged<TapContext>.fromOpaque(contextBox.pointer).release()
+            Self.cleanupResources(context: context, runLoop: runLoop, retainedPointer: contextBox.pointer)
         }
         thread.name = "com.smoothsay.hotkey-event-tap"
         thread.qualityOfService = QualityOfService.userInteractive
         thread.start()
-
         readySemaphore.wait()
+    }
+
+    private static func cleanupResources(
+        context: TapContext,
+        runLoop: CFRunLoop?,
+        retainedPointer: UnsafeMutableRawPointer
+    ) {
+        if let port = context.machPort?.value {
+            CGEvent.tapEnable(tap: port, enable: false)
+        }
+        if let source = context.source?.value {
+            if let runLoop {
+                CFRunLoopRemoveSource(runLoop, source, .commonModes)
+            }
+            CFRunLoopSourceInvalidate(source)
+        }
+        if let port = context.machPort?.value {
+            CFMachPortInvalidate(port)
+        }
+        Unmanaged<TapContext>.fromOpaque(retainedPointer).release()
     }
 }
