@@ -1,21 +1,14 @@
-import Observation
 import SmoothSayCore
 import SwiftUI
-
-@MainActor
-@Observable
-final class FloatingHUDModel {
-    var state: DictationState = .idle
-}
 
 /// Compact dark glass capsule displaying live dictation progress, waveform,
 /// completion preview, or error status inside ``FloatingHUDPanel``.
 struct FloatingHUDView: View {
-    let model: FloatingHUDModel
+    let state: DictationState
 
     var body: some View {
         Group {
-            switch model.state {
+            switch state {
             case .idle:
                 EmptyView()
             case let .recording(level):

@@ -17,33 +17,27 @@ final class FloatingHUDPanel: NSPanel {
 
         init(_ state: DictationState) {
             switch state {
-            case .idle:
-                self = .idle
-            case .recording:
-                self = .recording
-            case .transcribing:
-                self = .transcribing
-            case .polishing:
-                self = .polishing
-            case .inserting:
-                self = .inserting
-            case .done:
-                self = .done
-            case .error:
-                self = .error
+            case .idle: self = .idle
+            case .recording: self = .recording
+            case .transcribing: self = .transcribing
+            case .polishing: self = .polishing
+            case .inserting: self = .inserting
+            case .done: self = .done
+            case .error: self = .error
             }
         }
     }
 
-    private let model = FloatingHUDModel()
+    private var currentState: DictationState = .idle
     private let hostingView: NSHostingView<FloatingHUDView>
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     init() {
-        let view = FloatingHUDView(model: model)
-        self.hostingView = NSHostingView(rootView: view)
+        let hostingView = NSHostingView(rootView: FloatingHUDView(state: .idle))
+        hostingView.sizingOptions = [.intrinsicContentSize]
+        self.hostingView = hostingView
 
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 180, height: 44),
@@ -66,10 +60,16 @@ final class FloatingHUDPanel: NSPanel {
     /// Updates the HUD state and displays the panel bottom-center above the Dock
     /// on the screen containing the mouse cursor without stealing focus.
     func show(with state: DictationState) {
-        let previousKind = StateKind(model.state)
+        if case .idle = state {
+            hide()
+            return
+        }
+
+        let previousKind = StateKind(currentState)
         let newKind = StateKind(state)
-        let textChanged = Self.displayText(for: model.state) != Self.displayText(for: state)
-        model.state = state
+        let textChanged = Self.displayText(for: currentState) != Self.displayText(for: state)
+        currentState = state
+        hostingView.rootView = FloatingHUDView(state: state)
 
         let needsLayout = !isVisible || previousKind != newKind || textChanged
         if needsLayout {
@@ -93,7 +93,8 @@ final class FloatingHUDPanel: NSPanel {
 
     /// Hides the floating HUD panel without affecting application focus.
     func hide() {
-        model.state = .idle
+        currentState = .idle
+        hostingView.rootView = FloatingHUDView(state: .idle)
         orderOut(nil)
     }
 

@@ -32,6 +32,7 @@ final class AppViewModel {
 
     private var isStarted = false
     private var isMonitorRunning = false
+    private var hasReportedMonitorStartFailure = false
     private var hotkeyEventsTask: Task<Void, Never>?
     private var rmsStreamTask: Task<Void, Never>?
     private var hudDismissTask: Task<Void, Never>?
@@ -103,6 +104,7 @@ final class AppViewModel {
 
 private extension AppViewModel {
     func handleEnabledChange() {
+        hasReportedMonitorStartFailure = false
         if isEnabled {
             refreshPermissionsAndSyncMonitor()
         } else {
@@ -118,6 +120,7 @@ private extension AppViewModel {
         if permissions.accessibilityTrusted {
             startHotkeyMonitorIfNeeded()
         } else {
+            hasReportedMonitorStartFailure = false
             stopHotkeyMonitor()
         }
 
@@ -136,13 +139,8 @@ private extension AppViewModel {
                 try? await Task.sleep(for: Timing.permissionPollInterval)
                 guard !Task.isCancelled, let self else { break }
                 self.permissions.refresh()
-                if self.isEnabled, self.permissions.accessibilityTrusted {
-                    self.startHotkeyMonitorIfNeeded()
-                } else if !self.permissions.accessibilityTrusted {
-                    self.stopHotkeyMonitor()
-                }
+                self.syncMonitorState()
                 if self.permissions.allRequiredGranted {
-                    self.permissionWatchTask = nil
                     break
                 }
             }
@@ -154,6 +152,7 @@ private extension AppViewModel {
         do {
             try hotkeyMonitor.start()
             isMonitorRunning = true
+            hasReportedMonitorStartFailure = false
             let stream = hotkeyMonitor.events
             hotkeyEventsTask?.cancel()
             hotkeyEventsTask = Task { @MainActor [weak self] in
@@ -164,7 +163,10 @@ private extension AppViewModel {
             }
         } catch {
             isMonitorRunning = false
-            presentTransientError(.accessibilityPermissionDenied)
+            if !hasReportedMonitorStartFailure {
+                hasReportedMonitorStartFailure = true
+                presentTransientError(.accessibilityPermissionDenied)
+            }
         }
     }
 
@@ -213,37 +215,53 @@ private extension AppViewModel {
     func beginRecording() async {
         hudDismissTask?.cancel()
         hudDismissTask = nil
-        permissions.refresh()
 
-        if !permissions.microphoneAuthorized {
-            if permissions.canPromptMicrophoneDirectly {
-                let granted = await permissions.requestMicrophoneAccess()
-                if !granted { presentTransientError(.microphonePermissionDenied) }
-                return
-            }
-            presentTransientError(.microphonePermissionDenied)
+        guard await ensureMicrophoneAuthorizedForRecording() else {
             return
         }
 
         do {
             let levelStream = try await audioCapture.startCapture()
+            guard !Task.isCancelled, isEnabled else {
+                await audioCapture.cancelCapture()
+                return
+            }
             state = .recording(level: 0)
             hudPanel.show(with: state)
+            startRMSStream(levelStream)
+        } catch {
+            guard !Task.isCancelled, isEnabled else { return }
+            let dictationError = (error as? DictationError)
+                ?? .audioCaptureFailed(error.localizedDescription)
+            presentTransientError(dictationError)
+        }
+    }
 
-            rmsStreamTask?.cancel()
-            rmsStreamTask = Task { @MainActor [weak self] in
-                for await level in levelStream {
-                    guard !Task.isCancelled, let self else { break }
-                    if case .recording = self.state {
-                        self.state = .recording(level: level)
-                        self.hudPanel.show(with: self.state)
-                    }
+    func ensureMicrophoneAuthorizedForRecording() async -> Bool {
+        permissions.refresh()
+        if permissions.microphoneAuthorized {
+            return true
+        }
+        if permissions.canPromptMicrophoneDirectly {
+            let granted = await permissions.requestMicrophoneAccess()
+            guard !Task.isCancelled, isEnabled else { return false }
+            if !granted { presentTransientError(.microphonePermissionDenied) }
+            return false
+        }
+        presentTransientError(.microphonePermissionDenied)
+        return false
+    }
+
+    func startRMSStream(_ levelStream: AsyncStream<Float>) {
+        rmsStreamTask?.cancel()
+        rmsStreamTask = Task { @MainActor [weak self] in
+            for await level in levelStream {
+                guard !Task.isCancelled, let self else { break }
+                if case .recording = self.state {
+                    self.state = .recording(level: level)
+                    self.hudPanel.show(with: self.state)
                 }
             }
-        } catch let error as DictationError {
-            presentTransientError(error)
-        } catch {
-            presentTransientError(.audioCaptureFailed(error.localizedDescription))
         }
     }
 
@@ -252,13 +270,15 @@ private extension AppViewModel {
         rmsStreamTask = nil
         do {
             let buffer = try await audioCapture.stopCapture()
+            guard !Task.isCancelled, isEnabled else { return }
             state = .done(preview: String(format: "Recorded %.1fs", buffer.duration))
             hudPanel.show(with: state)
             scheduleHUDDismiss(after: Timing.donePreviewDuration)
-        } catch let error as DictationError {
-            presentTransientError(error)
         } catch {
-            presentTransientError(.audioCaptureFailed(error.localizedDescription))
+            guard !Task.isCancelled, isEnabled else { return }
+            let dictationError = (error as? DictationError)
+                ?? .audioCaptureFailed(error.localizedDescription)
+            presentTransientError(dictationError)
         }
     }
 
