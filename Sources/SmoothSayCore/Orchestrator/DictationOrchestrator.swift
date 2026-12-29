@@ -1,9 +1,15 @@
 import Foundation
 
-/// Coordinates audio capture, primary/fallback speech-to-text, and text injection
-/// across the lifecycle of each dictation session, emitting state updates over ``stateStream``.
+/// Coordinates audio capture, primary/fallback speech-to-text, optional AI post-processing,
+/// interactive HUD review, history persistence, and text injection across each dictation session.
 public actor DictationOrchestrator {
-    private static let previewCharacterLimit = 80
+    struct PendingReview: Sendable {
+        let sessionID: UInt64
+        let rawText: String
+        let targetContext: AppContext
+        var aiPreview: String?
+        var isAIPreparing: Bool
+    }
 
     /// Live stream of ``DictationState`` transitions produced by the orchestrator.
     public nonisolated let stateStream: AsyncStream<DictationState>
@@ -11,34 +17,54 @@ public actor DictationOrchestrator {
     /// Most recently emitted dictation state.
     public private(set) var currentState: DictationState = .idle
 
-    private let audioCapture: AudioCapture
-    private let primarySTT: any STTEngineAdapter
-    private let fallbackSTT: (any STTEngineAdapter)?
-    private let textInjector: any TextInjectorAdapter
-    private var contextProvider: @Sendable () -> STTContext
+    let audioCapture: AudioCapture
+    let primarySTT: any STTEngineAdapter
+    let fallbackSTT: (any STTEngineAdapter)?
+    let textInjector: any TextInjectorAdapter
+    var contextProvider: @Sendable () -> STTContext
+    var postProcessor: (any PostProcessorAdapter)?
+    var mode: PostProcessingMode
+    let dictionaryProvider: (@Sendable () async -> [DictionaryEntry])?
+    let historyStore: DictionaryAndHistoryStore?
+    let livePreviewInterval: TimeInterval?
 
     private let stateContinuation: AsyncStream<DictationState>.Continuation
-    private var activeSessionID: UInt64 = 0
-    private var isStartingRecording = false
-    private var pendingStopAfterStart = false
-    private var isStoppingRecording = false
-    private var pendingCaptureTask: Task<Void, Never>?
-    private var rmsTask: Task<Void, Never>?
-    private var processingTask: Task<Void, Never>?
-    private var activeTargetContext: AppContext?
+    var activeSessionID: UInt64 = 0
+    var isStartingRecording = false
+    var pendingStopAfterStart = false
+    var isStoppingRecording = false
+    var pendingCaptureTask: Task<Void, Never>?
+    var rmsTask: Task<Void, Never>?
+    var livePreviewTask: Task<Void, Never>?
+    var processingTask: Task<Void, Never>?
+    var speculativeAITask: Task<String?, Never>?
+    var activeTargetContext: AppContext?
+    var pendingReview: PendingReview?
+    var currentAudioLevel: Float = 0
+    var currentLivePreview: String = ""
 
     public init(
         audioCapture: AudioCapture,
         primarySTT: any STTEngineAdapter,
         fallbackSTT: (any STTEngineAdapter)? = nil,
         textInjector: any TextInjectorAdapter,
-        contextProvider: @escaping @Sendable () -> STTContext = { STTContext() }
+        contextProvider: @escaping @Sendable () -> STTContext = { STTContext() },
+        postProcessor: (any PostProcessorAdapter)? = nil,
+        mode: PostProcessingMode = .autoRaw,
+        dictionaryProvider: (@Sendable () async -> [DictionaryEntry])? = nil,
+        historyStore: DictionaryAndHistoryStore? = nil,
+        livePreviewInterval: TimeInterval? = nil
     ) {
         self.audioCapture = audioCapture
         self.primarySTT = primarySTT
         self.fallbackSTT = fallbackSTT
         self.textInjector = textInjector
         self.contextProvider = contextProvider
+        self.postProcessor = postProcessor
+        self.mode = mode
+        self.dictionaryProvider = dictionaryProvider
+        self.historyStore = historyStore
+        self.livePreviewInterval = livePreviewInterval
 
         let pair = AsyncStream.makeStream(of: DictationState.self)
         self.stateStream = pair.stream
@@ -47,13 +73,25 @@ public actor DictationOrchestrator {
 
     deinit {
         rmsTask?.cancel()
+        livePreviewTask?.cancel()
         processingTask?.cancel()
+        speculativeAITask?.cancel()
         stateContinuation.finish()
     }
 
     /// Updates the closure supplying ``STTContext`` (language hint, dictionary prompt) per run.
     public func updateContextProvider(_ provider: @escaping @Sendable () -> STTContext) {
         contextProvider = provider
+    }
+
+    /// Replaces the post-processor adapter used for subsequent dictation runs.
+    public func updatePostProcessor(_ postProcessor: (any PostProcessorAdapter)?) {
+        self.postProcessor = postProcessor
+    }
+
+    /// Updates the post-processing mode used for subsequent dictation runs.
+    public func updateMode(_ mode: PostProcessingMode) {
+        self.mode = mode
     }
 
     /// Dispatches a recognized ``HotkeyAction`` into the dictation pipeline.
@@ -82,7 +120,63 @@ public actor DictationOrchestrator {
         }
     }
 
-    /// Cancels any active recording, transcription, or insertion and resets to `.idle`.
+    /// Inserts the raw STT transcript while awaiting review in `.askInHUD` mode.
+    public func chooseRaw() async {
+        guard case .awaitingReview = currentState,
+              let review = pendingReview,
+              review.sessionID == activeSessionID
+        else {
+            return
+        }
+
+        pendingReview = nil
+        speculativeAITask?.cancel()
+        speculativeAITask = nil
+
+        await insertAndRecordHistory(
+            finalText: review.rawText,
+            rawText: review.rawText,
+            usedAI: false,
+            into: review.targetContext,
+            sessionID: review.sessionID
+        )
+    }
+
+    /// Inserts the AI-polished text while awaiting review in `.askInHUD` mode,
+    /// awaiting an in-flight speculative run if needed and falling back to raw STT on failure.
+    public func chooseAI() async {
+        guard case .awaitingReview = currentState,
+              let review = pendingReview,
+              review.sessionID == activeSessionID
+        else {
+            return
+        }
+
+        pendingReview = nil
+        let inFlightTask = speculativeAITask
+        speculativeAITask = nil
+
+        let aiText: String?
+        if review.isAIPreparing, let inFlightTask {
+            setState(.polishing)
+            aiText = await inFlightTask.value
+        } else {
+            aiText = review.aiPreview
+        }
+
+        guard isSessionActive(review.sessionID) else { return }
+
+        let finalText = aiText ?? review.rawText
+        await insertAndRecordHistory(
+            finalText: finalText,
+            rawText: review.rawText,
+            usedAI: aiText != nil,
+            into: review.targetContext,
+            sessionID: review.sessionID
+        )
+    }
+
+    /// Cancels any active recording, transcription, review, or insertion and resets to `.idle`.
     public func cancel() async {
         activeSessionID &+= 1
         let cancelSessionID = activeSessionID
@@ -90,10 +184,16 @@ public actor DictationOrchestrator {
         pendingStopAfterStart = false
         isStoppingRecording = false
         activeTargetContext = nil
+        pendingReview = nil
+        currentAudioLevel = 0
+        currentLivePreview = ""
 
         rmsTask?.cancel()
         rmsTask = nil
-
+        livePreviewTask?.cancel()
+        livePreviewTask = nil
+        speculativeAITask?.cancel()
+        speculativeAITask = nil
         processingTask?.cancel()
         processingTask = nil
 
@@ -113,282 +213,23 @@ public actor DictationOrchestrator {
         }
     }
 
-    private func setState(_ newState: DictationState) {
+    func setState(_ newState: DictationState) {
         currentState = newState
         stateContinuation.yield(newState)
     }
 
-    private func isSessionActive(_ sessionID: UInt64) -> Bool {
+    func isSessionActive(_ sessionID: UInt64) -> Bool {
         !Task.isCancelled && activeSessionID == sessionID
     }
 
-    private func resetStartFlags(for sessionID: UInt64) {
+    func resetStartFlags(for sessionID: UInt64) {
         guard activeSessionID == sessionID else { return }
         isStartingRecording = false
         pendingStopAfterStart = false
     }
 
-    private func clearPendingCaptureTask(for sessionID: UInt64) {
+    func clearPendingCaptureTask(for sessionID: UInt64) {
         guard activeSessionID == sessionID else { return }
         pendingCaptureTask = nil
-    }
-}
-
-private extension DictationOrchestrator {
-    func beginRecording() async {
-        guard !Task.isCancelled, !currentState.isActive, !isStartingRecording else { return }
-
-        activeSessionID &+= 1
-        let sessionID = activeSessionID
-        isStartingRecording = true
-        pendingStopAfterStart = false
-
-        await pendingCaptureTask?.value
-        guard !Task.isCancelled, !currentState.isActive, activeSessionID == sessionID else {
-            resetStartFlags(for: sessionID)
-            return
-        }
-
-        let targetContext = textInjector.captureActiveAppContext()
-        let startTask = Task<AsyncStream<Float>, any Error> { [audioCapture] in
-            try await audioCapture.startCapture()
-        }
-        pendingCaptureTask = Task {
-            _ = try? await startTask.value
-        }
-
-        do {
-            let levelStream = try await startTask.value
-            clearPendingCaptureTask(for: sessionID)
-            await completeRecordingStart(
-                levelStream: levelStream,
-                targetContext: targetContext,
-                sessionID: sessionID
-            )
-        } catch is CancellationError {
-            clearPendingCaptureTask(for: sessionID)
-            resetStartFlags(for: sessionID)
-        } catch {
-            clearPendingCaptureTask(for: sessionID)
-            resetStartFlags(for: sessionID)
-            guard !Task.isCancelled, activeSessionID == sessionID else { return }
-            activeTargetContext = nil
-            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
-        }
-    }
-
-    func completeRecordingStart(
-        levelStream: AsyncStream<Float>,
-        targetContext: AppContext,
-        sessionID: UInt64
-    ) async {
-        guard !Task.isCancelled, activeSessionID == sessionID else {
-            resetStartFlags(for: sessionID)
-            return
-        }
-
-        let shouldStopImmediately = pendingStopAfterStart
-        resetStartFlags(for: sessionID)
-        activeTargetContext = targetContext
-        setState(.recording(level: 0))
-
-        if shouldStopImmediately {
-            await finishRecordingAndProcess()
-        } else {
-            startRMSStream(levelStream, sessionID: sessionID, targetContext: targetContext)
-        }
-    }
-
-    func startRMSStream(
-        _ levelStream: AsyncStream<Float>,
-        sessionID: UInt64,
-        targetContext: AppContext
-    ) {
-        activeTargetContext = targetContext
-        rmsTask?.cancel()
-        rmsTask = Task { [weak self] in
-            for await level in levelStream {
-                guard !Task.isCancelled, let self else { break }
-                await self.handleAudioLevel(level, sessionID: sessionID)
-            }
-        }
-    }
-
-    func handleAudioLevel(_ level: Float, sessionID: UInt64) {
-        guard activeSessionID == sessionID,
-              !isStoppingRecording,
-              case .recording = currentState
-        else {
-            return
-        }
-        setState(.recording(level: level))
-    }
-
-    func finishRecordingAndProcess() async {
-        let sessionID = activeSessionID
-        resetStartFlags(for: sessionID)
-        isStoppingRecording = true
-        rmsTask?.cancel()
-        rmsTask = nil
-
-        let targetContext = activeTargetContext ?? textInjector.captureActiveAppContext()
-        activeTargetContext = nil
-
-        let stopTask = Task<AudioBuffer, any Error> { [audioCapture] in
-            try await audioCapture.stopCapture()
-        }
-        pendingCaptureTask = Task {
-            _ = try? await stopTask.value
-        }
-
-        let buffer: AudioBuffer
-        do {
-            buffer = try await stopTask.value
-            clearPendingCaptureTask(for: sessionID)
-        } catch is CancellationError {
-            clearPendingCaptureTask(for: sessionID)
-            if activeSessionID == sessionID { isStoppingRecording = false }
-            resetStartFlags(for: sessionID)
-            return
-        } catch {
-            clearPendingCaptureTask(for: sessionID)
-            if activeSessionID == sessionID { isStoppingRecording = false }
-            resetStartFlags(for: sessionID)
-            guard !Task.isCancelled, activeSessionID == sessionID else { return }
-            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
-            return
-        }
-
-        if activeSessionID == sessionID { isStoppingRecording = false }
-        guard !Task.isCancelled, activeSessionID == sessionID else { return }
-
-        let sttContext = contextProvider()
-        setState(.transcribing)
-
-        processingTask?.cancel()
-        processingTask = Task { [weak self] in
-            await self?.runTranscriptionAndInsertion(
-                buffer: buffer,
-                sttContext: sttContext,
-                targetContext: targetContext,
-                sessionID: sessionID
-            )
-        }
-    }
-
-    func runTranscriptionAndInsertion(
-        buffer: AudioBuffer,
-        sttContext: STTContext,
-        targetContext: AppContext,
-        sessionID: UInt64
-    ) async {
-        guard isSessionActive(sessionID) else { return }
-
-        guard let cleanedText = await transcribeCleanedText(
-            buffer: buffer,
-            context: sttContext,
-            sessionID: sessionID
-        ) else {
-            return
-        }
-
-        await insertValidatedText(cleanedText, into: targetContext, sessionID: sessionID)
-    }
-
-    func transcribeCleanedText(
-        buffer: AudioBuffer,
-        context: STTContext,
-        sessionID: UInt64
-    ) async -> String? {
-        let transcript: TranscriptResult
-        do {
-            transcript = try await transcribeWithFallback(audio: buffer, context: context)
-        } catch is CancellationError {
-            return nil
-        } catch DictationError.cancelled {
-            return nil
-        } catch {
-            guard isSessionActive(sessionID) else { return nil }
-            resetStartFlags(for: sessionID)
-            setState(.error(Self.mapError(error) { .transcriptionFailed($0) }))
-            return nil
-        }
-
-        guard isSessionActive(sessionID) else { return nil }
-
-        let cleanedText = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanedText.isEmpty else {
-            resetStartFlags(for: sessionID)
-            setState(.error(.transcriptionFailed("Transcription returned empty text.")))
-            return nil
-        }
-        return cleanedText
-    }
-
-    func insertValidatedText(
-        _ cleanedText: String,
-        into targetContext: AppContext,
-        sessionID: UInt64
-    ) async {
-        setState(.inserting)
-
-        do {
-            try await textInjector.insert(cleanedText, into: targetContext)
-        } catch is CancellationError {
-            return
-        } catch DictationError.cancelled {
-            return
-        } catch {
-            guard isSessionActive(sessionID) else { return }
-            resetStartFlags(for: sessionID)
-            setState(.error(Self.mapError(error) { .insertionFailed($0) }))
-            return
-        }
-
-        guard isSessionActive(sessionID) else { return }
-        resetStartFlags(for: sessionID)
-        setState(.done(preview: Self.makePreview(from: cleanedText)))
-    }
-
-    func transcribeWithFallback(
-        audio: AudioBuffer,
-        context: STTContext
-    ) async throws -> TranscriptResult {
-        do {
-            return try await primarySTT.transcribe(audio, context: context)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch DictationError.cancelled {
-            throw DictationError.cancelled
-        } catch let primaryError {
-            guard !Task.isCancelled else {
-                throw CancellationError()
-            }
-            guard let fallbackSTT else {
-                throw primaryError
-            }
-            return try await fallbackSTT.transcribe(audio, context: context)
-        }
-    }
-
-    static func makePreview(from text: String) -> String {
-        let singleLine = text
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard singleLine.count > previewCharacterLimit else {
-            return singleLine
-        }
-        return String(singleLine.prefix(previewCharacterLimit - 1)) + "…"
-    }
-
-    static func mapError(
-        _ error: any Error,
-        defaultCase: (String) -> DictationError
-    ) -> DictationError {
-        if let dictationError = error as? DictationError {
-            return dictationError
-        }
-        return defaultCase(error.localizedDescription)
     }
 }

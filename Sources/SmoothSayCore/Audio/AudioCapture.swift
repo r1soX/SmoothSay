@@ -137,6 +137,18 @@ public actor AudioCapture {
         snapshot.continuation?.finish()
     }
 
+    /// Returns a non-destructive copy of samples accumulated during the current recording session.
+    ///
+    /// Returns an empty array when audio capture is not active.
+    public func snapshotSamples() -> [Float] {
+        state.withLock { state in
+            guard state.isCapturing else {
+                return []
+            }
+            return state.samples
+        }
+    }
+
     private nonisolated func ingestSamples(_ chunk: [Float], expectedGeneration: UInt64) {
         guard !chunk.isEmpty else {
             return

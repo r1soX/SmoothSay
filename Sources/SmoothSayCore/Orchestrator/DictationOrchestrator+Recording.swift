@@ -1,0 +1,209 @@
+import Foundation
+
+extension DictationOrchestrator {
+    private static let livePreviewMinimumDuration: TimeInterval = 0.3
+
+    func beginRecording() async {
+        guard !Task.isCancelled, !currentState.isActive, !isStartingRecording else { return }
+
+        activeSessionID &+= 1
+        let sessionID = activeSessionID
+        isStartingRecording = true
+        pendingStopAfterStart = false
+        pendingReview = nil
+        currentAudioLevel = 0
+        currentLivePreview = ""
+
+        await pendingCaptureTask?.value
+        guard !Task.isCancelled, !currentState.isActive, activeSessionID == sessionID else {
+            resetStartFlags(for: sessionID)
+            return
+        }
+
+        let targetContext = textInjector.captureActiveAppContext()
+        let startTask = Task<AsyncStream<Float>, any Error> { [audioCapture] in
+            try await audioCapture.startCapture()
+        }
+        pendingCaptureTask = Task {
+            _ = try? await startTask.value
+        }
+
+        do {
+            let levelStream = try await startTask.value
+            clearPendingCaptureTask(for: sessionID)
+            await completeRecordingStart(
+                levelStream: levelStream,
+                targetContext: targetContext,
+                sessionID: sessionID
+            )
+        } catch is CancellationError {
+            clearPendingCaptureTask(for: sessionID)
+            resetStartFlags(for: sessionID)
+        } catch {
+            clearPendingCaptureTask(for: sessionID)
+            resetStartFlags(for: sessionID)
+            guard !Task.isCancelled, activeSessionID == sessionID else { return }
+            activeTargetContext = nil
+            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
+        }
+    }
+
+    func completeRecordingStart(
+        levelStream: AsyncStream<Float>,
+        targetContext: AppContext,
+        sessionID: UInt64
+    ) async {
+        guard !Task.isCancelled, activeSessionID == sessionID else {
+            resetStartFlags(for: sessionID)
+            return
+        }
+
+        let shouldStopImmediately = pendingStopAfterStart
+        resetStartFlags(for: sessionID)
+        activeTargetContext = targetContext
+        currentAudioLevel = 0
+        currentLivePreview = ""
+        setState(.recording(level: 0, livePreview: ""))
+
+        if shouldStopImmediately {
+            await finishRecordingAndProcess()
+        } else {
+            startRMSStream(levelStream, sessionID: sessionID, targetContext: targetContext)
+            startLivePreviewLoop(sessionID: sessionID)
+        }
+    }
+
+    func startRMSStream(
+        _ levelStream: AsyncStream<Float>,
+        sessionID: UInt64,
+        targetContext: AppContext
+    ) {
+        activeTargetContext = targetContext
+        rmsTask?.cancel()
+        rmsTask = Task { [weak self] in
+            for await level in levelStream {
+                guard !Task.isCancelled, let self else { break }
+                await self.handleAudioLevel(level, sessionID: sessionID)
+            }
+        }
+    }
+
+    func startLivePreviewLoop(sessionID: UInt64) {
+        livePreviewTask?.cancel()
+        livePreviewTask = nil
+
+        guard let interval = livePreviewInterval, interval.isFinite, interval > 0 else {
+            return
+        }
+
+        livePreviewTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled, let self else { break }
+                let shouldContinue = await self.runLivePreviewTick(sessionID: sessionID)
+                if !shouldContinue {
+                    break
+                }
+            }
+        }
+    }
+
+    func runLivePreviewTick(sessionID: UInt64) async -> Bool {
+        guard isSessionActive(sessionID), !isStoppingRecording, case .recording = currentState else {
+            return false
+        }
+
+        let samples = await audioCapture.snapshotSamples()
+        let trimmed = AudioProcessor.trimSilence(samples, sampleRate: 16_000)
+        let buffer = AudioBuffer(samples: trimmed, sampleRate: 16_000)
+        guard !buffer.isEmpty, buffer.duration >= Self.livePreviewMinimumDuration else {
+            return true
+        }
+
+        let sttContext = await resolveSTTContext()
+        guard let result = try? await primarySTT.transcribe(buffer, context: sttContext) else {
+            return true
+        }
+
+        guard isSessionActive(sessionID), !isStoppingRecording, case .recording = currentState else {
+            return false
+        }
+
+        let previewText = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !previewText.isEmpty, previewText != currentLivePreview {
+            currentLivePreview = previewText
+            setState(.recording(level: currentAudioLevel, livePreview: previewText))
+        }
+        return true
+    }
+
+    func handleAudioLevel(_ level: Float, sessionID: UInt64) {
+        guard activeSessionID == sessionID,
+              !isStoppingRecording,
+              case .recording = currentState
+        else {
+            return
+        }
+        currentAudioLevel = level
+        setState(.recording(level: level, livePreview: currentLivePreview))
+    }
+
+    func finishRecordingAndProcess() async {
+        let sessionID = activeSessionID
+        resetStartFlags(for: sessionID)
+        isStoppingRecording = true
+
+        rmsTask?.cancel()
+        rmsTask = nil
+        livePreviewTask?.cancel()
+        livePreviewTask = nil
+        currentAudioLevel = 0
+        currentLivePreview = ""
+
+        let targetContext = activeTargetContext ?? textInjector.captureActiveAppContext()
+        activeTargetContext = nil
+
+        let stopTask = Task<AudioBuffer, any Error> { [audioCapture] in
+            try await audioCapture.stopCapture()
+        }
+        pendingCaptureTask = Task {
+            _ = try? await stopTask.value
+        }
+
+        let buffer: AudioBuffer
+        do {
+            buffer = try await stopTask.value
+            clearPendingCaptureTask(for: sessionID)
+        } catch is CancellationError {
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
+            resetStartFlags(for: sessionID)
+            return
+        } catch {
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
+            resetStartFlags(for: sessionID)
+            guard !Task.isCancelled, activeSessionID == sessionID else { return }
+            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
+            return
+        }
+
+        if activeSessionID == sessionID { isStoppingRecording = false }
+        guard !Task.isCancelled, activeSessionID == sessionID else { return }
+
+        let sttContext = await resolveSTTContext()
+        guard isSessionActive(sessionID) else { return }
+
+        setState(.transcribing)
+
+        processingTask?.cancel()
+        processingTask = Task { [weak self] in
+            await self?.runTranscriptionAndPostProcessing(
+                buffer: buffer,
+                sttContext: sttContext,
+                targetContext: targetContext,
+                sessionID: sessionID
+            )
+        }
+    }
+}

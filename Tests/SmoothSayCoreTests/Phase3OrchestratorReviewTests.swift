@@ -1,0 +1,236 @@
+import Foundation
+import Testing
+import SmoothSayCore
+
+private struct ReviewHarness {
+    let audio = FakeAudioInputAdapter()
+    let primary = FakeSTTAdapter()
+    let injector = FakeTextInjector()
+    let postProcessor = FakePostProcessor()
+    let sut: DictationOrchestrator
+
+    init(historyStore: DictionaryAndHistoryStore? = nil) {
+        self.sut = DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
+            primarySTT: primary,
+            textInjector: injector,
+            postProcessor: postProcessor,
+            mode: .askInHUD,
+            historyStore: historyStore
+        )
+    }
+
+    func startDictation(rawText: String = "raw spoken text") async {
+        primary.setHandler { buf, _ in
+            TranscriptResult(text: rawText, language: "en", duration: buf.duration, engineName: "p")
+        }
+        await sut.handle(.holdStart)
+        audio.emit(makePhase3SpeechSamples())
+        await sut.handle(.holdEnd)
+    }
+}
+
+private func watchStates(
+    from stream: AsyncStream<DictationState>,
+    onState: @escaping @Sendable ([DictationState], DictationState) async -> Bool
+) -> Task<[DictationState], Never> {
+    Task {
+        var seen: [DictationState] = []
+        for await state in stream {
+            seen.append(state)
+            if await onState(seen, state) {
+                break
+            }
+        }
+        return seen
+    }
+}
+
+@Suite("Phase 3 Orchestrator askInHUD Review Choice")
+struct Phase3OrchestratorReviewTests {
+    @Test("askInHUD mode enters awaitingReview, prepares AI preview, and chooseAI inserts polished text")
+    func testAskInHUDChooseAI() async throws {
+        let paths = makeTempStorePaths()
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        let store = try DictionaryAndHistoryStore(databaseURL: paths.databaseURL)
+        let env = ReviewHarness(historyStore: store)
+
+        let aiStarted = AsyncGate()
+        let releaseAI = AsyncGate()
+        env.postProcessor.setHandler { _, _, _ in
+            await aiStarted.open()
+            await releaseAI.wait()
+            return "Polished AI text."
+        }
+
+        let awaitingGate = AsyncGate()
+        let aiReadyGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { _, state in
+            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true) = state {
+                await awaitingGate.open()
+            }
+            if case .awaitingReview(_, aiPreview: "Polished AI text.", isAIPreparing: false) = state {
+                await aiReadyGate.open()
+            }
+            if case .done = state { return true }
+            return false
+        }
+
+        await env.startDictation()
+        await awaitingGate.wait()
+        await aiStarted.wait()
+        #expect(env.injector.insertedEntries.isEmpty)
+
+        await releaseAI.open()
+        await aiReadyGate.wait()
+        await env.sut.chooseAI()
+
+        let states = await collector.value
+        #expect(states.last == .done(preview: "Polished AI text."))
+        #expect(env.injector.insertedEntries.map(\.text) == ["Polished AI text."])
+
+        let history = try await store.listHistoryEntries()
+        #expect(history.count == 1)
+        #expect(history.first?.usedAI == true)
+    }
+
+    @Test("askInHUD mode chooseRaw inserts raw STT text immediately and records usedAI=false")
+    func testAskInHUDChooseRaw() async throws {
+        let paths = makeTempStorePaths()
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        let store = try DictionaryAndHistoryStore(databaseURL: paths.databaseURL)
+        let env = ReviewHarness(historyStore: store)
+
+        let slowAIStarted = AsyncGate()
+        let slowAIRelease = AsyncGate()
+        env.postProcessor.setHandler { _, _, _ in
+            await slowAIStarted.open()
+            await slowAIRelease.wait()
+            return "Unused AI text"
+        }
+
+        let awaitingGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { _, state in
+            if case .awaitingReview(_, aiPreview: nil, isAIPreparing: true) = state {
+                await awaitingGate.open()
+            }
+            if case .done = state { return true }
+            return false
+        }
+
+        await env.startDictation()
+        await awaitingGate.wait()
+        await slowAIStarted.wait()
+
+        await env.sut.chooseRaw()
+        await slowAIRelease.open()
+
+        let states = await collector.value
+        #expect(states.last == .done(preview: "raw spoken text"))
+        #expect(env.injector.insertedEntries.map(\.text) == ["raw spoken text"])
+
+        let history = try await store.listHistoryEntries()
+        #expect(history.count == 1)
+        #expect(history.first?.usedAI == false)
+    }
+
+    @Test("askInHUD mode chooseAI while AI is still preparing awaits polish and inserts result")
+    func testAskInHUDChooseAIWhilePreparing() async {
+        let env = ReviewHarness()
+        let aiStarted = AsyncGate()
+        let releaseAI = AsyncGate()
+        env.postProcessor.setHandler { _, _, _ in
+            await aiStarted.open()
+            await releaseAI.wait()
+            return "Finished after click"
+        }
+
+        let awaitingGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { _, state in
+            if case .awaitingReview = state {
+                await awaitingGate.open()
+            }
+            if case .done = state { return true }
+            return false
+        }
+
+        await env.startDictation()
+        await awaitingGate.wait()
+        await aiStarted.wait()
+
+        let chooseTask = Task { await env.sut.chooseAI() }
+        try? await Task.sleep(for: .milliseconds(20))
+        await releaseAI.open()
+        await chooseTask.value
+
+        let states = await collector.value
+        #expect(states.contains(.polishing))
+        #expect(states.last == .done(preview: "Finished after click"))
+        #expect(env.injector.insertedEntries.map(\.text) == ["Finished after click"])
+    }
+
+    @Test("askInHUD mode falls back to raw text on chooseAI when speculative AI failed")
+    func testAskInHUDChooseAIFallsBackOnAIError() async {
+        let env = ReviewHarness()
+        env.postProcessor.setHandler { _, _, _ in
+            throw DictationError.postProcessingFailed("timeout")
+        }
+
+        let readyGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { _, state in
+            if case .awaitingReview(rawText: "Raw fallback text", aiPreview: nil, isAIPreparing: false) = state {
+                await readyGate.open()
+            }
+            if case .done = state { return true }
+            return false
+        }
+
+        await env.startDictation(rawText: "Raw fallback text")
+        await readyGate.wait()
+        await env.sut.chooseAI()
+
+        let states = await collector.value
+        #expect(states.last == .done(preview: "Raw fallback text"))
+        #expect(env.injector.insertedEntries.map(\.text) == ["Raw fallback text"])
+    }
+
+    @Test("Cancelling during awaitingReview resets to idle without inserting or saving history")
+    func testCancelDuringAwaitingReview() async throws {
+        let paths = makeTempStorePaths()
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        let store = try DictionaryAndHistoryStore(databaseURL: paths.databaseURL)
+        let env = ReviewHarness(historyStore: store)
+
+        let aiRelease = AsyncGate()
+        env.postProcessor.setHandler { _, _, _ in
+            await aiRelease.wait()
+            return "Should also be discarded"
+        }
+
+        let awaitingGate = AsyncGate()
+        let idleGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { seen, state in
+            if case .awaitingReview = state {
+                await awaitingGate.open()
+            }
+            let sawReview = seen.contains { if case .awaitingReview = $0 { return true }; return false }
+            if sawReview && state == .idle {
+                await idleGate.open()
+                return true
+            }
+            return false
+        }
+
+        await env.startDictation(rawText: "Should be discarded")
+        await awaitingGate.wait()
+        await env.sut.handle(.cancel)
+        await idleGate.wait()
+        await aiRelease.open()
+
+        let states = await collector.value
+        #expect(states.last == .idle)
+        #expect(await env.sut.currentState == .idle)
+        #expect(env.injector.insertedEntries.isEmpty)
+        #expect(try await store.listHistoryEntries().isEmpty)
+    }
+}
