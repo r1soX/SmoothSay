@@ -1,0 +1,35 @@
+name: SmoothSay
+
+options:
+  bundleIdPrefix: com.smoothsay
+  deploymentTarget:
+    macOS: "14.0"
+
+packages:
+  SmoothSayCore:
+    path: .
+
+targets:
+  SmoothSay:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/SmoothSayApp
+        excludes:
+          - Resources/Info.plist
+          - Resources/SmoothSay.entitlements
+    dependencies:
+      - package: SmoothSayCore
+        product: SmoothSayCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smoothsay.app
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: NO
+        SWIFT_VERSION: "6.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        MARKETING_VERSION: "0.0.0-dev"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Sources/SmoothSayApp/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/SmoothSayApp/Resources/SmoothSay.entitlements
+        CODE_SIGN_STYLE: Automatic
