@@ -5,12 +5,43 @@ import SwiftUI
 /// Entry point for the SmoothSay macOS menu-bar application.
 @main
 struct SmoothSayApp: App {
-    @State private var state: DictationState = .idle
+    @State private var viewModel = AppViewModel()
 
     var body: some Scene {
-        MenuBarExtra("SmoothSay", systemImage: "waveform") {
-            Text(statusText)
+        MenuBarExtra("SmoothSay", systemImage: viewModel.menuBarIconName) {
+            Text(viewModel.statusText)
                 .foregroundStyle(.secondary)
+
+            if !viewModel.permissions.allRequiredGranted {
+                Divider()
+
+                if !viewModel.permissions.microphoneAuthorized {
+                    Button("Grant Microphone Access…") {
+                        Task {
+                            await viewModel.resolveMicrophonePermission()
+                        }
+                    }
+                }
+
+                if !viewModel.permissions.accessibilityTrusted {
+                    Button("Grant Accessibility Access…") {
+                        viewModel.permissions.openAccessibilitySettings()
+                    }
+                }
+
+                Button("Refresh Permissions") {
+                    viewModel.refreshPermissionsAndSyncMonitor()
+                }
+            }
+
+            Divider()
+
+            Text("Hotkey: \(viewModel.hotkeyDisplayName)")
+                .foregroundStyle(.secondary)
+
+            Toggle("Enabled", isOn: $viewModel.isEnabled)
+
+            Divider()
 
             Text(versionText)
                 .foregroundStyle(.secondary)
@@ -18,28 +49,10 @@ struct SmoothSayApp: App {
             Divider()
 
             Button("Quit SmoothSay") {
+                viewModel.shutdown()
                 NSApplication.shared.terminate(nil)
             }
             .keyboardShortcut("q")
-        }
-    }
-
-    private var statusText: String {
-        switch state {
-        case .idle:
-            return "Status: Idle"
-        case .recording:
-            return "Status: Recording…"
-        case .transcribing:
-            return "Status: Transcribing…"
-        case .polishing:
-            return "Status: Polishing…"
-        case .inserting:
-            return "Status: Inserting…"
-        case .done:
-            return "Status: Done"
-        case .error(let error):
-            return "Status: Error (\(error.localizedDescription))"
         }
     }
 
