@@ -48,6 +48,17 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         loadedModelURL = nil
     }
 
+    /// Pre-loads the active Whisper model and initializes Metal shaders in the background
+    /// so the first dictation does not pay cold-start latency.
+    public func prewarm() async {
+        guard let modelURL = await modelURLProvider(),
+              FileManager.default.fileExists(atPath: modelURL.path) else {
+            return
+        }
+        _ = try? loadContextIfNeeded(from: modelURL)
+        scheduleIdleUnload()
+    }
+
     /// Transcribes `audio` using the resolved local GGML Whisper model.
     public func transcribe(_ audio: AudioBuffer, context: STTContext) async throws -> TranscriptResult {
         try Task.checkCancellation()
@@ -81,6 +92,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         let status = runWhisperFull(
             on: activeContext.pointer,
             samples: pcm16k,
+            audioDuration: audio.duration,
             language: normalizedLanguage,
             initialPrompt: normalizedPrompt
         )
@@ -105,10 +117,11 @@ public actor WhisperCppAdapter: STTEngineAdapter {
     private func runWhisperFull(
         on context: OpaquePointer,
         samples: [Float],
+        audioDuration: TimeInterval,
         language: String?,
         initialPrompt: String?
     ) -> Int32 {
-        let baseParams = makeFullParams()
+        let baseParams = makeFullParams(audioDuration: audioDuration)
         return Self.withOptionalCString(language) { languagePointer in
             Self.withOptionalCString(initialPrompt) { promptPointer in
                 var params = baseParams
@@ -159,6 +172,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
         var contextParams = whisper_context_default_params()
         contextParams.use_gpu = true
+        contextParams.flash_attn = true
 
         guard let rawPointer = modelURL.path.withCString({ pathPointer in
             whisper_init_from_file_with_params(pathPointer, contextParams)
@@ -201,10 +215,15 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         unload()
     }
 
-    private func makeFullParams() -> whisper_full_params {
+    private func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         let activeCores = ProcessInfo.processInfo.activeProcessorCount
-        params.n_threads = Int32(min(max(activeCores - 1, 1), 8))
+        // Keep helper threads on Performance cores alongside Metal GPU.
+        params.n_threads = Int32(min(max(activeCores / 2, 2), 4))
+        params.greedy.best_of = 1
+        params.temperature = 0.0
+        params.temperature_inc = 0.0
+        params.single_segment = audioDuration < 25.0
         params.translate = false
         params.no_context = true
         params.no_timestamps = true
