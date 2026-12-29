@@ -1,0 +1,235 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+/// Seam for synthesizing the `Cmd+V` paste keystroke into the frontmost app.
+public protocol KeyPoster: Sendable {
+    func postCommandV() throws
+}
+
+/// Seam for inserting text directly via Accessibility (`kAXSelectedTextAttribute`).
+public protocol DirectAXInserter: Sendable {
+    func insertSelectedText(_ text: String, into context: AppContext) -> Bool
+}
+
+/// Seam for capturing the active app context and inserting dictated text.
+public protocol TextInjectorAdapter: Sendable {
+    func captureActiveAppContext() -> AppContext
+    func insert(_ text: String, into context: AppContext) async throws
+}
+
+/// Production ``KeyPoster`` synthesizing `Cmd+V` through `CGEvent`.
+public struct SystemKeyPoster: KeyPoster {
+    private static let virtualKeyV: CGKeyCode = 9
+
+    public init() {}
+
+    public func postCommandV() throws {
+        guard AXIsProcessTrusted() else {
+            throw DictationError.accessibilityPermissionDenied
+        }
+
+        let eventSource = CGEventSource(stateID: .hidSystemState)
+        guard
+            let keyDown = CGEvent(
+                keyboardEventSource: eventSource,
+                virtualKey: Self.virtualKeyV,
+                keyDown: true
+            ),
+            let keyUp = CGEvent(
+                keyboardEventSource: eventSource,
+                virtualKey: Self.virtualKeyV,
+                keyDown: false
+            )
+        else {
+            throw DictationError.insertionFailed("Failed to create Cmd+V keyboard events.")
+        }
+
+        keyDown.flags = .maskCommand
+        keyUp.flags = .maskCommand
+
+        keyDown.post(tap: .cghidEventTap)
+        keyUp.post(tap: .cghidEventTap)
+    }
+}
+
+/// Production ``DirectAXInserter`` writing `kAXSelectedTextAttribute` on the focused AX element.
+public struct SystemDirectAXInserter: DirectAXInserter {
+    public init() {}
+
+    public func insertSelectedText(_ text: String, into context: AppContext) -> Bool {
+        guard AXIsProcessTrusted() else {
+            return false
+        }
+
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        let copyResult = AXUIElementCopyAttributeValue(
+            systemWide,
+            kAXFocusedUIElementAttribute as CFString,
+            &focusedRef
+        )
+        guard copyResult == .success, let focusedRef else {
+            return false
+        }
+
+        guard CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+            return false
+        }
+        // swiftlint:disable:next force_cast
+        let focusedElement = focusedRef as! AXUIElement
+
+        var isSettable: DarwinBoolean = false
+        let settableResult = AXUIElementIsAttributeSettable(
+            focusedElement,
+            kAXSelectedTextAttribute as CFString,
+            &isSettable
+        )
+        guard settableResult == .success, isSettable.boolValue else {
+            return false
+        }
+
+        let setResult = AXUIElementSetAttributeValue(
+            focusedElement,
+            kAXSelectedTextAttribute as CFString,
+            text as CFTypeRef
+        )
+        return setResult == .success
+    }
+}
+
+/// Inserts text into the active macOS application via direct Accessibility on native apps,
+/// falling back to transient multi-UTI pasteboard + `Cmd+V` with guarded clipboard restoration.
+public final class SystemTextInjector: TextInjectorAdapter {
+    private static let electronAndBrowserBundleIDs: Set<String> = [
+        // Browsers
+        "com.apple.safari",
+        "com.apple.safaritechnologypreview",
+        "com.google.chrome",
+        "com.google.chrome.canary",
+        "com.google.chrome.beta",
+        "company.thebrowser.browser",
+        "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition",
+        "com.brave.browser",
+        "com.microsoft.edgemac",
+        "com.operasoftware.opera",
+        "com.vivaldi.vivaldi",
+        "com.kagi.kagimacos",
+        "app.zen-browser.zen",
+
+        // Electron / Chromium apps
+        "com.microsoft.vscode",
+        "com.microsoft.vscodeinsiders",
+        "com.vscodium",
+        "com.todesktop.230313mzl4w4u92",
+        "com.tinyspeck.slackmacgap",
+        "com.hnc.discord",
+        "notion.id",
+        "md.obsidian",
+        "org.whispersystems.signal-desktop",
+        "com.microsoft.teams",
+        "com.microsoft.teams2",
+        "com.superhuman.electron",
+        "co.zeit.hyper",
+        "com.logseq.logseq",
+        "com.github.atom",
+        "com.linear",
+        "com.figma.desktop"
+    ]
+
+    private let pasteboard: any PasteboardAdapter
+    private let keyPoster: any KeyPoster
+    private let axInserter: any DirectAXInserter
+    private let activeAppProvider: @Sendable () -> AppContext
+    private let restoreDelayOverride: Duration?
+
+    public init(
+        pasteboard: any PasteboardAdapter = SystemPasteboardAdapter(),
+        keyPoster: any KeyPoster = SystemKeyPoster(),
+        axInserter: any DirectAXInserter = SystemDirectAXInserter(),
+        activeAppProvider: @escaping @Sendable () -> AppContext = SystemTextInjector.frontmostAppContext,
+        restoreDelay: Duration? = nil
+    ) {
+        self.pasteboard = pasteboard
+        self.keyPoster = keyPoster
+        self.axInserter = axInserter
+        self.activeAppProvider = activeAppProvider
+        self.restoreDelayOverride = restoreDelay
+    }
+
+    /// Reads the current frontmost application from `NSWorkspace`.
+    public static func frontmostAppContext() -> AppContext {
+        let app = NSWorkspace.shared.frontmostApplication
+        return AppContext(
+            bundleIdentifier: app?.bundleIdentifier,
+            appName: app?.localizedName ?? "Unknown"
+        )
+    }
+
+    /// Returns `true` for Chromium/Electron apps and web browsers that require pasteboard fallback.
+    public static func isElectronOrBrowser(_ context: AppContext) -> Bool {
+        guard let rawIdentifier = context.bundleIdentifier?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+            !rawIdentifier.isEmpty
+        else {
+            return false
+        }
+
+        if electronAndBrowserBundleIDs.contains(rawIdentifier) {
+            return true
+        }
+        return rawIdentifier.hasPrefix("com.todesktop.") || rawIdentifier.contains(".electron")
+    }
+
+    /// Computes the pasteboard restoration delay tailored to the target application type.
+    public static func adaptiveRestoreDelay(for context: AppContext) -> Duration {
+        isElectronOrBrowser(context) ? .milliseconds(200) : .milliseconds(100)
+    }
+
+    public func captureActiveAppContext() -> AppContext {
+        activeAppProvider()
+    }
+
+    public func insert(_ text: String, into context: AppContext) async throws {
+        try Task.checkCancellation()
+        guard !text.isEmpty else {
+            return
+        }
+
+        if !Self.isElectronOrBrowser(context),
+           axInserter.insertSelectedText(text, into: context) {
+            return
+        }
+
+        let snapshot = pasteboard.snapshot()
+        let expectedChangeCount = pasteboard.writeTransientString(text)
+
+        do {
+            try keyPoster.postCommandV()
+        } catch {
+            restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+            throw error
+        }
+
+        let delay = restoreDelayOverride ?? Self.adaptiveRestoreDelay(for: context)
+        if delay > .zero {
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+                throw error
+            }
+        }
+
+        restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+    }
+
+    private func restoreIfUnchanged(_ snapshot: PasteboardSnapshot, expectedChangeCount: Int) {
+        if pasteboard.currentChangeCount() == expectedChangeCount {
+            pasteboard.restore(snapshot)
+        }
+    }
+}
