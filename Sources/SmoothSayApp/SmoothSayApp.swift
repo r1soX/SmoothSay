@@ -12,26 +12,24 @@ struct SmoothSayApp: App {
             Text(viewModel.statusText)
                 .foregroundStyle(.secondary)
 
-            if !viewModel.permissions.allRequiredGranted {
-                Divider()
+            Divider()
 
-                if !viewModel.permissions.microphoneAuthorized {
-                    Button("Grant Microphone Access…") {
-                        Task {
-                            await viewModel.resolveMicrophonePermission()
-                        }
+            if !viewModel.permissions.microphoneAuthorized {
+                Button("Grant Microphone Access…") {
+                    Task {
+                        await viewModel.resolveMicrophonePermission()
                     }
                 }
+            }
 
-                if !viewModel.permissions.accessibilityTrusted {
-                    Button("Grant Accessibility Access…") {
-                        viewModel.permissions.openAccessibilitySettings()
-                    }
+            if !viewModel.permissions.accessibilityTrusted {
+                Button("Grant Accessibility Access…") {
+                    viewModel.permissions.openAccessibilitySettings()
                 }
+            }
 
-                Button("Refresh Permissions") {
-                    viewModel.refreshPermissionsAndSyncMonitor()
-                }
+            Button("Refresh Permissions") {
+                viewModel.refreshPermissionsAndSyncMonitor()
             }
 
             Divider()

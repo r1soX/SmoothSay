@@ -33,6 +33,8 @@ final class AppViewModel {
     private var isStarted = false
     private var isMonitorRunning = false
     private var hasReportedMonitorStartFailure = false
+    private var captureSessionID: UInt64 = 0
+    private var pendingCancelTask: Task<Void, Never>?
     private var hotkeyEventsTask: Task<Void, Never>?
     private var rmsStreamTask: Task<Void, Never>?
     private var hudDismissTask: Task<Void, Never>?
@@ -115,6 +117,10 @@ private extension AppViewModel {
         }
     }
 
+    private var shouldWatchPermissions: Bool {
+        !permissions.allRequiredGranted || (permissions.accessibilityTrusted && !isMonitorRunning)
+    }
+
     func syncMonitorState() {
         guard isEnabled else { return }
         if permissions.accessibilityTrusted {
@@ -124,11 +130,11 @@ private extension AppViewModel {
             stopHotkeyMonitor()
         }
 
-        if permissions.allRequiredGranted {
+        if shouldWatchPermissions {
+            startPermissionWatchIfNeeded()
+        } else {
             permissionWatchTask?.cancel()
             permissionWatchTask = nil
-        } else {
-            startPermissionWatchIfNeeded()
         }
     }
 
@@ -140,7 +146,7 @@ private extension AppViewModel {
                 guard !Task.isCancelled, let self else { break }
                 self.permissions.refresh()
                 self.syncMonitorState()
-                if self.permissions.allRequiredGranted {
+                if !self.shouldWatchPermissions {
                     break
                 }
             }
@@ -179,15 +185,30 @@ private extension AppViewModel {
         }
     }
 
-    func stopActiveWork(hideHUD: Bool) {
-        stopHotkeyMonitor()
+    func clearTransientTasks() {
         rmsStreamTask?.cancel()
         rmsStreamTask = nil
         hudDismissTask?.cancel()
         hudDismissTask = nil
-        Task { [audioCapture] in
+    }
+
+    @discardableResult
+    func enqueueCaptureCancel() -> (sessionID: UInt64, task: Task<Void, Never>) {
+        captureSessionID &+= 1
+        let sessionID = captureSessionID
+        let previousCancel = pendingCancelTask
+        let cancelTask = Task { [audioCapture] in
+            await previousCancel?.value
             await audioCapture.cancelCapture()
         }
+        pendingCancelTask = cancelTask
+        return (sessionID, cancelTask)
+    }
+
+    func stopActiveWork(hideHUD: Bool) {
+        stopHotkeyMonitor()
+        clearTransientTasks()
+        enqueueCaptureCancel()
         state = .idle
         if hideHUD { hudPanel.hide() }
     }
@@ -220,32 +241,47 @@ private extension AppViewModel {
             return
         }
 
+        await pendingCancelTask?.value
+        guard !Task.isCancelled, isEnabled else { return }
+
+        captureSessionID &+= 1
+        let sessionID = captureSessionID
+
         do {
             let levelStream = try await audioCapture.startCapture()
-            guard !Task.isCancelled, isEnabled else {
-                await audioCapture.cancelCapture()
+            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else {
+                if captureSessionID == sessionID {
+                    await audioCapture.cancelCapture()
+                }
                 return
             }
             state = .recording(level: 0)
             hudPanel.show(with: state)
             startRMSStream(levelStream)
         } catch {
-            guard !Task.isCancelled, isEnabled else { return }
-            let dictationError = (error as? DictationError)
-                ?? .audioCaptureFailed(error.localizedDescription)
-            presentTransientError(dictationError)
+            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
+            presentCaptureError(error)
         }
     }
 
     func ensureMicrophoneAuthorizedForRecording() async -> Bool {
         permissions.refresh()
+        syncMonitorState()
         if permissions.microphoneAuthorized {
             return true
         }
         if permissions.canPromptMicrophoneDirectly {
             let granted = await permissions.requestMicrophoneAccess()
             guard !Task.isCancelled, isEnabled else { return false }
-            if !granted { presentTransientError(.microphonePermissionDenied) }
+            syncMonitorState()
+            if granted {
+                if !state.isActive {
+                    state = .idle
+                    hudPanel.hide()
+                }
+            } else {
+                presentTransientError(.microphonePermissionDenied)
+            }
             return false
         }
         presentTransientError(.microphonePermissionDenied)
@@ -266,30 +302,34 @@ private extension AppViewModel {
     }
 
     func finishRecording() async {
+        let sessionID = captureSessionID
         rmsStreamTask?.cancel()
         rmsStreamTask = nil
         do {
             let buffer = try await audioCapture.stopCapture()
-            guard !Task.isCancelled, isEnabled else { return }
+            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
             state = .done(preview: String(format: "Recorded %.1fs", buffer.duration))
             hudPanel.show(with: state)
             scheduleHUDDismiss(after: Timing.donePreviewDuration)
         } catch {
-            guard !Task.isCancelled, isEnabled else { return }
-            let dictationError = (error as? DictationError)
-                ?? .audioCaptureFailed(error.localizedDescription)
-            presentTransientError(dictationError)
+            guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
+            presentCaptureError(error)
         }
     }
 
     func cancelRecording() async {
-        rmsStreamTask?.cancel()
-        rmsStreamTask = nil
-        hudDismissTask?.cancel()
-        hudDismissTask = nil
-        await audioCapture.cancelCapture()
+        clearTransientTasks()
+        let (sessionID, cancelTask) = enqueueCaptureCancel()
+        await cancelTask.value
+        guard !Task.isCancelled, isEnabled, captureSessionID == sessionID else { return }
         state = .idle
         hudPanel.hide()
+    }
+
+    func presentCaptureError(_ error: Error) {
+        let dictationError = (error as? DictationError)
+            ?? .audioCaptureFailed(error.localizedDescription)
+        presentTransientError(dictationError)
     }
 
     func presentTransientError(_ error: DictationError) {
@@ -322,51 +362,6 @@ private extension AppViewModel {
                 guard let self else { return }
                 handler(self)
             }
-        }
-    }
-}
-
-extension AppViewModel {
-    var hotkeyDisplayName: String {
-        switch hotkeyConfig.trigger {
-        case .rightOption:
-            return "Right Option"
-        case .leftOption:
-            return "Left Option"
-        case .fn:
-            return "Fn"
-        case let .custom(keyCode, modifiers):
-            let modifierNames: [(HotkeyModifiers, String)] = [
-                (.control, "Control"), (.option, "Option"),
-                (.shift, "Shift"), (.command, "Command"), (.fn, "Fn")
-            ]
-            let parts = modifierNames.compactMap { modifiers.contains($0.0) ? $0.1 : nil }
-            return (parts + ["Key \(keyCode)"]).joined(separator: " + ")
-        }
-    }
-
-    var statusText: String {
-        guard isEnabled else { return "Status: Disabled" }
-        switch state {
-        case .idle:
-            if !permissions.accessibilityTrusted { return "Status: Needs Accessibility" }
-            if !permissions.microphoneAuthorized { return "Status: Needs Microphone" }
-            return "Status: Ready"
-        case .recording: return "Status: Recording…"
-        case .transcribing: return "Status: Transcribing…"
-        case .polishing: return "Status: Polishing…"
-        case .inserting: return "Status: Inserting…"
-        case let .done(preview): return "Status: \(preview)"
-        case let .error(error): return "Status: Error (\(error.localizedDescription))"
-        }
-    }
-
-    var menuBarIconName: String {
-        guard isEnabled else { return "waveform.slash" }
-        switch state {
-        case .recording: return "waveform.circle.fill"
-        case .error: return "exclamationmark.triangle"
-        case .idle, .transcribing, .polishing, .inserting, .done: return "waveform"
         }
     }
 }
