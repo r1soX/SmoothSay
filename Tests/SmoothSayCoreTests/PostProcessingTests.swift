@@ -3,7 +3,7 @@ import os
 import Testing
 import SmoothSayCore
 
-private final class MockLLMHTTPTransport: HTTPTransport, @unchecked Sendable {
+final class MockLLMHTTPTransport: HTTPTransport, @unchecked Sendable {
     private struct State {
         var requests: [URLRequest] = []
         var responses: [Result<HTTPResponse, any Error>] = []
@@ -34,7 +34,7 @@ private final class MockLLMHTTPTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
-private func makeChatCompletionJSON(content: String) throws -> Data {
+func makeChatCompletionJSON(content: String) throws -> Data {
     let payload: [String: Any] = [
         "id": "chatcmpl-test",
         "object": "chat.completion",
@@ -52,7 +52,7 @@ private func makeChatCompletionJSON(content: String) throws -> Data {
     return try JSONSerialization.data(withJSONObject: payload, options: [])
 }
 
-private func makeTempDirectory(prefix: String = "SmoothSayPostProcessingTests") throws -> URL {
+func makePostProcessingTempDirectory(prefix: String = "SmoothSayPostProcessingTests") throws -> URL {
     let dir = FileManager.default.temporaryDirectory
         .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -158,6 +158,13 @@ struct PostProcessingTests {
                 "<transcript>\nFixed sentence.\n</transcript>",
                 rawFallback: "fixed sentence"
             ) == "Fixed sentence."
+        )
+
+        #expect(
+            PromptProfiles.sanitizeLLMOutput(
+                "Вот исправленный текст:\n<transcript>Привет</transcript>",
+                rawFallback: "привет"
+            ) == "Привет"
         )
 
         #expect(
@@ -272,115 +279,5 @@ struct LLMAdapterTests {
         await #expect(throws: CancellationError.self) {
             try await adapter.process("hello world", context: context, dictionary: [])
         }
-    }
-
-    @Test("LocalLlamaHelperAdapter throws postProcessingFailed when helper or model is missing or crashes")
-    func localLlamaFailureModes() async throws {
-        let tempDir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-
-        let existingModel = tempDir.appendingPathComponent("model.gguf")
-        try Data("fake-gguf".utf8).write(to: existingModel)
-
-        let existingHelper = tempDir.appendingPathComponent("smoothsay-llm-crash")
-        try Data("#!/bin/sh\nexit 42\n".utf8).write(to: existingHelper)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: existingHelper.path)
-
-        let context = AppContext(bundleIdentifier: "com.apple.notes", appName: "Notes")
-
-        // 1. Missing helper binary
-        let missingHelperAdapter = LocalLlamaHelperAdapter(
-            modelURLProvider: { existingModel },
-            helperURLProvider: { tempDir.appendingPathComponent("nonexistent-helper") }
-        )
-        do {
-            _ = try await missingHelperAdapter.process("привет", context: context, dictionary: [])
-            Issue.record("Expected DictationError.postProcessingFailed when helper binary is missing")
-        } catch let error as DictationError {
-            guard case .postProcessingFailed = error else {
-                Issue.record("Expected postProcessingFailed, got \(error)")
-                return
-            }
-        }
-
-        // 2. Missing model file
-        let missingModelAdapter = LocalLlamaHelperAdapter(
-            modelURLProvider: { tempDir.appendingPathComponent("missing.gguf") },
-            helperURLProvider: { existingHelper }
-        )
-        do {
-            _ = try await missingModelAdapter.process("привет", context: context, dictionary: [])
-            Issue.record("Expected DictationError.postProcessingFailed when model file is missing")
-        } catch let error as DictationError {
-            guard case .postProcessingFailed = error else {
-                Issue.record("Expected postProcessingFailed, got \(error)")
-                return
-            }
-        }
-
-        // 3. Helper binary crashes immediately on launch
-        let crashingAdapter = LocalLlamaHelperAdapter(
-            modelURLProvider: { existingModel },
-            helperURLProvider: { existingHelper },
-            startupTimeout: 2
-        )
-        do {
-            _ = try await crashingAdapter.process("привет", context: context, dictionary: [])
-            Issue.record("Expected DictationError.postProcessingFailed when helper crashes on startup")
-        } catch let error as DictationError {
-            guard case .postProcessingFailed = error else {
-                Issue.record("Expected postProcessingFailed, got \(error)")
-                return
-            }
-        }
-        await crashingAdapter.unload()
-    }
-
-    @Test("LocalLlamaHelperAdapter spawns helper on ephemeral loopback port, processes text, and unloads on idle")
-    func localLlamaProcessLifecycleAndIdleUnload() async throws {
-        let tempDir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-
-        let modelFile = tempDir.appendingPathComponent("qwen2.5-3b-instruct-q4_k_m.gguf")
-        try Data("fake-gguf".utf8).write(to: modelFile)
-
-        let helperScript = tempDir.appendingPathComponent("smoothsay-llm-mock")
-        try Data("#!/bin/sh\ntrap 'exit 0' TERM\nsleep 10\n".utf8).write(to: helperScript)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperScript.path)
-
-        let transport = MockLLMHTTPTransport()
-        transport.enqueue(.success(HTTPResponse(statusCode: 200, data: Data("{\"status\":\"ok\"}".utf8))))
-        try transport.enqueue(
-            .success(
-                HTTPResponse(
-                    statusCode: 200,
-                    data: makeChatCompletionJSON(content: "Вот исправленный текст: Привет, SmoothSay!")
-                )
-            )
-        )
-
-        let adapter = LocalLlamaHelperAdapter(
-            modelURLProvider: { modelFile },
-            helperURLProvider: { helperScript },
-            idleUnloadInterval: 0.15,
-            startupTimeout: 2,
-            transport: transport
-        )
-
-        let context = AppContext(bundleIdentifier: "com.apple.notes", appName: "Notes")
-        let result = try await adapter.process("привет smoothsay", context: context, dictionary: [])
-        #expect(result == "Привет, SmoothSay!")
-        #expect(await adapter.isHelperRunning)
-
-        let requests = transport.requests
-        #expect(requests.count == 2)
-        #expect(requests[0].url?.host == "127.0.0.1")
-        #expect(requests[0].url?.path == "/health")
-        #expect(requests[1].url?.host == "127.0.0.1")
-        #expect(requests[1].url?.path == "/v1/chat/completions")
-
-        // Wait past idleUnloadInterval to verify subprocess termination reclaims memory.
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(await adapter.isHelperRunning == false)
     }
 }

@@ -86,6 +86,7 @@ public enum PromptProfiles {
 
         cleaned = stripEchoedTranscriptTags(cleaned)
         cleaned = stripPreambles(cleaned)
+        cleaned = stripEchoedTranscriptTags(cleaned)
         cleaned = stripWrappingCodeFenceIfNeeded(cleaned, rawFallback: rawFallback)
         cleaned = stripWrappingQuotesIfNeeded(cleaned, rawFallback: rawFallback)
         cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)

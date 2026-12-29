@@ -1,65 +1,16 @@
-import Darwin
 import Foundation
-import os
-
-/// Owns the spawned `smoothsay-llm` / `llama-server` subprocess and guarantees termination on deinit.
-private final class HelperProcessBox: @unchecked Sendable {
-    let process: Process
-    let port: UInt16
-    let helperURL: URL
-    let modelURL: URL
-    private let stderrPipe: Pipe
-    private let stderrBuffer = OSAllocatedUnfairLock(initialState: Data())
-
-    init(process: Process, port: UInt16, helperURL: URL, modelURL: URL, stderrPipe: Pipe) {
-        self.process = process
-        self.port = port
-        self.helperURL = helperURL
-        self.modelURL = modelURL
-        self.stderrPipe = stderrPipe
-
-        let buffer = stderrBuffer
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else {
-                handle.readabilityHandler = nil
-                return
-            }
-            buffer.withLock { existing in
-                existing.append(chunk)
-                if existing.count > 2048 {
-                    existing = Data(existing.suffix(2048))
-                }
-            }
-        }
-    }
-
-    deinit {
-        terminate()
-    }
-
-    func terminate() {
-        stderrPipe.fileHandleForReading.readabilityHandler = nil
-        if process.isRunning {
-            process.terminate()
-        }
-    }
-
-    func recentStderrSnippet() -> String? {
-        let data = stderrBuffer.withLock { $0 }
-        let text = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let text, !text.isEmpty else {
-            return nil
-        }
-        return text
-    }
-}
 
 /// Runs `llama.cpp` inside an isolated helper subprocess (`smoothsay-llm` or dev `llama-server`)
 /// listening on an ephemeral `127.0.0.1` port and terminates it after an idle timeout to reclaim
 /// 100% of unified RAM.
 public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
+    private struct StartupAttempt {
+        let generation: UInt64
+        let helperURL: URL
+        let modelURL: URL
+        let task: Task<HelperProcessBox, Error>
+    }
+
     private let modelURLProvider: @Sendable () async -> URL?
     private let helperURLProvider: @Sendable () -> URL?
     private let idleUnloadInterval: TimeInterval
@@ -68,8 +19,11 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     private let transport: any HTTPTransport
 
     private var processBox: HelperProcessBox?
+    private var startupAttempt: StartupAttempt?
+    private var startupGeneration: UInt64 = 0
     private var idleUnloadTask: Task<Void, Never>?
     private var idleUnloadGeneration: UInt64 = 0
+    private var activeRequestCount: Int = 0
 
     public init(
         modelURLProvider: @escaping @Sendable () async -> URL?,
@@ -89,6 +43,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
 
     deinit {
         idleUnloadTask?.cancel()
+        startupAttempt?.task.cancel()
     }
 
     /// Indicates whether a helper subprocess is currently alive.
@@ -116,6 +71,8 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         idleUnloadGeneration &+= 1
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
+        startupAttempt?.task.cancel()
+        startupAttempt = nil
         processBox?.terminate()
         processBox = nil
     }
@@ -126,6 +83,14 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         dictionary: [DictionaryEntry]
     ) async throws -> String {
         try Task.checkCancellation()
+
+        activeRequestCount += 1
+        defer {
+            activeRequestCount -= 1
+            if activeRequestCount == 0 {
+                scheduleIdleUnload()
+            }
+        }
 
         let helperURL = try resolveExecutableHelperURL()
         let modelURL = try await resolveExistingModelURL()
@@ -139,8 +104,6 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         idleUnloadTask = nil
 
         let activeBox = try await ensureHelperRunning(helperURL: helperURL, modelURL: modelURL)
-        defer { scheduleIdleUnload() }
-
         let baseURL = URL(string: "http://127.0.0.1:\(activeBox.port)/v1")!
         let client = OpenAICompatibleLLMAdapter(
             baseURL: baseURL,
@@ -156,26 +119,32 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            if !activeBox.process.isRunning {
-                let status = activeBox.process.terminationStatus
-                let snippet = activeBox.recentStderrSnippet()
+            throw mapRequestError(error, activeBox: activeBox)
+        }
+    }
+
+    private func mapRequestError(_ error: any Error, activeBox: HelperProcessBox) -> any Error {
+        if !activeBox.process.isRunning {
+            let status = activeBox.process.terminationStatus
+            let snippet = activeBox.recentStderrSnippet()
+            if processBox === activeBox {
                 unload()
-                if let snippet {
-                    throw DictationError.postProcessingFailed(
-                        "Local LLM helper crashed (exit \(status)): \(snippet)"
-                    )
-                }
-                throw DictationError.postProcessingFailed(
-                    "Local LLM helper exited unexpectedly (exit \(status))."
+            }
+            if let snippet {
+                return DictationError.postProcessingFailed(
+                    "Local LLM helper crashed (exit \(status)): \(snippet)"
                 )
             }
-            if let dictationError = error as? DictationError {
-                throw dictationError
-            }
-            throw DictationError.postProcessingFailed(
-                "Local LLM helper request failed: \(error.localizedDescription)"
+            return DictationError.postProcessingFailed(
+                "Local LLM helper exited unexpectedly (exit \(status))."
             )
         }
+        if let dictationError = error as? DictationError {
+            return dictationError
+        }
+        return DictationError.postProcessingFailed(
+            "Local LLM helper request failed: \(error.localizedDescription)"
+        )
     }
 
     private func resolveExecutableHelperURL() throws -> URL {
@@ -204,6 +173,8 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     }
 
     private func ensureHelperRunning(helperURL: URL, modelURL: URL) async throws -> HelperProcessBox {
+        try Task.checkCancellation()
+
         if let existing = processBox,
            existing.process.isRunning,
            existing.helperURL == helperURL,
@@ -211,47 +182,70 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
             return existing
         }
 
-        unload()
-
-        let port = try allocateEphemeralLoopbackPort()
-        let process = Process()
-        let stderrPipe = Pipe()
-        process.executableURL = helperURL
-        process.arguments = [
-            "--model", modelURL.path,
-            "--host", "127.0.0.1",
-            "--port", String(port),
-            "--ctx-size", "2048",
-            "--n-gpu-layers", "99",
-            "--log-disable",
-        ]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = stderrPipe
-
-        let box = HelperProcessBox(
-            process: process,
-            port: port,
-            helperURL: helperURL,
-            modelURL: modelURL,
-            stderrPipe: stderrPipe
-        )
-
-        do {
-            try process.run()
-        } catch {
-            box.terminate()
-            throw DictationError.postProcessingFailed(
-                "Failed to launch local LLM helper: \(error.localizedDescription)"
-            )
+        if let inFlight = startupAttempt {
+            if inFlight.helperURL == helperURL, inFlight.modelURL == modelURL {
+                let box = try await inFlight.task.value
+                try Task.checkCancellation()
+                return box
+            }
+            unload()
+        } else if processBox != nil {
+            unload()
         }
 
-        processBox = box
+        startupGeneration &+= 1
+        let generation = startupGeneration
+        let task = Task { [weak self] () throws -> HelperProcessBox in
+            guard let self else {
+                throw CancellationError()
+            }
+            return try await self.launchAndWaitUntilHealthy(
+                helperURL: helperURL,
+                modelURL: modelURL,
+                generation: generation
+            )
+        }
+        startupAttempt = StartupAttempt(
+            generation: generation,
+            helperURL: helperURL,
+            modelURL: modelURL,
+            task: task
+        )
+
+        let box = try await task.value
+        try Task.checkCancellation()
+        return box
+    }
+
+    private func launchAndWaitUntilHealthy(
+        helperURL: URL,
+        modelURL: URL,
+        generation: UInt64
+    ) async throws -> HelperProcessBox {
+        defer {
+            if startupAttempt?.generation == generation {
+                startupAttempt = nil
+            }
+        }
+
+        try Task.checkCancellation()
+
+        let box = try spawnHelperBox(helperURL: helperURL, modelURL: modelURL)
         do {
-            try await waitUntilHealthy(box: box)
+            try await waitUntilHealthy(
+                box: box,
+                startupTimeout: startupTimeout,
+                transport: transport
+            )
+            try Task.checkCancellation()
+            guard startupAttempt?.generation == generation else {
+                box.terminate()
+                throw CancellationError()
+            }
+            processBox = box
             return box
         } catch {
-            unload()
+            box.terminate()
             throw error
         }
     }
@@ -259,7 +253,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     private func scheduleIdleUnload() {
         idleUnloadTask?.cancel()
         idleUnloadGeneration &+= 1
-        guard idleUnloadInterval > 0 else {
+        guard activeRequestCount == 0, idleUnloadInterval > 0, processBox != nil else {
             idleUnloadTask = nil
             return
         }
@@ -277,87 +271,11 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     }
 
     private func unloadIfIdle(generation: UInt64) {
-        guard !Task.isCancelled, idleUnloadGeneration == generation else {
+        guard !Task.isCancelled,
+              activeRequestCount == 0,
+              idleUnloadGeneration == generation else {
             return
         }
         unload()
-    }
-}
-
-private extension LocalLlamaHelperAdapter {
-    func waitUntilHealthy(box: HelperProcessBox) async throws {
-        let healthURL = URL(string: "http://127.0.0.1:\(box.port)/health")!
-        let deadline = ContinuousClock.now + .seconds(startupTimeout)
-
-        while ContinuousClock.now < deadline {
-            try Task.checkCancellation()
-
-            if !box.process.isRunning {
-                let status = box.process.terminationStatus
-                if let snippet = box.recentStderrSnippet() {
-                    throw DictationError.postProcessingFailed(
-                        "Local LLM helper exited during startup (exit \(status)): \(snippet)"
-                    )
-                }
-                throw DictationError.postProcessingFailed(
-                    "Local LLM helper exited during startup (exit \(status))."
-                )
-            }
-
-            var request = URLRequest(url: healthURL)
-            request.httpMethod = "GET"
-            request.timeoutInterval = 1.0
-
-            if let response = try? await transport.send(request),
-               (200...299).contains(response.statusCode) {
-                return
-            }
-
-            try await Task.sleep(for: .milliseconds(50))
-        }
-
-        throw DictationError.postProcessingFailed(
-            "Local LLM helper timed out waiting to become ready on 127.0.0.1:\(box.port)."
-        )
-    }
-
-    func allocateEphemeralLoopbackPort() throws -> UInt16 {
-        let fileDescriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard fileDescriptor >= 0 else {
-            throw DictationError.postProcessingFailed("Unable to allocate local socket for LLM helper.")
-        }
-        defer { _ = Darwin.close(fileDescriptor) }
-
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = 0
-        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
-
-        let bindResult = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
-                Darwin.bind(
-                    fileDescriptor,
-                    sockaddrPointer,
-                    socklen_t(MemoryLayout<sockaddr_in>.size)
-                )
-            }
-        }
-        guard bindResult == 0 else {
-            throw DictationError.postProcessingFailed("Unable to bind ephemeral port on 127.0.0.1.")
-        }
-
-        var boundAddress = sockaddr_in()
-        var addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let nameResult = withUnsafeMutablePointer(to: &boundAddress) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
-                Darwin.getsockname(fileDescriptor, sockaddrPointer, &addressLength)
-            }
-        }
-        guard nameResult == 0 else {
-            throw DictationError.postProcessingFailed("Unable to resolve ephemeral port on 127.0.0.1.")
-        }
-
-        return UInt16(bigEndian: boundAddress.sin_port)
     }
 }
