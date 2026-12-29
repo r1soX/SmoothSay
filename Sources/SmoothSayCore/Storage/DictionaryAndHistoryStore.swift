@@ -127,8 +127,8 @@ private final class SQLiteHandle: @unchecked Sendable {
     }
 
     private func configureAndMigrate() throws {
-        try execute("PRAGMA journal_mode=WAL;")
         try execute("PRAGMA busy_timeout=2000;")
+        try execute("PRAGMA journal_mode=WAL;")
         try execute("""
             CREATE TABLE IF NOT EXISTS dictionary_entries (
                 id TEXT PRIMARY KEY,

@@ -35,7 +35,7 @@ extension DictationOrchestrator {
                 sessionID: sessionID
             )
         case .askInHUD:
-            await beginReviewChoice(
+            beginReviewChoice(
                 rawText: rawText,
                 targetContext: targetContext,
                 sessionID: sessionID
@@ -84,7 +84,7 @@ extension DictationOrchestrator {
         rawText: String,
         targetContext: AppContext,
         sessionID: UInt64
-    ) async {
+    ) {
         guard isSessionActive(sessionID) else { return }
 
         guard let processor = postProcessor else {
@@ -108,23 +108,20 @@ extension DictationOrchestrator {
         )
         setState(.awaitingReview(rawText: rawText, aiPreview: nil, isAIPreparing: true))
 
-        let dictionary = await resolveDictionaryEntries()
-        guard isSessionActive(sessionID),
-              pendingReview?.sessionID == sessionID,
-              case .awaitingReview = currentState
-        else {
-            return
-        }
-
         speculativeAITask?.cancel()
         speculativeAITask = Task<String?, Never> { [weak self] in
+            guard let self else { return nil }
+            let dictionary = await self.resolveDictionaryEntries()
+            guard !Task.isCancelled, await self.isSessionActive(sessionID) else {
+                return nil
+            }
             let aiText = await Self.executePostProcessor(
                 processor,
                 rawText: rawText,
                 context: targetContext,
                 dictionary: dictionary
             )
-            await self?.finishSpeculativeAI(aiText, sessionID: sessionID)
+            await self.finishSpeculativeAI(aiText, sessionID: sessionID)
             return aiText
         }
     }

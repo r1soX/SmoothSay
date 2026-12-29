@@ -234,3 +234,125 @@ struct Phase3OrchestratorReviewTests {
         #expect(try await store.listHistoryEntries().isEmpty)
     }
 }
+
+@Suite("Phase 3 Orchestrator Reentrancy Regression Tests")
+struct Phase3OrchestratorReentrancyTests {
+    @Test("chooseAI during suspended dictionary resolution still awaits speculative AI")
+    func testChooseAIDuringDictionarySuspension() async {
+        let dictEntered = AsyncGate()
+        let dictRelease = AsyncGate()
+        let audio = FakeAudioInputAdapter()
+        let primary = FakeSTTAdapter()
+        primary.setHandler { buf, _ in
+            TranscriptResult(text: "raw text", language: "en", duration: buf.duration, engineName: "p")
+        }
+        let injector = FakeTextInjector()
+        let postProcessor = FakePostProcessor()
+        postProcessor.setHandler { _, _, dict in
+            #expect(dict.map(\.term) == ["SmoothSay"])
+            return "Polished with dictionary"
+        }
+
+        let sut = DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
+            primarySTT: primary,
+            textInjector: injector,
+            postProcessor: postProcessor,
+            mode: .askInHUD,
+            dictionaryProvider: {
+                await dictEntered.open()
+                await dictRelease.wait()
+                return DictionaryEntry(term: "SmoothSay").map { [$0] } ?? []
+            }
+        )
+
+        let awaitingGate = AsyncGate()
+        let collector = watchStates(from: sut.stateStream) { _, state in
+            if case .awaitingReview = state { await awaitingGate.open() }
+            if case .done = state { return true }
+            return false
+        }
+
+        await sut.handle(.holdStart); audio.emit(makePhase3SpeechSamples()); await sut.handle(.holdEnd)
+        await awaitingGate.wait()
+        await dictEntered.wait()
+
+        let chooseTask = Task { await sut.chooseAI() }
+        try? await Task.sleep(for: .milliseconds(20))
+        await dictRelease.open()
+        await chooseTask.value
+
+        let states = await collector.value
+        #expect(states.last == .done(preview: "Polished with dictionary"))
+        #expect(injector.insertedEntries.map(\.text) == ["Polished with dictionary"])
+    }
+
+    @Test("cancel during chooseAI cancels in-flight speculative AI task immediately")
+    func testCancelDuringChooseAICancelsSpeculativeTask() async {
+        let env = ReviewHarness()
+        let aiStarted = AsyncGate()
+        let aiCancelled = AsyncGate()
+        env.postProcessor.setHandler { _, _, _ in
+            await aiStarted.open()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            await aiCancelled.open()
+            throw CancellationError()
+        }
+
+        let awaitingGate = AsyncGate()
+        let polishingGate = AsyncGate()
+        let collector = watchStates(from: env.sut.stateStream) { _, state in
+            if case .awaitingReview = state { await awaitingGate.open() }
+            if case .polishing = state { await polishingGate.open() }
+            if case .idle = state { return true }
+            return false
+        }
+
+        await env.startDictation()
+        await awaitingGate.wait()
+        await aiStarted.wait()
+
+        let chooseTask = Task { await env.sut.chooseAI() }
+        await polishingGate.wait()
+        await env.sut.handle(.cancel)
+        await aiCancelled.wait()
+        await chooseTask.value
+
+        _ = await collector.value
+        #expect(await env.sut.currentState == .idle)
+        #expect(env.injector.insertedEntries.isEmpty)
+    }
+
+    @Test("duplicate holdEnd during stopCapture and STT context resolution stops audio only once")
+    func testDuplicateHoldEndStopsAudioOnlyOnce() async throws {
+        let paths = makeTempStorePaths()
+        defer { try? FileManager.default.removeItem(at: paths.directory) }
+        let store = try DictionaryAndHistoryStore(databaseURL: paths.databaseURL)
+        try await store.addDictionaryEntry(term: "SmoothSay")
+
+        let audio = FakeAudioInputAdapter()
+        let primary = FakeSTTAdapter()
+        let injector = FakeTextInjector()
+        let sut = DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
+            primarySTT: primary,
+            textInjector: injector,
+            mode: .autoRaw,
+            historyStore: store
+        )
+
+        let collector = Task { await collectStatesUntilTerminal(from: sut.stateStream) }
+        await sut.handle(.holdStart)
+        audio.emit(makePhase3SpeechSamples())
+
+        async let firstStop: Void = sut.handle(.holdEnd)
+        async let secondStop: Void = sut.handle(.holdEnd)
+        _ = await (firstStop, secondStop)
+
+        let states = await collector.value
+        #expect(audio.stopCount == 1)
+        #expect(states.last == .done(preview: "Default"))
+    }
+}

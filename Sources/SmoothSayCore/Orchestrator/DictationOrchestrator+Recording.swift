@@ -163,38 +163,18 @@ extension DictationOrchestrator {
         let targetContext = activeTargetContext ?? textInjector.captureActiveAppContext()
         activeTargetContext = nil
 
-        let stopTask = Task<AudioBuffer, any Error> { [audioCapture] in
-            try await audioCapture.stopCapture()
-        }
-        pendingCaptureTask = Task {
-            _ = try? await stopTask.value
-        }
+        guard let buffer = await stopCapturedAudio(for: sessionID) else { return }
 
-        let buffer: AudioBuffer
-        do {
-            buffer = try await stopTask.value
-            clearPendingCaptureTask(for: sessionID)
-        } catch is CancellationError {
-            clearPendingCaptureTask(for: sessionID)
+        guard !Task.isCancelled, activeSessionID == sessionID else {
             if activeSessionID == sessionID { isStoppingRecording = false }
-            resetStartFlags(for: sessionID)
-            return
-        } catch {
-            clearPendingCaptureTask(for: sessionID)
-            if activeSessionID == sessionID { isStoppingRecording = false }
-            resetStartFlags(for: sessionID)
-            guard !Task.isCancelled, activeSessionID == sessionID else { return }
-            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
             return
         }
 
-        if activeSessionID == sessionID { isStoppingRecording = false }
-        guard !Task.isCancelled, activeSessionID == sessionID else { return }
+        isStoppingRecording = false
+        setState(.transcribing)
 
         let sttContext = await resolveSTTContext()
         guard isSessionActive(sessionID) else { return }
-
-        setState(.transcribing)
 
         processingTask?.cancel()
         processingTask = Task { [weak self] in
@@ -204,6 +184,33 @@ extension DictationOrchestrator {
                 targetContext: targetContext,
                 sessionID: sessionID
             )
+        }
+    }
+
+    private func stopCapturedAudio(for sessionID: UInt64) async -> AudioBuffer? {
+        let stopTask = Task<AudioBuffer, any Error> { [audioCapture] in
+            try await audioCapture.stopCapture()
+        }
+        pendingCaptureTask = Task {
+            _ = try? await stopTask.value
+        }
+
+        do {
+            let buffer = try await stopTask.value
+            clearPendingCaptureTask(for: sessionID)
+            return buffer
+        } catch is CancellationError {
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
+            resetStartFlags(for: sessionID)
+            return nil
+        } catch {
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
+            resetStartFlags(for: sessionID)
+            guard !Task.isCancelled, activeSessionID == sessionID else { return nil }
+            setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
+            return nil
         }
     }
 }

@@ -154,7 +154,6 @@ public actor DictationOrchestrator {
 
         pendingReview = nil
         let inFlightTask = speculativeAITask
-        speculativeAITask = nil
 
         let aiText: String?
         if review.isAIPreparing, let inFlightTask {
@@ -162,6 +161,10 @@ public actor DictationOrchestrator {
             aiText = await inFlightTask.value
         } else {
             aiText = review.aiPreview
+        }
+
+        if activeSessionID == review.sessionID {
+            speculativeAITask = nil
         }
 
         guard isSessionActive(review.sessionID) else { return }
