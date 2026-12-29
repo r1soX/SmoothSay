@@ -29,22 +29,27 @@ extension AppViewModel {
     /// Starts downloading `model` with throttled progress updates.
     func downloadModel(_ model: WhisperModelDescriptor) {
         guard downloadTasks[model.id] == nil else { return }
+        let token = UUID()
+        downloadTaskTokens[model.id] = token
         modelActionError = nil
         downloadProgressByModelID[model.id] = 0
 
         let manager = modelManager
-        let progressHandler = makeProgressHandler(for: model.id)
+        let progressHandler = makeProgressHandler(for: model.id, token: token)
 
         let task = Task { @MainActor [weak self] in
             defer {
-                self?.downloadTasks.removeValue(forKey: model.id)
-                self?.downloadProgressByModelID.removeValue(forKey: model.id)
+                if self?.downloadTaskTokens[model.id] == token {
+                    self?.downloadTaskTokens.removeValue(forKey: model.id)
+                    self?.downloadTasks.removeValue(forKey: model.id)
+                    self?.downloadProgressByModelID.removeValue(forKey: model.id)
+                }
             }
 
             do {
                 _ = try await manager.download(model, onProgress: progressHandler)
 
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.downloadTaskTokens[model.id] == token else { return }
                 let hadActiveDownloadedModel = self.downloadedModelIDs.contains(self.selectedModelID)
                 await self.refreshDownloadedModels()
                 if !hadActiveDownloadedModel {
@@ -53,7 +58,7 @@ extension AppViewModel {
             } catch is CancellationError {
                 // Download cancelled intentionally by user or shutdown.
             } catch {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.downloadTaskTokens[model.id] == token else { return }
                 self.modelActionError = error.localizedDescription
             }
         }
@@ -63,6 +68,7 @@ extension AppViewModel {
 
     /// Cancels an in-progress download for `model`.
     func cancelDownload(for model: WhisperModelDescriptor) {
+        downloadTaskTokens.removeValue(forKey: model.id)
         downloadTasks[model.id]?.cancel()
         downloadTasks.removeValue(forKey: model.id)
         downloadProgressByModelID.removeValue(forKey: model.id)
@@ -70,6 +76,7 @@ extension AppViewModel {
 
     /// Cancels all active model downloads (used on shutdown).
     func cancelAllModelDownloads() {
+        downloadTaskTokens.removeAll()
         for task in downloadTasks.values {
             task.cancel()
         }
@@ -80,7 +87,8 @@ extension AppViewModel {
     /// Deletes the downloaded model file from disk and adjusts active selection if needed.
     func deleteModel(_ model: WhisperModelDescriptor) async {
         modelActionError = nil
-        if selectedModelID == model.id {
+        let wasActiveModel = activeModelDescriptor?.id == model.id
+        if wasActiveModel {
             await whisperAdapter.unload()
         }
 
@@ -101,7 +109,7 @@ extension AppViewModel {
         }
     }
 
-    private func makeProgressHandler(for modelID: String) -> @Sendable (Double) -> Void {
+    private func makeProgressHandler(for modelID: String, token: UUID) -> @Sendable (Double) -> Void {
         let lastReported = OSAllocatedUnfairLock(initialState: -1.0)
         return { [weak self] progress in
             let shouldEmit = lastReported.withLock { previous -> Bool in
@@ -114,7 +122,9 @@ extension AppViewModel {
             guard shouldEmit else { return }
             let target = self
             Task { @MainActor in
-                guard let target, target.downloadTasks[modelID] != nil else { return }
+                guard let target,
+                      target.downloadTaskTokens[modelID] == token,
+                      target.downloadTasks[modelID] != nil else { return }
                 target.downloadProgressByModelID[modelID] = progress
             }
         }

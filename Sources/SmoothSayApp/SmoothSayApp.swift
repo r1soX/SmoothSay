@@ -12,7 +12,7 @@ struct SmoothSayApp: App {
         MenuBarExtra("SmoothSay", systemImage: viewModel.menuBarIconName) {
             MenuBarContentView(viewModel: viewModel)
         }
-        .onChange(of: viewModel.shouldAutoOpenMainWindow) { _, shouldOpen in
+        .onChange(of: viewModel.shouldAutoOpenMainWindow, initial: true) { _, shouldOpen in
             guard shouldOpen else { return }
             viewModel.consumeAutoOpenRequest()
             viewModel.openMainWindow(using: openWindow)

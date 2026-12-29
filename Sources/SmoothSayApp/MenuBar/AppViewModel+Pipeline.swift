@@ -104,13 +104,13 @@ extension AppViewModel {
         switch action {
         case .holdStart:
             guard !state.isActive else { return }
-            guard await preflightDictationStart() else { return }
-            await orchestrator.handle(.holdStart)
+            await preflightAndDispatch(.holdStart)
         case .doubleTapToggle:
-            if !state.isActive {
-                guard await preflightDictationStart() else { return }
+            if state.isActive {
+                await orchestrator.handle(.doubleTapToggle)
+            } else {
+                await preflightAndDispatch(.doubleTapToggle)
             }
-            await orchestrator.handle(.doubleTapToggle)
         case .holdEnd:
             await orchestrator.handle(.holdEnd)
         case .cancel:
@@ -122,6 +122,12 @@ extension AppViewModel {
             }
             await orchestrator.handle(.cancel)
         }
+    }
+
+    private func preflightAndDispatch(_ action: HotkeyAction) async {
+        guard await preflightDictationStart() else { return }
+        guard isEnabled else { return }
+        await orchestrator.handle(action)
     }
 
     func handleOrchestratorState(_ newState: DictationState) {

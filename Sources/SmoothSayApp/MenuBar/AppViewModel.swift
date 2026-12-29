@@ -64,6 +64,7 @@ final class AppViewModel {
     var downloadedModelIDs: Set<String> = []
     var downloadProgressByModelID: [String: Double] = [:]
     var downloadTasks: [String: Task<Void, Never>] = [:]
+    var downloadTaskTokens: [String: UUID] = [:]
     var modelActionError: String?
 
     let modelManager: ModelManager
