@@ -219,7 +219,11 @@ public final class SystemTextInjector: TextInjectorAdapter {
             do {
                 try await Task.sleep(for: delay)
             } catch {
-                restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+                // Cmd+V was already posted; keep transient clipboard intact until delay elapses.
+                Task.detached { [self] in
+                    try? await Task.sleep(for: delay)
+                    self.restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+                }
                 throw error
             }
         }

@@ -129,8 +129,11 @@ private final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, @
             .appendingPathComponent("smoothsay-model-\(UUID().uuidString).tmp")
         do {
             try FileManager.default.moveItem(at: location, to: stagedURL)
-            onProgress(1.0)
-            finish(with: .success(stagedURL))
+            if finish(with: .success(stagedURL)) {
+                onProgress(1.0)
+            } else {
+                try? FileManager.default.removeItem(at: stagedURL)
+            }
         } catch {
             finish(with: .failure(error))
         }
@@ -147,7 +150,8 @@ private final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, @
         }
     }
 
-    private func finish(with result: Result<URL, any Error>) {
+    @discardableResult
+    private func finish(with result: Result<URL, any Error>) -> Bool {
         let (continuation, session) = state.withLock { state -> (
             CheckedContinuation<URL, any Error>?,
             URLSession?
@@ -160,7 +164,11 @@ private final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, @
             return (continuation, session)
         }
         session?.finishTasksAndInvalidate()
-        continuation?.resume(with: result)
+        guard let continuation else {
+            return false
+        }
+        continuation.resume(with: result)
+        return true
     }
 }
 

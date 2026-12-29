@@ -25,6 +25,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
     private var contextBox: WhisperContextBox?
     private var loadedModelURL: URL?
     private var idleUnloadTask: Task<Void, Never>?
+    private var idleUnloadGeneration: UInt64 = 0
 
     public init(
         modelURLProvider: @escaping @Sendable () async -> URL?,
@@ -40,6 +41,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
     /// Unloads the active `whisper_context` from Metal/system memory immediately.
     public func unload() {
+        idleUnloadGeneration &+= 1
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
         contextBox = nil
@@ -59,6 +61,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
             throw DictationError.transcriptionFailed("No local Whisper model file is available.")
         }
 
+        idleUnloadGeneration &+= 1
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
 
@@ -173,19 +176,29 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
     private func scheduleIdleUnload() {
         idleUnloadTask?.cancel()
+        idleUnloadGeneration &+= 1
         guard idleUnloadInterval > 0 else {
+            idleUnloadTask = nil
             return
         }
 
+        let generation = idleUnloadGeneration
         let interval = idleUnloadInterval
         idleUnloadTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(interval))
-                await self?.unload()
+                await self?.unloadIfIdle(generation: generation)
             } catch {
                 // Cancelled when a new transcription begins or adapter is unloaded.
             }
         }
+    }
+
+    private func unloadIfIdle(generation: UInt64) {
+        guard !Task.isCancelled, idleUnloadGeneration == generation else {
+            return
+        }
+        unload()
     }
 
     private func makeFullParams() -> whisper_full_params {

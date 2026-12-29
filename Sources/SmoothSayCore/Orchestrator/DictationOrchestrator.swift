@@ -85,6 +85,7 @@ public actor DictationOrchestrator {
     /// Cancels any active recording, transcription, or insertion and resets to `.idle`.
     public func cancel() async {
         activeSessionID &+= 1
+        let cancelSessionID = activeSessionID
         isStartingRecording = false
         pendingStopAfterStart = false
         isStoppingRecording = false
@@ -96,10 +97,16 @@ public actor DictationOrchestrator {
         processingTask?.cancel()
         processingTask = nil
 
-        await pendingCaptureTask?.value
-        pendingCaptureTask = nil
+        let previousCaptureTask = pendingCaptureTask
+        let cancelTask = Task { [audioCapture] in
+            await previousCaptureTask?.value
+            await audioCapture.cancelCapture()
+        }
+        pendingCaptureTask = cancelTask
+        await cancelTask.value
 
-        await audioCapture.cancelCapture()
+        guard activeSessionID == cancelSessionID else { return }
+        pendingCaptureTask = nil
 
         if currentState != .idle {
             setState(.idle)
@@ -119,6 +126,11 @@ public actor DictationOrchestrator {
         guard activeSessionID == sessionID else { return }
         isStartingRecording = false
         pendingStopAfterStart = false
+    }
+
+    private func clearPendingCaptureTask(for sessionID: UInt64) {
+        guard activeSessionID == sessionID else { return }
+        pendingCaptureTask = nil
     }
 }
 
@@ -147,17 +159,17 @@ private extension DictationOrchestrator {
 
         do {
             let levelStream = try await startTask.value
-            pendingCaptureTask = nil
+            clearPendingCaptureTask(for: sessionID)
             await completeRecordingStart(
                 levelStream: levelStream,
                 targetContext: targetContext,
                 sessionID: sessionID
             )
         } catch is CancellationError {
-            pendingCaptureTask = nil
+            clearPendingCaptureTask(for: sessionID)
             resetStartFlags(for: sessionID)
         } catch {
-            pendingCaptureTask = nil
+            clearPendingCaptureTask(for: sessionID)
             resetStartFlags(for: sessionID)
             guard !Task.isCancelled, activeSessionID == sessionID else { return }
             activeTargetContext = nil
@@ -232,22 +244,22 @@ private extension DictationOrchestrator {
         let buffer: AudioBuffer
         do {
             buffer = try await stopTask.value
-            pendingCaptureTask = nil
+            clearPendingCaptureTask(for: sessionID)
         } catch is CancellationError {
-            pendingCaptureTask = nil
-            isStoppingRecording = false
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
             resetStartFlags(for: sessionID)
             return
         } catch {
-            pendingCaptureTask = nil
-            isStoppingRecording = false
+            clearPendingCaptureTask(for: sessionID)
+            if activeSessionID == sessionID { isStoppingRecording = false }
             resetStartFlags(for: sessionID)
             guard !Task.isCancelled, activeSessionID == sessionID else { return }
             setState(.error(Self.mapError(error) { .audioCaptureFailed($0) }))
             return
         }
 
-        isStoppingRecording = false
+        if activeSessionID == sessionID { isStoppingRecording = false }
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
 
         let sttContext = contextProvider()

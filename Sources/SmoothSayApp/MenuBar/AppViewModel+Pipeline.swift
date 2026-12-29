@@ -126,7 +126,7 @@ extension AppViewModel {
 
     private func preflightAndDispatch(_ action: HotkeyAction) async {
         guard await preflightDictationStart() else { return }
-        guard isEnabled else { return }
+        guard !Task.isCancelled, isEnabled else { return }
         await orchestrator.handle(action)
     }
 
