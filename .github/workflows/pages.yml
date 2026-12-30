@@ -7,6 +7,8 @@ on:
     paths:
       - "site/**"
       - "assets/screenshots/**"
+      - "CHANGELOG.md"
+      - "CHANGELOG.en.md"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -47,6 +49,16 @@ jobs:
           RELEASES_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/releases.json https://r1sox.github.io/SmoothSay/releases.json || true)"
           if [ "$RELEASES_CODE" != "200" ]; then
             rm -f pages_site/releases.json
+          fi
+
+          # Publish fresh English releases.en.json from CHANGELOG.en.md
+          LATEST_EN_VERSION="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("CHANGELOG.en.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_EN_VERSION" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog CHANGELOG.en.md \
+              --version "$LATEST_EN_VERSION" \
+              --repo "${{ github.repository }}" \
+              --releases-json-out pages_site/releases.en.json
           fi
 
           cp site/index.html pages_site/index.html
