@@ -182,8 +182,8 @@ private struct AwaitingReviewContent: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 if let aiText = trimmedAI, aiText != rawText {
-                    previewBlock(label: "AI", text: aiText, tint: .purple)
-                    previewBlock(label: "Raw", text: rawText, tint: .secondary)
+                    previewBlock(label: localized("ИИ", "AI"), text: aiText, tint: .purple)
+                    previewBlock(label: localized("Текст", "Raw"), text: rawText, tint: .secondary)
                 } else {
                     Text(trimmedAI ?? rawText)
                         .font(.system(size: 13, weight: .medium))
@@ -207,11 +207,14 @@ private struct AwaitingReviewContent: View {
 
             HStack(spacing: 8) {
                 Button(action: onChooseRaw) {
-                    Text(localized("Как есть", "As is"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.14), in: Capsule())
+                    HStack(spacing: 4) {
+                        Text(localized("Как есть", "As is"))
+                            .font(.system(size: 12, weight: .semibold))
+                        keyHint("1")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.14), in: Capsule())
                 }
                 .buttonStyle(.plain)
 
@@ -224,6 +227,7 @@ private struct AwaitingReviewContent: View {
                         }
                         Text(localized("✨ Улучшить ИИ", "✨ Improve with AI"))
                             .font(.system(size: 12, weight: .semibold))
+                        keyHint("2")
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -237,15 +241,18 @@ private struct AwaitingReviewContent: View {
                 .disabled(isAIDisabled)
 
                 Button(action: onChooseTranslate) {
-                    Text(translateButtonLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Color.teal.opacity(isAIDisabled ? 0.25 : 0.78),
-                            in: Capsule()
-                        )
-                        .opacity(isAIDisabled ? 0.5 : 1.0)
+                    HStack(spacing: 4) {
+                        Text(translateButtonLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                        keyHint("3")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Color.teal.opacity(isAIDisabled ? 0.25 : 0.78),
+                        in: Capsule()
+                    )
+                    .opacity(isAIDisabled ? 0.5 : 1.0)
                 }
                 .buttonStyle(.plain)
                 .disabled(isAIDisabled)
@@ -265,6 +272,15 @@ private struct AwaitingReviewContent: View {
             }
             .frame(maxWidth: 400)
         }
+    }
+
+    private func keyHint(_ key: String) -> some View {
+        Text(key)
+            .font(.system(size: 10, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 4))
     }
 
     private func previewBlock(label: String, text: String, tint: Color) -> some View {

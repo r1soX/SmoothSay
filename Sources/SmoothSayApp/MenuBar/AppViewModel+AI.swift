@@ -56,21 +56,29 @@ extension AppViewModel {
         }
     }
 
+    private static var adaptiveIdleUnloadInterval: TimeInterval {
+        // Reclaim unified RAM faster on 8 GB Apple Silicon Macs.
+        ProcessInfo.processInfo.physicalMemory <= 9_000_000_000 ? 90 : 300
+    }
+
     static func makeWhisperAdapter(
         modelLock: OSAllocatedUnfairLock<String>,
         modelManager: ModelManager
     ) -> WhisperCppAdapter {
-        WhisperCppAdapter(modelURLProvider: {
-            let preferredID = modelLock.withLock { $0 }
-            if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
-               await modelManager.isDownloaded(preferred) {
-                return await modelManager.localURL(for: preferred)
-            }
-            if let fallback = await modelManager.downloadedModels().first {
-                return await modelManager.localURL(for: fallback)
-            }
-            return nil
-        })
+        WhisperCppAdapter(
+            modelURLProvider: {
+                let preferredID = modelLock.withLock { $0 }
+                if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
+                   await modelManager.isDownloaded(preferred) {
+                    return await modelManager.localURL(for: preferred)
+                }
+                if let fallback = await modelManager.downloadedModels().first {
+                    return await modelManager.localURL(for: fallback)
+                }
+                return nil
+            },
+            idleUnloadInterval: adaptiveIdleUnloadInterval
+        )
     }
 
     static func makeLocalLlamaAdapter(
@@ -90,7 +98,8 @@ extension AppViewModel {
                 }
                 return nil
             },
-            toneProvider: { toneLock.withLock { $0 } }
+            toneProvider: { toneLock.withLock { $0 } },
+            idleUnloadInterval: adaptiveIdleUnloadInterval
         )
     }
 

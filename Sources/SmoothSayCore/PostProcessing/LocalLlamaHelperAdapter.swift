@@ -105,8 +105,10 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         let client = OpenAICompatibleLLMAdapter(
             baseURL: baseURL,
             model: modelURL.lastPathComponent,
+            apiKeyProvider: { activeBox.apiKey },
             toneProvider: toneProvider,
             timeout: requestTimeout,
+            maxTokens: 1024,
             transport: transport
         )
 
@@ -315,7 +317,6 @@ extension LocalLlamaHelperAdapter {
                 .appendingPathComponent("Contents/Helpers/smoothsay-llm", isDirectory: false),
             managedHelperURL(),
             URL(fileURLWithPath: "/opt/homebrew/bin/llama-server", isDirectory: false),
-            URL(fileURLWithPath: "/usr/local/bin/llama-server", isDirectory: false),
         ]
 
         return candidates.compactMap { $0 }.first { candidate in

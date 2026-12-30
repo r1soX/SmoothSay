@@ -44,9 +44,23 @@ private struct MenuBarContentView: View {
         }
         .keyboardShortcut(",")
 
-        if viewModel.lastDictatedText != nil {
-            Button(localized("Скопировать последнюю диктовку", "Copy Last Dictation")) {
+        if let lastText = viewModel.lastDictatedText, !lastText.isEmpty {
+            let snippet = lastText.count > 28 ? "\(lastText.prefix(28))…" : lastText
+            Button(localized("Скопировать: «\(snippet)»", "Copy: \"\(snippet)\"")) {
                 viewModel.copyLastDictationToClipboard()
+            }
+            if viewModel.isLocalAIReady {
+                Button(localized("✨ Улучшить последнюю диктовку (в буфер)", "✨ Polish Last Dictation (to Clipboard)")) {
+                    Task { await viewModel.transformLastDictation(translate: false) }
+                }
+                Button(
+                    localized(
+                        "🌐 Перевести последнюю диктовку (RU↔EN)",
+                        "🌐 Translate Last Dictation (RU↔EN)"
+                    )
+                ) {
+                    Task { await viewModel.transformLastDictation(translate: true) }
+                }
             }
         }
 
@@ -79,23 +93,39 @@ private struct MenuBarContentView: View {
             }
         }
 
-        Button(localized("Обновить статус разрешений", "Refresh Permissions")) {
-            viewModel.refreshPermissionsAndSyncMonitor()
+        if !viewModel.permissions.allRequiredGranted {
+            Button(localized("Обновить статус разрешений", "Refresh Permissions")) {
+                viewModel.refreshPermissionsAndSyncMonitor()
+            }
         }
 
         Divider()
 
-        Text(localized("Клавиша: \(viewModel.hotkeyDisplayName)", "Hotkey: \(viewModel.hotkeyDisplayName)"))
-            .foregroundStyle(.secondary)
+        Picker(localized("Язык речи", "Speech Language"), selection: $viewModel.selectedLanguage) {
+            Text(localized("Авто (RU + EN)", "Auto (RU + EN)")).tag(DictationLanguage.auto)
+            Text(localized("Русский", "Russian")).tag(DictationLanguage.russian)
+            Text(localized("Английский", "English")).tag(DictationLanguage.english)
+        }
 
-        Text(localized("Модель: \(viewModel.activeModelSummary)", "Model: \(viewModel.activeModelSummary)"))
-            .foregroundStyle(.secondary)
+        if viewModel.isLocalAIReady {
+            Picker(localized("Стиль ИИ", "AI Style"), selection: $viewModel.aiTone) {
+                Text(localized("Авто (по приложению)", "Auto (Per-App)")).tag(PostProcessingTone.auto)
+                Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
+                Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
+                Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)
+            }
+        }
 
         Picker(localized("Автоперевод", "Auto-Translate"), selection: $viewModel.translationMode) {
             Text(localized("Выкл", "Off")).tag(TranslationMode.off)
             Text(localized("→ Английский (RU→EN)", "→ English (RU→EN)")).tag(TranslationMode.toEnglish)
-            Text(localized("→ Русский (EN→RU)", "→ Russian (EN→RU)")).tag(TranslationMode.toRussian)
+            if viewModel.isLocalAIReady {
+                Text(localized("→ Русский (EN→RU)", "→ Russian (EN→RU)")).tag(TranslationMode.toRussian)
+            }
         }
+
+        Text(localized("Клавиша: \(viewModel.hotkeyDisplayName)", "Hotkey: \(viewModel.hotkeyDisplayName)"))
+            .foregroundStyle(.secondary)
 
         Toggle(localized("Включено", "Enabled"), isOn: $viewModel.isEnabled)
 

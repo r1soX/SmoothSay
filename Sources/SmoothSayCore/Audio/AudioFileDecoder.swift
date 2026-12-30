@@ -105,21 +105,24 @@ public enum AudioFileDecoder {
 
     private static func appendFloatSamples(from sampleBuffer: CMSampleBuffer, into samples: inout [Float]) {
         guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
-        var totalLength = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            blockBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= MemoryLayout<Float>.size else {
-            return
-        }
+        let totalLength = CMBlockBufferGetDataLength(blockBuffer)
         let floatCount = totalLength / MemoryLayout<Float>.size
-        let rawBuffer = UnsafeRawPointer(dataPointer).bindMemory(to: Float.self, capacity: floatCount)
-        samples.append(contentsOf: UnsafeBufferPointer(start: rawBuffer, count: floatCount))
+        guard floatCount > 0 else { return }
+
+        var chunk = [Float](repeating: 0, count: floatCount)
+        let status = chunk.withUnsafeMutableBytes { destination in
+            guard let baseAddress = destination.baseAddress else {
+                return kCMBlockBufferBadLengthParameterErr
+            }
+            return CMBlockBufferCopyDataBytes(
+                blockBuffer,
+                atOffset: 0,
+                dataLength: floatCount * MemoryLayout<Float>.size,
+                destination: baseAddress
+            )
+        }
+        guard status == kCMBlockBufferNoErr else { return }
+        samples.append(contentsOf: chunk)
     }
 
     private static func convertChunk(

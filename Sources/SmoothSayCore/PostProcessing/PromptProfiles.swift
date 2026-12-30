@@ -56,16 +56,18 @@ public enum PromptProfiles {
             categoryGuidance(for: category),
         ]
 
-        if let toneInstruction = toneGuidance(for: tone) {
+        let effectiveTone = resolvedTone(for: category, configured: tone)
+        if let toneInstruction = toneGuidance(for: effectiveTone) {
             sections.append(toneInstruction)
         }
 
         if !dictionary.isEmpty {
             let lines = dictionary.map { entry -> String in
+                let term = sanitizeDictionaryToken(entry.term)
                 if let replacement = entry.replacement {
-                    return "- \(entry.term) -> \(replacement)"
+                    return "- \(term) -> \(sanitizeDictionaryToken(replacement))"
                 }
-                return "- \(entry.term)"
+                return "- \(term)"
             }
             sections.append(
                 "Preferred vocabulary and spellings (preserve or normalize as specified):\n"
@@ -104,16 +106,18 @@ public enum PromptProfiles {
             categoryGuidance(for: category),
         ]
 
-        if let toneInstruction = toneGuidance(for: tone) {
+        let effectiveTone = resolvedTone(for: category, configured: tone)
+        if let toneInstruction = toneGuidance(for: effectiveTone) {
             sections.append(toneInstruction)
         }
 
         if !dictionary.isEmpty {
             let lines = dictionary.map { entry -> String in
+                let term = sanitizeDictionaryToken(entry.term)
                 if let replacement = entry.replacement {
-                    return "- \(entry.term) -> \(replacement)"
+                    return "- \(term) -> \(sanitizeDictionaryToken(replacement))"
                 }
-                return "- \(entry.term)"
+                return "- \(term)"
             }
             sections.append(
                 "Preferred vocabulary and spellings (preserve product/technical terms where appropriate):\n"
@@ -126,7 +130,17 @@ public enum PromptProfiles {
 
     /// Wraps raw dictated text in explicit XML delimiters to isolate untrusted speech content.
     public static func userPrompt(for rawText: String) -> String {
-        "<transcript>\n\(rawText)\n</transcript>"
+        let escaped = rawText
+            .replacingOccurrences(of: "</transcript>", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "<transcript>", with: "", options: .caseInsensitive)
+        return "<transcript>\n\(escaped)\n</transcript>"
+    }
+
+    private static func sanitizeDictionaryToken(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Strips chat preambles, echoed tags, and wrapping quotes, falling back to `rawFallback`
@@ -254,10 +268,28 @@ public enum PromptProfiles {
         }
         return current
     }
+}
 
-    private static func toneGuidance(for tone: PostProcessingTone) -> String? {
+public extension PromptProfiles {
+    /// Resolves `.auto` tone based on the active macOS application category.
+    static func resolvedTone(
+        for category: AppCategory,
+        configured: PostProcessingTone
+    ) -> PostProcessingTone {
+        guard configured == .auto else { return configured }
+        switch category {
+        case .email:
+            return .professional
+        case .codeAndTerminal:
+            return .concise
+        case .messenger, .notes, .general:
+            return .natural
+        }
+    }
+
+    internal static func toneGuidance(for tone: PostProcessingTone) -> String? {
         switch tone {
-        case .natural:
+        case .auto, .natural:
             return nil
         case .professional:
             return "Tone: Clear, polished, and professional business style while staying faithful to the meaning."

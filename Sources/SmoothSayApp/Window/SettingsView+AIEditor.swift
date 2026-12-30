@@ -139,6 +139,7 @@ struct AIEditorSettingsCard: View {
                 .pickerStyle(.segmented)
 
                 Picker(localized("Стиль текста", "Writing Style"), selection: $viewModel.aiTone) {
+                    Text(localized("Авто", "Auto")).tag(PostProcessingTone.auto)
                     Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
                     Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
                     Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)

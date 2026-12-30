@@ -63,10 +63,12 @@ struct PermissionsWizardView: View {
                 .font(.headline)
                 Text(
                     localized(
-                        "SmoothSay не запрашивает доступ ко всему диску или экрану. Распознавание речи " +
-                        "происходит полностью локально на вашем Mac.",
-                        "SmoothSay never asks for Full Disk Access or Screen Recording. All speech " +
-                        "processing stays local on your Mac."
+                        "Для голосовой диктовки не нужен доступ ко всему диску или экрану. Запись экрана " +
+                        "запрашивается только по желанию для захвата системного звука созвонов. Вся обработка " +
+                        "идёт локально на вашем Mac.",
+                        "Dictation never needs Full Disk Access or Screen Recording (Screen Recording is only " +
+                        "requested optionally if you capture Mac system audio in Meeting Recorder). All speech " +
+                        "processing stays 100% local on your Mac."
                     )
                 )
                 .font(.callout)

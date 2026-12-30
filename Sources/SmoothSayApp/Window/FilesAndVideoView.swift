@@ -157,6 +157,18 @@ struct FilesAndVideoView: View {
 
             Spacer()
 
+            if case .failed = item.status {
+                Button {
+                    viewModel.retryFileItem(id: item.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                }
+                .buttonStyle(.plain)
+                .help(localized("Повторить расшифровку", "Retry transcription"))
+            }
+
             Button {
                 viewModel.removeFileItem(id: item.id)
             } label: {

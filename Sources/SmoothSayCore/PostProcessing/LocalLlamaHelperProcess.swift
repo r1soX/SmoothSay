@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import os
+import Security
 
 /// Sendable wrapper for a `Process` reference used solely for async SIGKILL escalation.
 private struct SendableProcessBox: @unchecked Sendable {
@@ -11,15 +12,17 @@ private struct SendableProcessBox: @unchecked Sendable {
 final class HelperProcessBox: @unchecked Sendable {
     let process: Process
     let port: UInt16
+    let apiKey: String
     let helperURL: URL
     let modelURL: URL
     private let stderrPipe: Pipe
     private let stderrBuffer = OSAllocatedUnfairLock(initialState: Data())
     private let terminationLock = OSAllocatedUnfairLock(initialState: false)
 
-    init(process: Process, port: UInt16, helperURL: URL, modelURL: URL, stderrPipe: Pipe) {
+    init(process: Process, port: UInt16, apiKey: String, helperURL: URL, modelURL: URL, stderrPipe: Pipe) {
         self.process = process
         self.port = port
+        self.apiKey = apiKey
         self.helperURL = helperURL
         self.modelURL = modelURL
         self.stderrPipe = stderrPipe
@@ -121,6 +124,8 @@ extension LocalLlamaHelperAdapter {
 
     func spawnHelperBox(helperURL: URL, modelURL: URL) throws -> HelperProcessBox {
         let port = try allocateEphemeralLoopbackPort()
+        let apiKey = generateLoopbackAPIKey()
+        let threads = max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
         let process = Process()
         let stderrPipe = Pipe()
         process.executableURL = helperURL
@@ -128,8 +133,15 @@ extension LocalLlamaHelperAdapter {
             "--model", modelURL.path,
             "--host", "127.0.0.1",
             "--port", String(port),
+            "--api-key", apiKey,
             "--ctx-size", "2048",
             "--n-gpu-layers", "99",
+            "--parallel", "1",
+            "--threads", String(threads),
+            "--flash-attn", "auto",
+            "--cache-type-k", "q8_0",
+            "--cache-type-v", "q8_0",
+            "--cache-ram", "0",
             "--log-disable",
         ]
         process.standardInput = FileHandle.nullDevice
@@ -139,6 +151,7 @@ extension LocalLlamaHelperAdapter {
         let box = HelperProcessBox(
             process: process,
             port: port,
+            apiKey: apiKey,
             helperURL: helperURL,
             modelURL: modelURL,
             stderrPipe: stderrPipe
@@ -181,6 +194,7 @@ extension LocalLlamaHelperAdapter {
             var request = URLRequest(url: healthURL)
             request.httpMethod = "GET"
             request.timeoutInterval = 1.0
+            request.setValue("Bearer \(box.apiKey)", forHTTPHeaderField: "Authorization")
 
             if let response = try? await transport.send(request),
                (200...299).contains(response.statusCode) {
@@ -193,6 +207,15 @@ extension LocalLlamaHelperAdapter {
         throw DictationError.postProcessingFailed(
             "Local LLM helper timed out waiting to become ready on 127.0.0.1:\(box.port)."
         )
+    }
+
+    func generateLoopbackAPIKey() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status == errSecSuccess {
+            return bytes.map { String(format: "%02x", $0) }.joined()
+        }
+        return UUID().uuidString.replacingOccurrences(of: "-", with: "")
     }
 
     func allocateEphemeralLoopbackPort() throws -> UInt16 {

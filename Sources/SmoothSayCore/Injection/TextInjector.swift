@@ -256,6 +256,15 @@ public final class SystemTextInjector: TextInjectorAdapter {
         try Task.checkCancellation()
         guard !text.isEmpty else { return }
 
+        // Guard against sending Cmd+Z to a different app if the user switched focus while AI was running.
+        if let expectedBundleID = context.bundleIdentifier,
+           let currentBundleID = activeAppProvider().bundleIdentifier,
+           expectedBundleID.caseInsensitiveCompare(currentBundleID) != .orderedSame {
+            throw DictationError.insertionFailed(
+                "Active application changed before replacement; skipped Undo to protect your data."
+            )
+        }
+
         try keyPoster.postCommandZ()
         try await Task.sleep(for: .milliseconds(70))
         try await insert(text, into: context)

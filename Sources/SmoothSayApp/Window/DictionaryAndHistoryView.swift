@@ -10,6 +10,8 @@ struct DictionaryAndHistoryView: View {
     @State private var editingEntry: DictionaryEntry?
     @State private var copiedHistoryID: UUID?
     @State private var historySearchText = ""
+    @State private var confirmClearDictionary = false
+    @State private var confirmClearHistory = false
 
     private var filteredHistoryEntries: [DictationHistoryEntry] {
         let query = historySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -70,13 +72,20 @@ struct DictionaryAndHistoryView: View {
                 Spacer()
                 if !viewModel.dictionaryEntries.isEmpty {
                     Button(localized("Очистить всё", "Clear All"), role: .destructive) {
-                        Task {
-                            await viewModel.clearDictionary()
-                            cancelEditing()
-                        }
+                        confirmClearDictionary = true
                     }
                     .buttonStyle(.borderless)
                     .disabled(viewModel.isDatabaseReadOnlyDowngrade)
+                    .confirmationDialog(
+                        localized("Очистить весь словарь?", "Clear entire dictionary?"),
+                        isPresented: $confirmClearDictionary,
+                        titleVisibility: .visible
+                    ) {
+                        Button(localized("Удалить все записи", "Delete All Entries"), role: .destructive) {
+                            Task { await viewModel.clearDictionary(); cancelEditing() }
+                        }
+                        Button(localized("Отмена", "Cancel"), role: .cancel) {}
+                    }
                 }
             }
 
@@ -86,6 +95,7 @@ struct DictionaryAndHistoryView: View {
                     text: $termInput
                 )
                 .textFieldStyle(.roundedBorder)
+                .onSubmit { submitDictionaryEntry() }
                 .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
                 TextField(
@@ -93,6 +103,7 @@ struct DictionaryAndHistoryView: View {
                     text: $replacementInput
                 )
                 .textFieldStyle(.roundedBorder)
+                .onSubmit { submitDictionaryEntry() }
                 .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
                 Button(
@@ -186,12 +197,20 @@ private extension DictionaryAndHistoryView {
                 Spacer()
                 if !viewModel.historyEntries.isEmpty {
                     Button(localized("Очистить всё", "Clear All"), role: .destructive) {
-                        Task {
-                            await viewModel.clearHistory()
-                        }
+                        confirmClearHistory = true
                     }
                     .buttonStyle(.borderless)
                     .disabled(viewModel.isDatabaseReadOnlyDowngrade)
+                    .confirmationDialog(
+                        localized("Очистить всю историю диктовок?", "Clear entire dictation history?"),
+                        isPresented: $confirmClearHistory,
+                        titleVisibility: .visible
+                    ) {
+                        Button(localized("Удалить историю", "Delete History"), role: .destructive) {
+                            Task { await viewModel.clearHistory() }
+                        }
+                        Button(localized("Отмена", "Cancel"), role: .cancel) {}
+                    }
                 }
             }
 
@@ -244,6 +263,13 @@ private extension DictionaryAndHistoryView {
                                 onCopy: {
                                     viewModel.copyHistoryText(entry.finalText)
                                     copiedHistoryID = entry.id
+                                    let copiedID = entry.id
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .seconds(1.5))
+                                        if copiedHistoryID == copiedID {
+                                            copiedHistoryID = nil
+                                        }
+                                    }
                                 },
                                 onDelete: {
                                     Task {

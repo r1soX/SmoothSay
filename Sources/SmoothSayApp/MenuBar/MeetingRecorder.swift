@@ -67,31 +67,35 @@ private final class SystemAudioStreamOutput: NSObject, SCStreamOutput, @unchecke
             return
         }
 
-        var totalLength = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            blockBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= MemoryLayout<Float>.size else {
-            return
-        }
-
+        let totalLength = CMBlockBufferGetDataLength(blockBuffer)
         let totalFloats = totalLength / MemoryLayout<Float>.size
-        let floatPtr = UnsafeRawPointer(dataPointer).bindMemory(to: Float.self, capacity: totalFloats)
-        let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
         let frameCount = totalFloats / channels
         guard frameCount > 0 else { return }
 
-        let mono = Self.downmixToMono(
-            floatPtr: floatPtr,
-            frameCount: frameCount,
-            channels: channels,
-            isNonInterleaved: isNonInterleaved
-        )
+        var floatSamples = [Float](repeating: 0, count: totalFloats)
+        let status = floatSamples.withUnsafeMutableBytes { destination in
+            guard let baseAddress = destination.baseAddress else {
+                return kCMBlockBufferBadLengthParameterErr
+            }
+            return CMBlockBufferCopyDataBytes(
+                blockBuffer,
+                atOffset: 0,
+                dataLength: totalFloats * MemoryLayout<Float>.size,
+                destination: baseAddress
+            )
+        }
+        guard status == kCMBlockBufferNoErr else { return }
+
+        let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+        let mono = floatSamples.withUnsafeBufferPointer { buffer -> [Float] in
+            guard let baseAddress = buffer.baseAddress else { return [] }
+            return Self.downmixToMono(
+                floatPtr: baseAddress,
+                frameCount: frameCount,
+                channels: channels,
+                isNonInterleaved: isNonInterleaved
+            )
+        }
         let resampled: [Float] = abs(asbd.mSampleRate - 16_000) > 10
             ? AudioProcessor.resampleLinear(mono, from: asbd.mSampleRate, to: 16_000)
             : mono
@@ -192,17 +196,24 @@ final class MeetingRecorder {
             throw DictationError.recordingTooShort
         }
 
-        let wavData = WAVEncoder.encode16BitMonoPCM(samples: samples, sampleRate: 16_000)
-
         let directory = Self.recordingsDirectoryURL()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return try await Task.detached(priority: .userInitiated) {
+            let wavData = WAVEncoder.encode16BitMonoPCM(samples: samples, sampleRate: 16_000)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var dirURL = directory
+            var resourceValues = URLResourceValues()
+            resourceValues.isExcludedFromBackup = true
+            try? dirURL.setResourceValues(resourceValues)
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let filename = "Meeting-\(formatter.string(from: Date())).wav"
-        let fileURL = directory.appendingPathComponent(filename, isDirectory: false)
-        try wavData.write(to: fileURL, options: .atomic)
-        return fileURL
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+            let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+            let filename = "Meeting-\(formatter.string(from: Date()))-\(suffix).wav"
+            let fileURL = directory.appendingPathComponent(filename, isDirectory: false)
+            try wavData.write(to: fileURL, options: .atomic)
+            return fileURL
+        }.value
     }
 
     func cancel() {

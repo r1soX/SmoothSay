@@ -112,8 +112,10 @@ struct HotkeyRecorderButton: View {
                 return nil
             }
             let modifiers = extractModifiers(from: event.modifierFlags)
+            let functionKeyCodes: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+            let isStandaloneFunctionKey = functionKeyCodes.contains(event.keyCode)
             // Require at least one modifier for regular letter/space keys to avoid breaking typing.
-            guard !modifiers.isEmpty else {
+            guard !modifiers.isEmpty || isStandaloneFunctionKey else {
                 NSSound.beep()
                 return nil
             }
