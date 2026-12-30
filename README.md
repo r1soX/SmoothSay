@@ -1,26 +1,56 @@
 <div align="center">
 
-<img src="Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="SmoothSay App Icon" width="128" height="128" />
+<img src="Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" alt="SmoothSay App Icon" width="120" height="120" />
 
 # SmoothSay
 
 **English** · [Русский](README.ru.md)
 
-**100% offline voice dictation, meeting recorder, and local AI text editor for Apple Silicon Macs.**
+### Speak anywhere. Edit selected text with your voice. Record speaker-labeled meetings.
+**100% offline on Apple Silicon — zero cloud, zero subscriptions, open-source MIT.**
 
-[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-blue?logo=apple)](https://github.com/r1soX/SmoothSay/releases)
-[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](Package.swift)
-[![Latest Release](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&color=brightgreen)](https://github.com/r1soX/SmoothSay/releases)
-[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-2ea44f)](#privacy--security)
+[![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-111827?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
+[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-059669?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
+[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Latest Release](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&style=flat-square&color=10B981)](https://github.com/r1soX/SmoothSay/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](LICENSE)
+[![Boosty](https://img.shields.io/badge/Support-Boosty-F15F2C?style=flat-square)](https://boosty.to/r1soX)
 
-[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues)
+[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues) · [Support Project](https://boosty.to/r1soX)
 
 <br />
 
 <img src="assets/screenshots/overview.png" alt="SmoothSay Overview" width="820" />
 
 </div>
+
+---
+
+## What Makes SmoothSay Different?
+
+Most macOS dictation tools either lock basic features behind **$15–30/mo subscriptions**, upload your private voice to the cloud, or force you to configure local servers by hand. **SmoothSay** gives you a native SwiftUI voice workspace that runs **100% locally on your Mac**:
+
+> **⚡ Inline Voice Command Mode (Edit Any Text With Your Voice)**  
+> Highlight any text in Mail, Telegram, Slack, Notion, or Xcode → hold your hotkey → say *"Make this shorter and more polite"*, *"Translate to English"*, or *"Format as bullet points"*. Local AI transforms and replaces your selection in-place — **zero cloud, zero copy-pasting**.
+
+> **🎙️ Speaker-Labeled Meetings (`[You]` / `[Other]`) Without Meeting Bots**  
+> Captures your mic and Mac system audio (Zoom, Google Meet, Telegram, YouTube) on **separate synchronized tracks** via native `ScreenCaptureKit` — no virtual audio drivers, no awkward bots joining your call. Generates a chronological `[You]` / `[Other]` dialogue plus 1-click **Summary**, **Action Items**, and **Follow-up Email**.
+
+---
+
+## SmoothSay vs. Paid Alternatives
+
+| Capability | SmoothSay | Wispr Flow / Superwhisper / MacWhisper Pro |
+| :--- | :---: | :---: |
+| **Offline `whisper.cpp` Metal STT (`Large v3 Turbo`)** | Free & Unlimited | Paid Pro / Subscription |
+| **⚡ Inline Voice Command Editing (Anywhere on macOS)** | **100% Offline & Free** | Cloud-only / $15+/mo |
+| **🎙️ Dual-Track Meeting Recorder (`[You]` / `[Other]`)** | **Included (No Drivers/Bots)** | $15–30/mo or Pro Tier |
+| **1-Click Local AI Editor (`Qwen2.5` via `llama.cpp`)** | **Included (Zero Setup)** | BYO API / Paid |
+| **Offline RU ↔ EN Voice Translation** | **Included** | Cloud / Paid |
+| **Smart Per-App AI Style (`Auto`: Mail / IDE / Chat)** | **Included** | Subscription |
+| **Batch Audio/Video Queue + Watch Folder (`.txt`, `.md`, `.srt`, `.vtt`, `.pdf`)** | **Included** | Paid Pro Tier |
+| **Frosted-Glass HUD (`1`/`2`/`3`/`Esc` Keyboard Controls + 5 Animations)** | **Included** | Limited |
+| **Cloud Tracking / Voice Uploads** | **None (100% Local)** | Often Cloud-Required |
 
 ---
 
@@ -31,76 +61,51 @@
     <td align="center" width="50%">
       <img src="assets/screenshots/files-and-video.png" alt="Files, Video & Meeting Recorder" />
       <br />
-      <sub><b>Files, Video, Meeting Recorder & Watch Folder</b></sub>
+      <sub><b>Files, Meetings (`[You]` / `[Other]`) & Watch Folder</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="assets/screenshots/settings-hud.png" alt="Floating HUD Appearance & Settings" />
       <br />
-      <sub><b>5 Voice-Reactive HUD Animations & Settings</b></sub>
+      <sub><b>Frosted-Glass HUD, 5 Animations & Focused Settings</b></sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## Why SmoothSay?
+## Core Capabilities
 
-SmoothSay is a native, lightweight macOS menu bar app built in Swift and SwiftUI. Hold a key, speak naturally in Russian, English, or mixed RU+EN, and your words appear instantly at your cursor — with zero subscriptions, zero cloud uploads, and optional one-click local AI polishing.
+### 🎙️ Instant Global Dictation & Voice Commands
+- **Apple Silicon Metal Acceleration:** Local `whisper.cpp` with `flash_attn` and dynamic `audio_ctx` (`Large v3 Turbo`, `Medium`, `Small`, `Base`) supporting automatic RU+EN code-switching or single-language focus.
+- **Inline Voice Command Mode:** Select text in any macOS app, hold your hotkey, and speak an editing instruction — local AI rewrites and replaces the selection in-place (and preserves your original text if AI is unavailable).
+- **Flexible Hotkeys:** Hold or double-tap `Right Option`, `Left Option`, `Fn / 🌐`, standalone `F1`–`F12`, or any custom modifier shortcut (`⌥ Space`, `⌘ ⇧ D`).
+- **Safe Clipboard & Audio Comfort:** Preserves multi-UTI clipboard items (images, rich text), falls back automatically when Bluetooth headphones disconnect, and ducks music/video volume while dictating.
 
-| Capability | SmoothSay | Typical Paid Tools |
-| :--- | :---: | :---: |
-| **Offline `whisper.cpp` Metal STT (Large v3 Turbo)** | Free & Unlimited | Paid Pro tier |
-| **Global Push-to-Talk & Custom Hotkeys** | Included | Included / Paid |
-| **1-Click Local AI Editor (`Qwen2.5` via `llama.cpp`)** | Included (Zero Setup) | BYO API / Paid |
-| **Batch Audio & Video Transcription (`.mp4`, `.mov`, `.m4a`, `.mp3`, `.wav`, `.ogg`)** | Included | Paid Pro tier |
-| **Meeting Recorder (Mic + Mac System Audio via `ScreenCaptureKit`)** | Included | Paid Pro tier |
-| **Watch Folder Auto-Transcription** | Included | Paid Pro tier |
-| **Export `.txt`, `.md`, `.srt`, `.vtt`, `.pdf` + Local AI Summary & Q&A** | Included | Paid Pro / Subscription |
-| **Voice Snippets, Searchable History & Usage Stats** | Included | Subscription |
-| **Cloud Tracking / Data Collection** | **None (100% Local)** | Often Cloud-Only |
+### 🪟 Frosted-Glass Floating HUD
+- **Keyboard-First Review:** Insert raw speech immediately, then press **`1`** (*As is*), **`2`** (*Improve with AI*), **`3`** (*Translate RU↔EN*), or **`Esc`** (*Cancel*) — review keys are intercepted cleanly and never leak into your active app.
+- **5 Voice-Reactive Animations:** *Classic Bars*, *Fluid Wave*, *Voice Orb*, *Pulse Dots*, and *Spectrum* — with a live desktop-backdrop preview, an on-screen test button, and macOS Reduce Motion support.
+- **Bilingual Live UI:** Instant Russian ↔ English switching across every screen, menu bar item, HUD badge, and Version History without restarting.
 
----
+### ✨ 1-Click Local AI & Offline Translation
+- **Unified Models & AI Hub:** Download, switch (`Qwen2.5 1.5B` Fast / `3B` Accurate), inspect total disk usage, reveal files in Finder, and manage both Whisper and Local LLM models in one place.
+- **Smart Per-App AI Style (`Auto`):** Automatically uses *Professional* in Mail, *Concise* in IDEs/Terminal, and *Natural* in Messengers — or pick your own fixed style.
+- **Offline RU ↔ EN Translation:** Speak in Russian and get idiomatic English (or vice versa) with one click in the HUD or hands-free via Auto-Translate.
+- **8 GB Mac Friendly:** Tuned `llama-server` flags (`--flash-attn`, `q8_0` KV cache) and automatic idle RAM unloading (90s on 8 GB Macs).
 
-## Key Features
+### 🎬 Meetings, Files & Watch Folder
+- **Speaker-Labeled Meeting Recorder:** Records mic + Mac system audio on separate tracks and merges them into a chronological `[You]` / `[Other]` dialogue automatically.
+- **1-Click Meeting AI Templates:** Generate **Summary**, **Action Items**, or a ready-to-send **Follow-up Email**, or ask custom follow-up questions (**Ask AI**) offline.
+- **Batch Queue & Watch Folder:** Drop `.mp4`, `.mov`, `.m4a`, `.mp3`, `.wav`, or `.ogg` files (or point Watch Folder at any directory) and export `.txt`, `.md`, `.srt`, `.vtt`, or multi-page `.pdf`.
 
-### 🎙️ Instant Global Dictation
-- **Apple Silicon Metal Acceleration:** Powered by `whisper.cpp` (`Large v3 Turbo`, `Medium`, `Small`, `Base`) with automatic RU+EN code-switching or focused single-language mode.
-- **Flexible Activation:** Hold or double-tap `Right Option`, `Left Option`, `Fn / 🌐`, or record any custom shortcut combination (`⌥ Space`, `⌘ ⇧ D`, etc.).
-- **Safe Text Insertion:** Inserts directly into the active app via Accessibility / transient pasteboard while preserving and restoring your previous clipboard contents (including images and rich text).
-- **Audio Comfort:** Dedicated microphone selector with automatic fallback, optional start/stop sound cues, and automatic system volume ducking while recording.
-
-### 🎨 Customizable Floating HUD
-- **5 Voice-Reactive Animations:** Choose between *Classic Bars*, *Fluid Wave*, *Voice Orb*, *Pulse Dots*, and *Spectrum* — with a live animated preview right inside Settings.
-- **Flexible Layout:** Anchor the HUD at the bottom center or top center (under the notch) and toggle the elapsed recording timer (`0:07`).
-- **Full Localization:** Instant live switching between Russian and English across menus, windows, and the HUD.
-
-### ✨ 1-Click Local AI Editor
-- **Zero Server Setup:** Click one button in Settings to automatically download the official Apple Silicon `llama-server` runtime and a compact `Qwen2.5` model (`1.5B` Fast or `3B` Accurate).
-- **Insert-First Review Flow:** Your dictated text is inserted immediately into your app — then choose **As is** or **✨ Improve with AI** in the HUD to seamlessly undo and replace it in place.
-- **3 Writing Styles:** Switch between *Natural*, *Professional*, and *Concise* tones.
-- **Privacy First:** Runs 100% offline on your Mac and unloads idle models automatically to free unified memory.
-
-### 🎬 Files, Video, Meetings & Watch Folder
-- **Meeting Recorder:** Capture your microphone and Mac system audio simultaneously (Zoom, Google Meet, Telegram, YouTube) using native `ScreenCaptureKit` — no virtual audio drivers required.
-- **Batch File & Video Queue:** Drop multiple audio or video files (`.mp4`, `.mov`, `.m4a`, `.mp3`, `.wav`, `.ogg`) for sequential transcription with optional Whisper English translation.
-- **Timestamps & Multi-Format Export:** View clickable timestamped segments and export to `.txt`, `.md`, `.srt`, `.vtt`, and multi-page `.pdf`.
-- **Local AI Analysis:** Generate **✨ Summary & Action Items** and ask follow-up questions (**Ask AI**) directly on any transcript offline.
-- **Watch Folder:** Pick any folder on your Mac — new audio/video files dropped inside are automatically transcribed in the background and saved alongside in `.txt`, `.srt`, or `.md`.
-
-### 📖 Dictionary, Voice Snippets & History
-- **Voice Snippets:** Any dictionary entry with a replacement (e.g., `my email` → `name@domain.com`) expands automatically after dictation — works with or without AI enabled.
-- **Searchable Local History & Stats:** Filter past dictations by text or app name, copy your last dictation from the menu bar, and track words dictated and time saved on the Overview tab.
-
----
-
-## Requirements
-
-- **macOS:** 14.0 (Sonoma) or later
-- **Hardware:** Apple Silicon Mac (`arm64` — M1 / M2 / M3 / M4)
+### 📖 History, Dictionary & Voice Snippets
+- **Tabbed History & Dictionary (`⌘F`):** Fast `LazyVStack` browsing, expandable *Raw vs. AI* diff comparison, and instant search across dictations, apps, and custom terms.
+- **Voice Snippets:** Define replacements (e.g., `my email` → `name@domain.com`) that expand automatically after dictation — even without AI enabled.
 
 ---
 
 ## Installation
+
+> **Requirements:** macOS 14.0 (Sonoma) or later · Apple Silicon Mac (`M1` / `M2` / `M3` / `M4`)
 
 ### Option 1: Homebrew (Recommended)
 
@@ -109,73 +114,57 @@ brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay
 brew install --cask smoothsay
 ```
 
-### Option 2: Direct Download (.dmg)
+### Option 2: Direct Download (`.dmg`)
 
 1. Download the latest `SmoothSay-<version>-arm64.dmg` from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
-2. Open the `.dmg` and drag **SmoothSay.app** into `/Applications`.
-3. Launch **SmoothSay** from `/Applications` and follow the 2-step Permissions guide (**Microphone** + **Accessibility**).
-4. Download the recommended Whisper model (`Large v3 Turbo Q5_0`) inside the **Models** tab.
+2. Drag **SmoothSay.app** into `/Applications` and launch it.
+3. Complete the quick Permissions sheet (**Microphone** + **Accessibility**; optional **Screen Recording** for Meeting Recorder system audio).
+4. Download `Large v3 Turbo (Q5_0)` in **Models & AI**.
 
-### First Launch Note (Open-Source Ad-Hoc Builds)
+<details>
+<summary><b>First launch note (free open-source ad-hoc builds)</b></summary>
 
-Because SmoothSay is distributed as a free open-source project without a paid Apple Developer ID notarization certificate, macOS Gatekeeper may show a warning on first launch. To open it:
-
-- Open **System Settings → Privacy & Security** and click **Open Anyway**, **or**
+Because SmoothSay is distributed as a free open-source app without a paid Apple Developer ID certificate, macOS Gatekeeper may ask for confirmation on first launch. To open it:
+- Go to **System Settings → Privacy & Security** and click **Open Anyway**, **or**
 - Run in Terminal:
   ```bash
   xattr -cr /Applications/SmoothSay.app
   ```
 
+</details>
+
 ---
 
 ## Privacy & Security
 
-- **100% Local Processing:** Speech recognition (`whisper.cpp`), local AI editing (`llama.cpp`), dictionary, and SQLite history stay strictly on your Mac.
-- **Signed Auto-Updates:** Sparkle 2 verifies every release archive with an **EdDSA** cryptographic signature before installing.
-- **Minimal Permissions:** Only **Microphone** and **Accessibility** are required for dictation (plus optional **Screen & System Audio Recording** only if you use the Meeting Recorder's system audio capture).
+- **100% Local Processing:** Speech recognition (`whisper.cpp`), local AI (`llama-server` on loopback with per-launch random `--api-key`), dictionary, and SQLite history stay strictly on your Mac.
+- **Signed Sparkle 2 Updates:** Every release archive is verified with an **EdDSA** signature before installation, with optional **Beta** channel previews and one-click **Rollback to Stable**.
+- **Minimal Permissions:** Only **Microphone** and **Accessibility** are required for dictation (plus optional **Screen & System Audio Recording** for Meeting Recorder).
 
 ---
 
 ## Local Development
 
-### Prerequisites
-
-- Xcode with macOS 14+ SDK (Swift 6.0)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [SwiftLint](https://github.com/realm/SwiftLint):
-  ```bash
-  brew install xcodegen swiftlint
-  ```
-
-### Build & Test
-
 ```bash
-# Generate the Xcode project and open it
-xcodegen generate
-open SmoothSay.xcodeproj
+# Install build & lint tools
+brew install xcodegen swiftlint
 
-# Run strict linting and Swift Package unit tests
+# Generate Xcode project
+xcodegen generate && open SmoothSay.xcodeproj
+
+# Run strict linting, 108 Swift unit tests, and release script tests
 swiftlint lint --strict
 swift test
-
-# Run release automation script tests & validate changelog
 python3 -m unittest discover -s scripts/release/tests -v
-python3 scripts/release/extract_changelog.py --changelog CHANGELOG.md --validate-only
 ```
 
-### Architecture
-
-- `Sources/SmoothSayCore/` — Pure Swift 6 core package (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`) with 100 unit tests.
-- `Sources/SmoothSayApp/` — Native macOS SwiftUI + AppKit shell (`MenuBar`, `HUD`, `Permissions`, `Window`, `Updates`).
-- `.github/workflows/` — Automated CI (`ci.yml`) and tag-driven release pipeline (`release.yml`) publishing GitHub Releases + Sparkle `appcast.xml` via GitHub Pages.
+- `Sources/SmoothSayCore/` — Pure Swift 6 core package (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`) with **108 unit tests**.
+- `Sources/SmoothSayApp/` — Native macOS SwiftUI + AppKit app (`DesignSystem`, `MenuBar`, `HUD`, `Permissions`, `Window`, `Updates`).
 
 ---
 
-## Release & Auto-Update Automation
+## Support SmoothSay
 
-SmoothSay uses `.github/workflows/release.yml` as the single source of truth for versions (`vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` tags on `main`):
+If SmoothSay saves you time every day, consider starring the repo ⭐ or supporting development on [Boosty](https://boosty.to/r1soX).
 
-1. **Sparkle 2 EdDSA Key:** Public key is stored in `Sources/SmoothSayApp/Resources/Info.plist` (`SUPublicEDKey`); private key is stored in GitHub Secret `SPARKLE_EDDSA_PRIVATE_KEY`.
-2. **GitHub Pages Feed:** Releases automatically publish:
-   - `https://r1sox.github.io/SmoothSay/appcast.xml`
-   - `https://r1sox.github.io/SmoothSay/releases.json`
-3. **Optional Apple Developer ID Notarization:** Automatically enabled if `APPLE_DEVELOPER_CERT_P12_BASE64`, `APPLE_DEVELOPER_CERT_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_PRIVATE_KEY_P8` secrets are configured.
+Licensed under the [MIT License](LICENSE). Created by [r1soX](https://github.com/r1soX).
