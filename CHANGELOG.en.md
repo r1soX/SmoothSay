@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Added
 - **Offline RU ↔ EN Voice Translation:**
   - Added a one-click **`🌐 EN` / `🌐 RU`** button right in the floating HUD next to **✨ Improve with AI** (direction is auto-detected from your speech) to replace the inserted text in place with a natural translation.
