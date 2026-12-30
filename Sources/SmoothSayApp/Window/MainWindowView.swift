@@ -1,19 +1,19 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Main macOS configuration window hosting Overview, Permissions Wizard,
-/// Whisper Models Downloader, Hotkeys & Language, AI & Privacy, Dictionary & History, and About.
+/// Main macOS configuration window hosting Overview, Permissions, Whisper Models,
+/// Settings, Dictionary & History, Updates & Changelog, and About.
 struct MainWindowView: View {
     @Bindable var viewModel: AppViewModel
 
     var body: some View {
         NavigationSplitView {
             List(MainWindowTab.allCases, selection: $viewModel.selectedTab) { tab in
-                Label(tab.title, systemImage: tab.systemImage)
+                Label(tab.title(in: viewModel.uiLanguage), systemImage: tab.systemImage)
                     .tag(tab)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 250)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
         } detail: {
             VStack(spacing: 0) {
                 PostUpdateRecoveryBanner(viewModel: viewModel)
@@ -42,22 +42,24 @@ struct MainWindowView: View {
             PermissionsWizardView(viewModel: viewModel)
         case .models:
             ModelsSettingsView(viewModel: viewModel)
-        case .hotkeysAndLanguage:
-            HotkeysAndLanguageView(viewModel: viewModel)
-        case .aiAndPrivacy:
-            AISettingsView(viewModel: viewModel)
+        case .settings:
+            SettingsView(viewModel: viewModel)
         case .dictionaryAndHistory:
             DictionaryAndHistoryView(viewModel: viewModel)
         case .updatesAndChangelog:
             UpdatesAndChangelogView(viewModel: viewModel)
         case .about:
-            AboutView()
+            AboutView(uiLanguage: viewModel.uiLanguage)
         }
     }
 }
 
 private struct OverviewSettingsView: View {
     @Bindable var viewModel: AppViewModel
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
 
     var body: some View {
         ScrollView {
@@ -87,43 +89,49 @@ private struct OverviewSettingsView: View {
 
             Spacer()
 
-            Toggle("Dictation Enabled", isOn: $viewModel.isEnabled)
+            Toggle(localized("Диктовка включена", "Dictation Enabled"), isOn: $viewModel.isEnabled)
                 .toggleStyle(.switch)
         }
     }
 
     private var readinessSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Setup Checklist")
+            Text(localized("Чек-лист готовности", "Setup Checklist"))
                 .font(.headline)
 
             ChecklistRow(
-                title: "Microphone Permission",
+                title: localized("Доступ к микрофону", "Microphone Permission"),
                 subtitle: viewModel.permissions.microphoneAuthorized
-                    ? "Authorized for local voice capture"
-                    : "Required to record your voice",
+                    ? localized("Разрешён для локальной записи голоса", "Authorized for local voice capture")
+                    : localized("Нужен для записи вашего голоса", "Required to record your voice"),
                 isComplete: viewModel.permissions.microphoneAuthorized,
-                actionTitle: "Fix in Permissions"
+                actionTitle: localized("Настроить", "Fix in Permissions")
             ) {
                 viewModel.selectedTab = .permissions
             }
 
             ChecklistRow(
-                title: "Accessibility Permission",
+                title: localized("Универсальный доступ", "Accessibility Permission"),
                 subtitle: viewModel.permissions.accessibilityTrusted
-                    ? "Trusted for global hotkeys and text pasting"
-                    : "Required for hotkey monitoring and pasting",
+                    ? localized(
+                        "Разрешён для клавиши диктовки и вставки текста",
+                        "Trusted for global hotkeys and pasting"
+                    )
+                    : localized(
+                        "Нужен для отслеживания клавиши и вставки текста",
+                        "Required for hotkey monitoring and pasting"
+                    ),
                 isComplete: viewModel.permissions.accessibilityTrusted,
-                actionTitle: "Fix in Permissions"
+                actionTitle: localized("Настроить", "Fix in Permissions")
             ) {
                 viewModel.selectedTab = .permissions
             }
 
             ChecklistRow(
-                title: "Local Whisper Model",
+                title: localized("Локальная модель Whisper", "Local Whisper Model"),
                 subtitle: viewModel.activeModelSummary,
                 isComplete: !viewModel.downloadedModelIDs.isEmpty,
-                actionTitle: "Download Model"
+                actionTitle: localized("Скачать модель", "Download Model")
             ) {
                 viewModel.selectedTab = .models
             }
@@ -136,40 +144,55 @@ private struct OverviewSettingsView: View {
     private var controlsSummarySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("How to Dictate")
+                Text(localized("Как пользоваться диктовкой", "How to Dictate"))
                     .font(.headline)
                 Spacer()
-                Button("Configure Hotkey & Language") {
-                    viewModel.selectedTab = .hotkeysAndLanguage
+                Button(localized("Открыть настройки", "Open Settings")) {
+                    viewModel.selectedTab = .settings
                 }
             }
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
-                    Text("Trigger Key")
+                    Text(localized("Клавиша", "Trigger Key"))
                         .foregroundStyle(.secondary)
                     Text(viewModel.hotkeyDisplayName)
                         .fontWeight(.medium)
                 }
                 GridRow {
-                    Text("Hold to Talk")
+                    Text(localized("Удержание", "Hold to Talk"))
                         .foregroundStyle(.secondary)
-                    Text("Press and hold \(viewModel.hotkeyDisplayName), release to transcribe & paste")
+                    Text(
+                        localized(
+                            "Зажмите \(viewModel.hotkeyDisplayName) и отпустите, чтобы вставить текст",
+                            "Press and hold \(viewModel.hotkeyDisplayName), release to transcribe & paste"
+                        )
+                    )
                 }
                 GridRow {
-                    Text("Hands-Free")
+                    Text(localized("Без рук", "Hands-Free"))
                         .foregroundStyle(.secondary)
-                    Text("Double-tap \(viewModel.hotkeyDisplayName) to start, tap again to finish")
+                    Text(
+                        localized(
+                            "Дважды нажмите \(viewModel.hotkeyDisplayName) для старта, ещё раз для завершения",
+                            "Double-tap \(viewModel.hotkeyDisplayName) to start, tap again to finish"
+                        )
+                    )
                 }
                 GridRow {
-                    Text("Cancel")
+                    Text(localized("Отмена", "Cancel"))
                         .foregroundStyle(.secondary)
-                    Text("Press Esc anytime during recording or transcription")
+                    Text(
+                        localized(
+                            "Нажмите Esc в любой момент во время записи или распознавания",
+                            "Press Esc anytime during recording or transcription"
+                        )
+                    )
                 }
                 GridRow {
-                    Text("Language")
+                    Text(localized("Язык речи", "Language"))
                         .foregroundStyle(.secondary)
-                    Text(viewModel.selectedLanguage.displayName)
+                    Text(viewModel.selectedLanguage.displayName(in: viewModel.uiLanguage))
                         .fontWeight(.medium)
                 }
             }
@@ -208,110 +231,5 @@ private struct ChecklistRow: View {
                 Button(actionTitle, action: action)
             }
         }
-    }
-}
-
-private struct HotkeysAndLanguageView: View {
-    @Bindable var viewModel: AppViewModel
-
-    private var triggerSelection: Binding<HotkeyTrigger> {
-        Binding(
-            get: { viewModel.hotkeyConfig.trigger },
-            set: { newTrigger in
-                var updated = viewModel.hotkeyConfig
-                updated.trigger = newTrigger
-                viewModel.hotkeyConfig = updated
-            }
-        )
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Hotkeys & Language")
-                        .font(.title2.bold())
-                    Text("Choose your global dictation trigger and preferred speech recognition language.")
-                        .foregroundStyle(.secondary)
-                }
-
-                hotkeySection
-                languageSection
-                activationSection
-            }
-            .padding(24)
-        }
-    }
-
-    private var hotkeySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Dictation Hotkey")
-                .font(.headline)
-
-            Picker("Trigger", selection: triggerSelection) {
-                Text("Right Option (⌥) — Default").tag(HotkeyTrigger.rightOption)
-                Text("Left Option (⌥)").tag(HotkeyTrigger.leftOption)
-                Text("Fn / Globe (🌐)").tag(HotkeyTrigger.fn)
-            }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
-
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "globe")
-                    .foregroundStyle(.secondary)
-                Text(
-                    "Fn / 🌐 tip: On Apple Silicon Macs, if pressing 🌐 opens Emoji or Apple Dictation, " +
-                    "set \"Press 🌐 key to\" → \"Do Nothing\" in System Settings → Keyboard."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            .help("Configure System Settings → Keyboard → \"Press 🌐 key to\" if macOS intercepts Fn.")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var languageSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recognition Language Hint")
-                .font(.headline)
-
-            Picker("Language", selection: $viewModel.selectedLanguage) {
-                ForEach(DictationLanguage.allCases) { language in
-                    Text(language.displayName).tag(language)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Text(
-                "\"Auto (RU + EN)\" handles mixed Russian and English speech seamlessly. " +
-                "Selecting Russian or English focuses Whisper when dictating strictly in one language."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var activationSection: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Enable Global Dictation")
-                    .font(.headline)
-                Text("Pause or resume the background hotkey listener without quitting SmoothSay.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Toggle("Enable Global Dictation", isOn: $viewModel.isEnabled)
-                .labelsHidden()
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 }

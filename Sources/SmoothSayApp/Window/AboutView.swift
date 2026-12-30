@@ -1,10 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// About / О программе screen displaying branding, dynamic `Bundle.main` version metadata,
-/// creator attribution, GitHub repository link, MIT license, and local engine/system info.
+/// About screen displaying branding, dynamic `Bundle.main` version metadata,
+/// creator attribution, GitHub repository link, MIT license, and local system info.
 struct AboutView: View {
     private static let repositoryURL = URL(string: "https://github.com/r1soX/SmoothSay")!
+
+    let uiLanguage: AppInterfaceLanguage
 
     private var shortVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -25,12 +27,16 @@ struct AboutView: View {
         )
     }
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 heroCard
                 projectInfoCard
-                systemAndEnginesCard
+                systemInfoCard
             }
             .padding(24)
         }
@@ -57,12 +63,19 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("SmoothSay")
                     .font(.title.bold())
-                Text("Version \(shortVersion) (Build \(buildVersion))")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
                 Text(
-                    "Native Apple Silicon voice dictation with offline whisper.cpp speech recognition, " +
-                    "optional local llama.cpp or cloud AI polishing, and deterministic secret redaction."
+                    localized(
+                        "Версия \(shortVersion) (сборка \(buildVersion))",
+                        "Version \(shortVersion) (Build \(buildVersion))"
+                    )
+                )
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+                Text(
+                    localized(
+                        "Быстрая офлайн-диктовка на русском и английском языках для Mac с Apple Silicon.",
+                        "Fast offline voice dictation in Russian and English for Apple Silicon Macs."
+                    )
                 )
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -75,12 +88,12 @@ struct AboutView: View {
 
     private var projectInfoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Project & Author")
+            Text(localized("Проект и автор", "Project & Author"))
                 .font(.headline)
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
-                    Text("Creator")
+                    Text(localized("Автор", "Creator"))
                         .foregroundStyle(.secondary)
                     Text("r1soX")
                         .fontWeight(.medium)
@@ -91,7 +104,7 @@ struct AboutView: View {
                     Link("https://github.com/r1soX/SmoothSay", destination: Self.repositoryURL)
                 }
                 GridRow {
-                    Text("License")
+                    Text(localized("Лицензия", "License"))
                         .foregroundStyle(.secondary)
                     Text("MIT License")
                 }
@@ -103,14 +116,14 @@ struct AboutView: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var systemAndEnginesCard: some View {
+    private var systemInfoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("System & Local Engines")
+            Text(localized("Система и распознавание речи", "System & Speech Engine"))
                 .font(.headline)
 
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
-                    Text("Architecture")
+                    Text(localized("Архитектура", "Architecture"))
                         .foregroundStyle(.secondary)
                     Text("Apple Silicon (arm64)")
                 }
@@ -120,19 +133,14 @@ struct AboutView: View {
                     Text(macOSVersionText)
                 }
                 GridRow {
-                    Text("Unified Memory")
+                    Text(localized("Память", "Unified Memory"))
                         .foregroundStyle(.secondary)
                     Text(physicalMemoryText)
                 }
                 GridRow {
-                    Text("Speech Engine")
+                    Text(localized("Распознавание речи", "Speech Engine"))
                         .foregroundStyle(.secondary)
-                    Text("whisper.cpp (Metal + Accelerate)")
-                }
-                GridRow {
-                    Text("AI Engine")
-                        .foregroundStyle(.secondary)
-                    Text("llama.cpp (Isolated GGUF Helper) + OpenAI-Compatible")
+                    Text("Whisper (100% офлайн / local)")
                 }
             }
             .font(.callout)

@@ -10,6 +10,10 @@ struct DictionaryAndHistoryView: View {
     @State private var editingEntry: DictionaryEntry?
     @State private var copiedHistoryID: UUID?
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -31,11 +35,15 @@ struct DictionaryAndHistoryView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Dictionary & History")
+            Text(localized("Словарь и история", "Dictionary & History"))
                 .font(.title2.bold())
             Text(
-                "Add custom names or technical jargon to improve recognition, and browse or copy " +
-                "recent local dictations stored in smoothsay.sqlite."
+                localized(
+                    "Добавляйте свои термины и имена для точного распознавания, а также просматривайте " +
+                    "или копируйте последние диктовки.",
+                    "Add custom names or technical terms to improve recognition, and browse or copy " +
+                    "your recent local dictations."
+                )
             )
             .foregroundStyle(.secondary)
         }
@@ -44,11 +52,11 @@ struct DictionaryAndHistoryView: View {
     private var dictionarySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Personal Dictionary")
+                Text(localized("Личный словарь", "Personal Dictionary"))
                     .font(.headline)
                 Spacer()
                 if !viewModel.dictionaryEntries.isEmpty {
-                    Button("Clear All", role: .destructive) {
+                    Button(localized("Очистить всё", "Clear All"), role: .destructive) {
                         Task {
                             await viewModel.clearDictionary()
                             cancelEditing()
@@ -60,15 +68,25 @@ struct DictionaryAndHistoryView: View {
             }
 
             HStack(spacing: 8) {
-                TextField("Term (e.g. SmoothSay, Kubernetes)", text: $termInput)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
+                TextField(
+                    localized("Термин (например, SmoothSay, Kubernetes)", "Term (e.g. SmoothSay, Kubernetes)"),
+                    text: $termInput
+                )
+                .textFieldStyle(.roundedBorder)
+                .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
-                TextField("Canonical spelling (optional)", text: $replacementInput)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
+                TextField(
+                    localized("Точное написание (необязательно)", "Canonical spelling (optional)"),
+                    text: $replacementInput
+                )
+                .textFieldStyle(.roundedBorder)
+                .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
-                Button(editingEntry == nil ? "Add" : "Save") {
+                Button(
+                    editingEntry == nil
+                        ? localized("Добавить", "Add")
+                        : localized("Сохранить", "Save")
+                ) {
                     submitDictionaryEntry()
                 }
                 .buttonStyle(.borderedProminent)
@@ -78,15 +96,20 @@ struct DictionaryAndHistoryView: View {
                 )
 
                 if editingEntry != nil {
-                    Button("Cancel", action: cancelEditing)
+                    Button(localized("Отмена", "Cancel"), action: cancelEditing)
                 }
             }
 
             if viewModel.dictionaryEntries.isEmpty {
-                Text("No dictionary entries yet. Terms added here guide both Whisper and AI post-processing.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
+                Text(
+                    localized(
+                        "Словарь пока пуст. Добавленные сюда слова помогают точнее распознавать редкие термины.",
+                        "No dictionary entries yet. Terms added here help Whisper recognize custom names."
+                    )
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
             } else {
                 VStack(spacing: 8) {
                     ForEach(viewModel.dictionaryEntries) { entry in
@@ -114,7 +137,7 @@ struct DictionaryAndHistoryView: View {
 
             Spacer()
 
-            Button("Edit") {
+            Button(localized("Изменить", "Edit")) {
                 editingEntry = entry
                 termInput = entry.term
                 replacementInput = entry.replacement ?? ""
@@ -143,11 +166,11 @@ struct DictionaryAndHistoryView: View {
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Recent Dictation History")
+                Text(localized("История последних диктовок", "Recent Dictation History"))
                     .font(.headline)
                 Spacer()
                 if !viewModel.historyEntries.isEmpty {
-                    Button("Clear All", role: .destructive) {
+                    Button(localized("Очистить всё", "Clear All"), role: .destructive) {
                         Task {
                             await viewModel.clearHistory()
                         }
@@ -158,15 +181,21 @@ struct DictionaryAndHistoryView: View {
             }
 
             if viewModel.historyEntries.isEmpty {
-                Text("Your recent dictations will appear here after you dictate text.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
+                Text(
+                    localized(
+                        "Здесь появятся ваши последние продиктованные тексты.",
+                        "Your recent dictations will appear here after you dictate text."
+                    )
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
             } else {
                 VStack(spacing: 10) {
                     ForEach(viewModel.historyEntries) { entry in
                         HistoryEntryRow(
                             entry: entry,
+                            uiLanguage: viewModel.uiLanguage,
                             isCopied: copiedHistoryID == entry.id,
                             isReadOnly: viewModel.isDatabaseReadOnlyDowngrade,
                             onCopy: {
@@ -195,7 +224,7 @@ struct DictionaryAndHistoryView: View {
             Text(message)
                 .font(.callout)
             Spacer()
-            Button("Dismiss") {
+            Button(localized("Скрыть", "Dismiss")) {
                 viewModel.storageError = nil
             }
             .buttonStyle(.borderless)
@@ -228,10 +257,15 @@ struct DictionaryAndHistoryView: View {
 
 private struct HistoryEntryRow: View {
     let entry: DictationHistoryEntry
+    let uiLanguage: AppInterfaceLanguage
     let isCopied: Bool
     let isReadOnly: Bool
     let onCopy: () -> Void
     let onDelete: () -> Void
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -243,7 +277,7 @@ private struct HistoryEntryRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if entry.usedAI && entry.rawText != entry.finalText {
-                Text("Raw: \(entry.rawText)")
+                Text("\(localized("Исходный текст", "Raw")): \(entry.rawText)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -255,11 +289,11 @@ private struct HistoryEntryRow: View {
 
     private var headerRow: some View {
         HStack(spacing: 8) {
-            Text(entry.appName ?? "Unknown App")
+            Text(entry.appName ?? localized("Неизвестное приложение", "Unknown App"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            Text(entry.usedAI ? "AI" : "Raw")
+            Text(entry.usedAI ? "AI" : localized("Текст", "Raw"))
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(entry.usedAI ? .purple : .secondary)
                 .padding(.horizontal, 6)
@@ -277,7 +311,7 @@ private struct HistoryEntryRow: View {
 
             Button(action: onCopy) {
                 Label(
-                    isCopied ? "Copied" : "Copy",
+                    isCopied ? localized("Скопировано", "Copied") : localized("Копировать", "Copy"),
                     systemImage: isCopied ? "checkmark" : "doc.on.doc"
                 )
                 .font(.caption)

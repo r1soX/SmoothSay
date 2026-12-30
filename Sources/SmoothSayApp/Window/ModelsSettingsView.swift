@@ -5,6 +5,10 @@ import SwiftUI
 struct ModelsSettingsView: View {
     @Bindable var viewModel: AppViewModel
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -29,11 +33,15 @@ struct ModelsSettingsView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Whisper Models")
+            Text(localized("Голосовые модели (Whisper)", "Whisper Models"))
                 .font(.title2.bold())
             Text(
-                "Models run 100% locally on Apple Silicon (Metal + Accelerate) and are stored in " +
-                "~/Library/Application Support/SmoothSay/Models (excluded from Time Machine backups)."
+                localized(
+                    "Модели работают 100% офлайн на вашем Mac (Apple Silicon) и хранятся в " +
+                    "~/Library/Application Support/SmoothSay/Models (исключены из Time Machine).",
+                    "Models run 100% locally on Apple Silicon and are stored in " +
+                    "~/Library/Application Support/SmoothSay/Models (excluded from Time Machine backups)."
+                )
             )
             .foregroundStyle(.secondary)
         }
@@ -46,7 +54,7 @@ struct ModelsSettingsView: View {
             Text(message)
                 .font(.callout)
             Spacer()
-            Button("Dismiss") {
+            Button(localized("Скрыть", "Dismiss")) {
                 viewModel.modelActionError = nil
             }
             .buttonStyle(.borderless)
@@ -72,6 +80,10 @@ private struct ModelCatalogRow: View {
         viewModel.downloadProgress(for: model)
     }
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
@@ -81,16 +93,16 @@ private struct ModelCatalogRow: View {
                             .font(.headline)
 
                         if model.isRecommended {
-                            badge("Recommended", tint: .blue)
+                            badge(localized("Рекомендуется", "Recommended"), tint: .blue)
                         }
                         if isActive {
-                            badge("Active", tint: .green)
+                            badge(localized("Активна", "Active"), tint: .green)
                         } else if isDownloaded {
-                            badge("Downloaded", tint: .secondary)
+                            badge(localized("Скачана", "Downloaded"), tint: .secondary)
                         }
                     }
 
-                    Text("\(model.filename) · ~\(model.approximateSizeMB) MB")
+                    Text("\(model.filename) · ~\(model.approximateSizeMB) \(localized("МБ", "MB"))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -125,18 +137,18 @@ private struct ModelCatalogRow: View {
     @ViewBuilder
     private var actionControls: some View {
         if downloadProgress != nil {
-            Button("Cancel", role: .cancel) {
+            Button(localized("Отмена", "Cancel"), role: .cancel) {
                 viewModel.cancelDownload(for: model)
             }
         } else if isDownloaded {
             HStack(spacing: 8) {
                 if !isActive {
-                    Button("Use Model") {
+                    Button(localized("Выбрать", "Use Model")) {
                         viewModel.selectModel(model)
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
-                    Label("Selected", systemImage: "checkmark.circle.fill")
+                    Label(localized("Выбрана", "Selected"), systemImage: "checkmark.circle.fill")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.green)
                 }
@@ -146,14 +158,14 @@ private struct ModelCatalogRow: View {
                         await viewModel.deleteModel(model)
                     }
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label(localized("Удалить", "Delete"), systemImage: "trash")
                 }
             }
         } else {
             Button {
                 viewModel.downloadModel(model)
             } label: {
-                Label("Download", systemImage: "arrow.down.circle")
+                Label(localized("Скачать", "Download"), systemImage: "arrow.down.circle")
             }
             .buttonStyle(.borderedProminent)
         }

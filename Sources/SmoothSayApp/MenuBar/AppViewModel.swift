@@ -44,6 +44,13 @@ final class AppViewModel {
     var isRefreshingChangelog = false
     var hasRefreshedChangelogOnce = false
 
+    var uiLanguage: AppInterfaceLanguage {
+        didSet {
+            guard uiLanguage != oldValue else { return }
+            AppSettingsStore.saveUILanguage(uiLanguage, to: userDefaults)
+        }
+    }
+
     var hotkeyConfig: HotkeyConfig {
         didSet {
             guard hotkeyConfig != oldValue else { return }
@@ -151,8 +158,8 @@ final class AppViewModel {
 
         let startup = AppSettingsStore.loadStartupSettings(from: userDefaults)
         let normalizedKey = Self.loadNormalizedAPIKey(from: secretStore)
-        let resolvedLaunch = Self.resolveVersionLaunchContext(userDefaults: userDefaults)
-
+        self.launchContext = Self.resolveVersionLaunchContext(userDefaults: userDefaults)
+        self.uiLanguage = startup.uiLanguage
         self.hotkeyConfig = startup.hotkey
         self.selectedModelID = startup.modelID
         self.selectedLanguage = startup.language
@@ -160,7 +167,6 @@ final class AppViewModel {
         self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
         self.helperExecutablePath = LocalLlamaHelperAdapter.defaultHelperURL()?.path
-        self.launchContext = resolvedLaunch
 
         let modelLock = OSAllocatedUnfairLock(initialState: startup.modelID)
         let langLock = OSAllocatedUnfairLock(initialState: startup.language)
@@ -179,7 +185,7 @@ final class AppViewModel {
         self.changelogStore = ChangelogStore()
         self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
         self.sparkleUpdater = SparkleUpdaterController(
-            userDefaults: userDefaults, bundleInstallState: resolvedLaunch.bundleInstallState,
+            userDefaults: userDefaults, bundleInstallState: launchContext.bundleInstallState,
             isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
         )
         let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
@@ -187,11 +193,11 @@ final class AppViewModel {
         self.whisperAdapter = whisper
         self.localLlamaAdapter = localLlama
         self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
+        let processor = Self.buildPostProcessor(
+            settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
+        )
         self.orchestrator = Self.makeOrchestrator(
-            whisper: whisper, languageLock: langLock,
-            postProcessor: Self.buildPostProcessor(
-                settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
-            ),
+            whisper: whisper, languageLock: langLock, postProcessor: processor,
             mode: startup.ai.mode, historyStore: storeResult.store
         )
         self.hudPanel = FloatingHUDPanel()

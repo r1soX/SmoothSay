@@ -29,19 +29,23 @@ private struct MenuBarContentView: View {
     @Bindable var viewModel: AppViewModel
     @Environment(\.openWindow) private var openWindow
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         Text(viewModel.statusText)
             .foregroundStyle(.secondary)
 
         Divider()
 
-        Button("Open SmoothSay…") {
+        Button(localized("Открыть SmoothSay…", "Open SmoothSay…")) {
             viewModel.openMainWindow(using: openWindow)
         }
         .keyboardShortcut(",")
 
         if !viewModel.permissions.microphoneAuthorized {
-            Button("Grant Microphone Access…") {
+            Button(localized("Разрешить доступ к микрофону…", "Grant Microphone Access…")) {
                 Task {
                     await viewModel.resolveMicrophonePermission()
                 }
@@ -49,42 +53,39 @@ private struct MenuBarContentView: View {
         }
 
         if !viewModel.permissions.accessibilityTrusted {
-            Button("Grant Accessibility Access…") {
-                viewModel.requestAccessibilityAccess()
+            Button(localized("Настроить Универсальный доступ…", "Open Accessibility Settings…")) {
+                viewModel.permissions.openAccessibilitySettings()
             }
         }
 
         if viewModel.downloadedModelIDs.isEmpty {
-            Button("Download Whisper Model…") {
+            Button(localized("Скачать модель Whisper…", "Download Whisper Model…")) {
                 viewModel.openMainWindow(tab: .models, using: openWindow)
             }
         }
 
-        Button("Refresh Permissions") {
+        Button(localized("Обновить статус разрешений", "Refresh Permissions")) {
             viewModel.refreshPermissionsAndSyncMonitor()
         }
 
         Divider()
 
-        Text("Hotkey: \(viewModel.hotkeyDisplayName)")
+        Text(localized("Клавиша: \(viewModel.hotkeyDisplayName)", "Hotkey: \(viewModel.hotkeyDisplayName)"))
             .foregroundStyle(.secondary)
 
-        Text("Model: \(viewModel.activeModelSummary)")
+        Text(localized("Модель: \(viewModel.activeModelSummary)", "Model: \(viewModel.activeModelSummary)"))
             .foregroundStyle(.secondary)
 
-        Text("AI: \(viewModel.aiSummaryText)")
-            .foregroundStyle(.secondary)
-
-        Toggle("Enabled", isOn: $viewModel.isEnabled)
+        Toggle(localized("Включено", "Enabled"), isOn: $viewModel.isEnabled)
 
         Divider()
 
-        Button("Check for Updates…") {
+        Button(localized("Проверить обновления…", "Check for Updates…")) {
             viewModel.sparkleUpdater.checkForUpdates()
         }
         .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
 
-        Button("What's New…") {
+        Button(localized("Что нового…", "What's New…")) {
             viewModel.openMainWindow(tab: .updatesAndChangelog, using: openWindow)
         }
 
@@ -93,7 +94,7 @@ private struct MenuBarContentView: View {
 
         Divider()
 
-        Button("Quit SmoothSay") {
+        Button(localized("Выйти из SmoothSay", "Quit SmoothSay")) {
             viewModel.shutdown()
             NSApplication.shared.terminate(nil)
         }
@@ -104,6 +105,6 @@ private struct MenuBarContentView: View {
         let info = Bundle.main.infoDictionary
         let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "unknown"
         let buildVersion = info?["CFBundleVersion"] as? String ?? "?"
-        return "Version \(shortVersion) (\(buildVersion))"
+        return localized("Версия \(shortVersion) (\(buildVersion))", "Version \(shortVersion) (\(buildVersion))")
     }
 }

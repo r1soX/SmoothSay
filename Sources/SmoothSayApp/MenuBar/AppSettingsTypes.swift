@@ -10,13 +10,17 @@ enum DictationLanguage: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     var displayName: String {
+        displayName(in: .english)
+    }
+
+    func displayName(in uiLanguage: AppInterfaceLanguage) -> String {
         switch self {
         case .auto:
-            return "Auto (RU + EN)"
+            return uiLanguage.localized("Авто (RU + EN)", "Auto (RU + EN)")
         case .russian:
-            return "Russian"
+            return uiLanguage.localized("Русский", "Russian")
         case .english:
-            return "English"
+            return uiLanguage.localized("Английский", "English")
         }
     }
 
@@ -30,32 +34,29 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case overview
     case permissions
     case models
-    case hotkeysAndLanguage
-    case aiAndPrivacy
+    case settings
     case dictionaryAndHistory
     case updatesAndChangelog
     case about
 
     var id: String { rawValue }
 
-    var title: String {
+    func title(in uiLanguage: AppInterfaceLanguage) -> String {
         switch self {
         case .overview:
-            return "Overview"
+            return uiLanguage.localized("Обзор", "Overview")
         case .permissions:
-            return "Permissions"
+            return uiLanguage.localized("Разрешения", "Permissions")
         case .models:
-            return "Models (Whisper)"
-        case .hotkeysAndLanguage:
-            return "Hotkeys & Language"
-        case .aiAndPrivacy:
-            return "AI & Privacy"
+            return uiLanguage.localized("Модели (Whisper)", "Models (Whisper)")
+        case .settings:
+            return uiLanguage.localized("Настройки", "Settings")
         case .dictionaryAndHistory:
-            return "Dictionary & History"
+            return uiLanguage.localized("Словарь и история", "Dictionary & History")
         case .updatesAndChangelog:
-            return "Updates & Changelog"
+            return uiLanguage.localized("Обновления", "Updates & Changelog")
         case .about:
-            return "About"
+            return uiLanguage.localized("О программе", "About")
         }
     }
 
@@ -67,10 +68,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return "checkmark.shield"
         case .models:
             return "arrow.down.circle"
-        case .hotkeysAndLanguage:
-            return "keyboard"
-        case .aiAndPrivacy:
-            return "sparkles"
+        case .settings:
+            return "gearshape"
         case .dictionaryAndHistory:
             return "text.book.closed"
         case .updatesAndChangelog:
@@ -94,6 +93,7 @@ struct AISettingsConfig: Equatable, Sendable {
 
 /// Snapshot of startup settings loaded from `UserDefaults` during `AppViewModel` initialization.
 struct StartupAppSettings: Sendable {
+    let uiLanguage: AppInterfaceLanguage
     let hotkey: HotkeyConfig
     let modelID: String
     let language: DictationLanguage
@@ -116,6 +116,7 @@ enum AppSettingsStore {
     }
 
     private enum Key {
+        static let uiLanguage = "smoothsay.uiLanguage"
         static let hotkeyConfig = "smoothsay.hotkeyConfig"
         static let selectedModelID = "smoothsay.selectedModelID"
         static let dictationLanguage = "smoothsay.dictationLanguage"
@@ -130,6 +131,18 @@ enum AppSettingsStore {
         static let lastLaunchedShortVersion = "smoothsay.lastLaunchedShortVersion"
         static let updateChannel = "smoothsay.updateChannel"
         static let automaticallyChecksForUpdates = "smoothsay.automaticallyChecksForUpdates"
+    }
+
+    static func loadUILanguage(from defaults: UserDefaults) -> AppInterfaceLanguage {
+        guard let stored = defaults.string(forKey: Key.uiLanguage),
+              let language = AppInterfaceLanguage(rawValue: stored) else {
+            return .systemDefault
+        }
+        return language
+    }
+
+    static func saveUILanguage(_ language: AppInterfaceLanguage, to defaults: UserDefaults) {
+        defaults.set(language.rawValue, forKey: Key.uiLanguage)
     }
 
     static func loadHotkeyConfig(from defaults: UserDefaults) -> HotkeyConfig {
@@ -181,7 +194,7 @@ enum AppSettingsStore {
     static func loadPostProcessingMode(from defaults: UserDefaults) -> PostProcessingMode {
         guard let stored = defaults.string(forKey: Key.postProcessingMode),
               let mode = PostProcessingMode(rawValue: stored) else {
-            return .askInHUD
+            return .autoRaw
         }
         return mode
     }
@@ -193,7 +206,7 @@ enum AppSettingsStore {
     static func loadLLMProviderKind(from defaults: UserDefaults) -> LLMProviderKind {
         guard let stored = defaults.string(forKey: Key.llmProviderKind),
               let kind = LLMProviderKind(rawValue: stored) else {
-            return .localLlama
+            return .disabled
         }
         return kind
     }
@@ -278,6 +291,7 @@ enum AppSettingsStore {
 
     static func loadStartupSettings(from defaults: UserDefaults) -> StartupAppSettings {
         StartupAppSettings(
+            uiLanguage: loadUILanguage(from: defaults),
             hotkey: loadHotkeyConfig(from: defaults),
             modelID: loadSelectedModelID(from: defaults),
             language: loadLanguage(from: defaults),

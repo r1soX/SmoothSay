@@ -1,19 +1,14 @@
-# Changelog
+# История изменений
 
-All notable changes to SmoothSay will be documented in this file.
+Все заметные изменения SmoothSay собраны на этой странице.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Формат основан на [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
 ### Added
-- Phase 0 foundation: `SmoothSayCore` SwiftPM library (`AppContext`, `DictationState`, `DictionaryEntry`, `DictationError`), `SmoothSay` macOS menu-bar `.app` shell generated via XcodeGen, SwiftLint configuration, and GitHub Actions CI.
-
-### Changed
-
-### Fixed
-
-### Security
-
-### Breaking
+- Быстрая офлайн-диктовка на русском и английском прямо на Mac (Apple Silicon) без отправки голоса на сторонние серверы.
+- Удобное окно настроек с выбором клавиши диктовки (Right Option, Left Option или Fn / 🌐), языка интерфейса (русский / английский) и загрузкой голосовых моделей.
+- Плавающий индикатор записи внизу экрана с отображением распознаваемого текста в реальном времени.
+- Личный словарь терминов и история последних диктовок с быстрым копированием.
+- Автоматическая проверка обновлений и просмотр истории версий прямо в приложении.

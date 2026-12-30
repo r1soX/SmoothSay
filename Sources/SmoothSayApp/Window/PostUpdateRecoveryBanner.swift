@@ -17,6 +17,10 @@ struct PostUpdateRecoveryBanner: View {
         return false
     }
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         if isTranslocatedOrReadOnly || shouldShowTCCBanner || viewModel.isDatabaseReadOnlyDowngrade {
             VStack(spacing: 10) {
@@ -39,19 +43,23 @@ struct PostUpdateRecoveryBanner: View {
 
     private func translocationBanner(path: String) -> some View {
         BannerCard(
-            title: "Move SmoothSay to /Applications",
+            title: localized("Переместите SmoothSay в папку «Программы»", "Move SmoothSay to /Applications"),
             icon: "externaldrive.badge.exclamationmark",
             tint: .red
         ) {
             Text(
-                "SmoothSay is running from a read-only disk image or App Translocation path (\(path)). " +
-                "Move SmoothSay.app to /Applications and relaunch so permissions and Sparkle updates work."
+                localized(
+                    "Приложение запущено из образа диска или временной папки (\(path)). " +
+                    "Перенесите SmoothSay.app в /Applications и перезапустите, чтобы работали разрешения и обновления.",
+                    "SmoothSay is running from a read-only disk image or App Translocation path (\(path)). " +
+                    "Move SmoothSay.app to /Applications and relaunch so permissions and updates work."
+                )
             )
             .font(.callout)
             .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
-                Button("Reveal in Finder") {
+                Button(localized("Показать в Finder", "Reveal in Finder")) {
                     viewModel.permissions.revealAppInFinder()
                 }
                 .buttonStyle(.borderedProminent)
@@ -61,7 +69,7 @@ struct PostUpdateRecoveryBanner: View {
 
     private var tccRecoveryBanner: some View {
         BannerCard(
-            title: "Refresh Permissions After Update",
+            title: localized("Обновите разрешения после обновления", "Refresh Permissions After Update"),
             icon: "arrow.triangle.2.circlepath.circle.fill",
             tint: .orange
         ) {
@@ -71,27 +79,20 @@ struct PostUpdateRecoveryBanner: View {
 
             HStack(spacing: 10) {
                 if !viewModel.permissions.accessibilityTrusted {
-                    Button("Reset Stale Entry") {
-                        viewModel.permissions.resetAndRequestAccessibilityPrompt()
-                        viewModel.refreshPermissionsAndSyncMonitor()
+                    Button(localized("Открыть настройки Универсального доступа", "Open Accessibility Settings")) {
+                        viewModel.permissions.openAccessibilitySettings()
                     }
                     .buttonStyle(.borderedProminent)
-
-                    Button("Request Accessibility") {
-                        viewModel.requestAccessibilityAccess()
-                    }
                 }
 
                 if !viewModel.permissions.microphoneAuthorized {
-                    Button("Request Microphone") {
-                        Task {
-                            await viewModel.resolveMicrophonePermission()
-                        }
+                    Button(localized("Открыть настройки Микрофона", "Open Microphone Settings")) {
+                        viewModel.permissions.openMicrophoneSettings()
                     }
                     .buttonStyle(.borderedProminent)
                 }
 
-                Button("Refresh") {
+                Button(localized("Обновить статус", "Refresh Status")) {
                     viewModel.refreshPermissionsAndSyncMonitor()
                 }
             }
@@ -100,20 +101,23 @@ struct PostUpdateRecoveryBanner: View {
 
     private var readOnlyDowngradeBanner: some View {
         BannerCard(
-            title: "Dictionary & History Opened Read-Only",
+            title: localized("Словарь и история открыты только для чтения", "Dictionary & History Opened Read-Only"),
             icon: "lock.doc.fill",
             tint: .orange
         ) {
             Text(
-                "Your local database was created by a newer version of SmoothSay. " +
-                "It has been opened in read-only mode to prevent data loss; updates to dictionary " +
-                "and history are paused until you upgrade."
+                localized(
+                    "Локальная база создана более новой версией SmoothSay и открыта только для чтения, " +
+                    "чтобы защитить данные. Добавление записей приостановлено до обновления приложения.",
+                    "Your local database was created by a newer version of SmoothSay. It has been opened " +
+                    "in read-only mode to prevent data loss; updates are paused until you upgrade."
+                )
             )
             .font(.callout)
             .foregroundStyle(.secondary)
 
             if viewModel.selectedTab != .updatesAndChangelog {
-                Button("Open Updates & Changelog") {
+                Button(localized("Открыть раздел «Обновления»", "Open Updates & Changelog")) {
                     viewModel.selectedTab = .updatesAndChangelog
                 }
             }
@@ -122,12 +126,19 @@ struct PostUpdateRecoveryBanner: View {
 
     private var tccRecoveryDescription: String {
         if let previous = viewModel.previousShortVersion {
-            return "SmoothSay updated from \(previous) to \(viewModel.currentShortVersion). " +
-                "Because macOS ad-hoc code signing rotates signatures across builds, " +
-                "Accessibility or Microphone permissions may need a quick refresh."
+            return localized(
+                "SmoothSay обновился с \(previous) до \(viewModel.currentShortVersion). " +
+                "После обновления macOS может потребовать заново подтвердить разрешения.",
+                "SmoothSay updated from \(previous) to \(viewModel.currentShortVersion). " +
+                "After an update, macOS may require re-enabling Accessibility or Microphone permissions."
+            )
         }
-        return "SmoothSay updated to \(viewModel.currentShortVersion). " +
-            "Refresh Accessibility or Microphone permissions below if macOS invalidated the prior entry."
+        return localized(
+            "SmoothSay обновился до \(viewModel.currentShortVersion). " +
+            "Проверьте разрешения в Системных настройках, если диктовка не срабатывает.",
+            "SmoothSay updated to \(viewModel.currentShortVersion). " +
+            "Check Accessibility or Microphone permissions in System Settings if macOS reset them."
+        )
     }
 }
 

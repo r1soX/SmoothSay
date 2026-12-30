@@ -1,7 +1,7 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Settings and release history ("Что нового") screen for Sparkle 2 updates,
+/// Settings and release history screen for Sparkle 2 updates,
 /// release channels, and offline-capable changelog browsing.
 struct UpdatesAndChangelogView: View {
     @Bindable var viewModel: AppViewModel
@@ -14,6 +14,10 @@ struct UpdatesAndChangelogView: View {
         viewModel.sparkleUpdater.channel == .stable
             && ChangelogParser.channel(forVersion: viewModel.currentShortVersion) == .beta
             && viewModel.currentShortVersion.caseInsensitiveCompare("0.0.0-dev") != .orderedSame
+    }
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
     }
 
     var body: some View {
@@ -32,11 +36,13 @@ struct UpdatesAndChangelogView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Updates & Changelog")
+            Text(localized("Обновления и история версий", "Updates & Changelog"))
                 .font(.title2.bold())
             Text(
-                "Manage Sparkle 2 automatic updates, choose Stable or Beta releases, " +
-                "and browse Version History (Что нового)."
+                localized(
+                    "Настройте автоматическую проверку обновлений, выберите канал выпуска и посмотрите, что нового.",
+                    "Manage automatic updates, choose Stable or Beta releases, and browse What's New."
+                )
             )
             .foregroundStyle(.secondary)
         }
@@ -46,11 +52,16 @@ struct UpdatesAndChangelogView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Software Updates")
+                    Text(localized("Обновления приложения", "Software Updates"))
                         .font(.headline)
-                    Text("Installed version: \(viewModel.currentShortVersion) (Build \(buildVersion))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    Text(
+                        localized(
+                            "Установленная версия: \(viewModel.currentShortVersion) (сборка \(buildVersion))",
+                            "Installed version: \(viewModel.currentShortVersion) (Build \(buildVersion))"
+                        )
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
                 }
 
                 Spacer()
@@ -58,7 +69,10 @@ struct UpdatesAndChangelogView: View {
                 Button {
                     viewModel.sparkleUpdater.checkForUpdates()
                 } label: {
-                    Label("Check for Updates…", systemImage: "arrow.triangle.2.circlepath")
+                    Label(
+                        localized("Проверить обновления…", "Check for Updates…"),
+                        systemImage: "arrow.triangle.2.circlepath"
+                    )
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
@@ -67,26 +81,34 @@ struct UpdatesAndChangelogView: View {
             Divider()
 
             Toggle(
-                "Automatically check for updates",
+                localized("Автоматически проверять обновления", "Automatically check for updates"),
                 isOn: Bindable(viewModel.sparkleUpdater).automaticallyChecksForUpdates
             )
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Release Channel")
+                    Text(localized("Канал обновлений", "Release Channel"))
                         .font(.subheadline.weight(.medium))
-                    Text("Beta includes prerelease builds (`-beta`, `-rc`).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        localized(
+                            "Бета-канал включает тестовые сборки (-beta, -rc).",
+                            "Beta includes prerelease builds (-beta, -rc)."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Picker("Release Channel", selection: Bindable(viewModel.sparkleUpdater).channel) {
-                    Text("Stable").tag(UpdateChannel.stable)
-                    Text("Beta").tag(UpdateChannel.beta)
+                Picker(
+                    localized("Канал обновлений", "Release Channel"),
+                    selection: Bindable(viewModel.sparkleUpdater).channel
+                ) {
+                    Text(localized("Стабильный", "Stable")).tag(UpdateChannel.stable)
+                    Text(localized("Бета", "Beta")).tag(UpdateChannel.beta)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 180)
+                .frame(width: 190)
             }
 
             if isRunningNonDevBetaOnStable {
@@ -114,9 +136,13 @@ struct UpdatesAndChangelogView: View {
             Image(systemName: "arrow.uturn.left.circle.fill")
                 .foregroundStyle(.blue)
             Text(
-                "You are currently running a prerelease build (\(viewModel.currentShortVersion)) while the " +
-                "Stable channel is selected. SmoothSay will not auto-downgrade; it will return to the " +
-                "Stable track automatically on the next stable release."
+                localized(
+                    "Сейчас установлена бета-версия (\(viewModel.currentShortVersion)), а выбран стабильный " +
+                    "канал. Приложение не будет откатываться назад и перейдёт на стабильную ветку со " +
+                    "следующим обычным релизом.",
+                    "You are currently running a prerelease build (\(viewModel.currentShortVersion)) while the " +
+                    "Stable channel is selected. SmoothSay will return to Stable on the next stable release."
+                )
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -130,7 +156,7 @@ struct UpdatesAndChangelogView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Что нового · Version History")
+                    Text(localized("Что нового · История версий", "What's New · Version History"))
                         .font(.headline)
                     sourceStatusRow
                 }
@@ -146,14 +172,14 @@ struct UpdatesAndChangelogView: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+                        Label(localized("Обновить", "Refresh"), systemImage: "arrow.clockwise")
                     }
                 }
                 .disabled(viewModel.isRefreshingChangelog)
             }
 
             if viewModel.changelogSnapshot.releases.isEmpty {
-                Text("No release notes available yet.")
+                Text(localized("Записи об изменениях пока недоступны.", "No release notes available yet."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
@@ -162,6 +188,7 @@ struct UpdatesAndChangelogView: View {
                     ForEach(viewModel.changelogSnapshot.releases) { release in
                         ReleaseNoteCard(
                             release: release,
+                            uiLanguage: viewModel.uiLanguage,
                             isCurrentVersion: isMatchingCurrentVersion(release.version)
                         )
                     }
@@ -179,21 +206,34 @@ struct UpdatesAndChangelogView: View {
         HStack(spacing: 8) {
             switch snapshot.source {
             case .remoteFresh:
-                Label("Online · Latest release notes", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                Label(
+                    localized("Онлайн · Свежие заметки о выпуске", "Online · Latest release notes"),
+                    systemImage: "checkmark.circle.fill"
+                )
+                .foregroundStyle(.green)
             case .remoteNotModifiedCache:
-                Label("Online · Cached (Not Modified)", systemImage: "checkmark.circle")
-                    .foregroundStyle(.green)
+                Label(
+                    localized("Онлайн · Актуальный кэш", "Online · Cached (Not Modified)"),
+                    systemImage: "checkmark.circle"
+                )
+                .foregroundStyle(.green)
             case .localCacheOffline:
-                Label("Offline · Showing local cache", systemImage: "wifi.slash")
-                    .foregroundStyle(.orange)
+                Label(
+                    localized("Офлайн · Локальный кэш", "Offline · Showing local cache"),
+                    systemImage: "wifi.slash"
+                )
+                .foregroundStyle(.orange)
             case .bundledFallback:
-                Label("Offline · Showing bundled CHANGELOG.md", systemImage: "doc.text")
-                    .foregroundStyle(.orange)
+                Label(
+                    localized("Офлайн · Встроенный список изменений", "Offline · Showing bundled changelog"),
+                    systemImage: "doc.text"
+                )
+                .foregroundStyle(.orange)
             }
 
             if let lastUpdated = snapshot.lastUpdated {
-                Text("· Updated \(lastUpdated.formatted(date: .abbreviated, time: .shortened))")
+                let formattedDate = lastUpdated.formatted(date: .abbreviated, time: .shortened)
+                Text("· \(localized("Обновлено", "Updated")) \(formattedDate)")
                     .foregroundStyle(.secondary)
             }
         }
@@ -217,7 +257,12 @@ struct UpdatesAndChangelogView: View {
 
 private struct ReleaseNoteCard: View {
     let release: ReleaseNote
+    let uiLanguage: AppInterfaceLanguage
     let isCurrentVersion: Bool
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -226,11 +271,13 @@ private struct ReleaseNoteCard: View {
                     .font(.subheadline.bold().monospacedDigit())
 
                 if isCurrentVersion {
-                    badge("Current", tint: .green)
+                    badge(localized("Текущая", "Current"), tint: .green)
                 }
 
                 badge(
-                    release.channel == .beta ? "Beta" : "Stable",
+                    release.channel == .beta
+                        ? localized("Бета", "Beta")
+                        : localized("Стабильная", "Stable"),
                     tint: release.channel == .beta ? .purple : .blue
                 )
 
@@ -244,13 +291,13 @@ private struct ReleaseNoteCard: View {
             }
 
             if release.sections.isEmpty {
-                Text("No details recorded for this entry.")
+                Text(localized("Подробности для этой версии не указаны.", "No details recorded for this entry."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(Array(release.sections.enumerated()), id: \.offset) { _, section in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(section.title)
+                        Text(localizedSectionTitle(section.title))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
 
@@ -273,6 +320,23 @@ private struct ReleaseNoteCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        }
+    }
+
+    private func localizedSectionTitle(_ rawTitle: String) -> String {
+        switch rawTitle.lowercased() {
+        case "added":
+            return localized("Новое", "Added")
+        case "changed":
+            return localized("Улучшения", "Changed")
+        case "fixed":
+            return localized("Исправления", "Fixed")
+        case "security":
+            return localized("Безопасность", "Security")
+        case "breaking":
+            return localized("Важные изменения", "Breaking")
+        default:
+            return rawTitle
         }
     }
 
