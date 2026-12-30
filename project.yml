@@ -8,6 +8,9 @@ options:
 packages:
   SmoothSayCore:
     path: .
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
 
 targets:
   SmoothSay:
@@ -18,9 +21,13 @@ targets:
         excludes:
           - Resources/Info.plist
           - Resources/SmoothSay.entitlements
+      - path: CHANGELOG.md
+        buildPhase: resources
     dependencies:
       - package: SmoothSayCore
         product: SmoothSayCore
+      - package: Sparkle
+        product: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.smoothsay.app

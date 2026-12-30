@@ -79,6 +79,15 @@ private struct MenuBarContentView: View {
 
         Divider()
 
+        Button("Check for Updates…") {
+            viewModel.sparkleUpdater.checkForUpdates()
+        }
+        .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
+
+        Button("What's New…") {
+            viewModel.openMainWindow(tab: .updatesAndChangelog, using: openWindow)
+        }
+
         Text(versionText)
             .foregroundStyle(.secondary)
 

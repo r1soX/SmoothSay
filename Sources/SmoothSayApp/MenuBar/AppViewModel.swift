@@ -18,11 +18,31 @@ final class AppViewModel {
         static let permissionPollInterval: Duration = .milliseconds(1_500)
     }
 
-    var state: DictationState = .idle
+    var state: DictationState = .idle {
+        didSet {
+            let isActive = state.isActive
+            dictationActiveLock.withLock { $0 = isActive }
+            sparkleUpdater.notifyDictationActivityChanged(isActive: isActive)
+        }
+    }
     let permissions: PermissionsMonitor
 
     var selectedTab: MainWindowTab = .overview
     private(set) var shouldAutoOpenMainWindow = false
+
+    let launchContext: VersionLaunchContext
+    var didUpdateVersion: Bool { launchContext.didUpdateVersion }
+    var previousShortVersion: String? { launchContext.previousShortVersion }
+    var currentShortVersion: String { launchContext.currentShortVersion }
+    var bundleInstallState: AppBundleInstallState { launchContext.bundleInstallState }
+
+    var isDatabaseReadOnlyDowngrade: Bool {
+        historyStore?.isReadOnlyDowngrade ?? false
+    }
+
+    var changelogSnapshot: ChangelogSnapshot
+    var isRefreshingChangelog = false
+    var hasRefreshedChangelogOnce = false
 
     var hotkeyConfig: HotkeyConfig {
         didSet {
@@ -94,12 +114,15 @@ final class AppViewModel {
     let hotkeyMonitor: HotkeyMonitor
     let orchestrator: DictationOrchestrator
     let hudPanel: FloatingHUDPanel
+    let changelogStore: ChangelogStore
+    let sparkleUpdater: SparkleUpdaterController
 
     let userDefaults: UserDefaults
     private let selectedModelLock: OSAllocatedUnfairLock<String>
     private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
     let selectedLLMModelLock: OSAllocatedUnfairLock<String>
     let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
+    private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
 
     private var isStarted = false
     private var hasCheckedInitialSetup = false
@@ -126,51 +149,50 @@ final class AppViewModel {
         self.llmModelStore = llmModelStore
         self.secretStore = secretStore
 
-        let initialHotkey = AppSettingsStore.loadHotkeyConfig(from: userDefaults)
-        let initialModelID = AppSettingsStore.loadSelectedModelID(from: userDefaults)
-        let initialLanguage = AppSettingsStore.loadLanguage(from: userDefaults)
-        let initialAI = AppSettingsStore.loadAISettings(from: userDefaults)
+        let startup = AppSettingsStore.loadStartupSettings(from: userDefaults)
         let normalizedKey = Self.loadNormalizedAPIKey(from: secretStore)
+        let resolvedLaunch = Self.resolveVersionLaunchContext(userDefaults: userDefaults)
 
-        self.hotkeyConfig = initialHotkey
-        self.selectedModelID = initialModelID
-        self.selectedLanguage = initialLanguage
-        self.isEnabled = AppSettingsStore.loadIsEnabled(from: userDefaults)
-        self.aiSettings = initialAI
+        self.hotkeyConfig = startup.hotkey
+        self.selectedModelID = startup.modelID
+        self.selectedLanguage = startup.language
+        self.isEnabled = startup.isEnabled
+        self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
         self.helperExecutablePath = LocalLlamaHelperAdapter.defaultHelperURL()?.path
+        self.launchContext = resolvedLaunch
 
-        let modelLock = OSAllocatedUnfairLock(initialState: initialModelID)
-        let langLock = OSAllocatedUnfairLock(initialState: initialLanguage)
-        let llmLock = OSAllocatedUnfairLock(initialState: initialAI.selectedLLMModelID)
+        let modelLock = OSAllocatedUnfairLock(initialState: startup.modelID)
+        let langLock = OSAllocatedUnfairLock(initialState: startup.language)
+        let llmLock = OSAllocatedUnfairLock(initialState: startup.ai.selectedLLMModelID)
         let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
+        let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
         self.selectedModelLock = modelLock
         self.languageLock = langLock
         self.selectedLLMModelLock = llmLock
         self.openAIAPIKeyLock = apiKeyLock
+        self.dictationActiveLock = activeDictationLock
 
         let storeResult = Self.openHistoryStore()
         self.historyStore = storeResult.store
         self.storageError = storeResult.error
-
+        self.changelogStore = ChangelogStore()
+        self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
+        self.sparkleUpdater = SparkleUpdaterController(
+            userDefaults: userDefaults, bundleInstallState: resolvedLaunch.bundleInstallState,
+            isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
+        )
         let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
         let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, llmModelStore: llmModelStore)
         self.whisperAdapter = whisper
         self.localLlamaAdapter = localLlama
-        self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: initialHotkey)
-        self.orchestrator = DictationOrchestrator(
-            audioCapture: AudioCapture(adapter: AVAudioEngineAdapter()),
-            primarySTT: whisper,
-            textInjector: SystemTextInjector(),
-            contextProvider: { STTContext(languageHint: langLock.withLock { $0.sttLanguageHint }) },
+        self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
+        self.orchestrator = Self.makeOrchestrator(
+            whisper: whisper, languageLock: langLock,
             postProcessor: Self.buildPostProcessor(
-                settings: initialAI,
-                localLlamaAdapter: localLlama,
-                apiKeyLock: apiKeyLock
+                settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
             ),
-            mode: initialAI.mode,
-            historyStore: storeResult.store,
-            livePreviewInterval: 1.0
+            mode: startup.ai.mode, historyStore: storeResult.store
         )
         self.hudPanel = FloatingHUDPanel()
         configureHUDCallbacks()
@@ -254,29 +276,5 @@ final class AppViewModel {
     func requestAutoOpenMainWindow(on tab: MainWindowTab) {
         selectedTab = tab
         shouldAutoOpenMainWindow = true
-    }
-
-    private func configureHUDCallbacks() {
-        hudPanel.onChooseRaw = { [weak self] in
-            Task { @MainActor [weak self] in await self?.chooseRawFromHUD() }
-        }
-        hudPanel.onChooseAI = { [weak self] in
-            Task { @MainActor [weak self] in await self?.chooseAIFromHUD() }
-        }
-        hudPanel.onCancel = { [weak self] in
-            Task { @MainActor [weak self] in await self?.cancelFromHUD() }
-        }
-    }
-
-    private func observeNotification(
-        _ name: Notification.Name,
-        handler: @escaping @MainActor (AppViewModel) -> Void
-    ) -> NSObjectProtocol {
-        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                handler(self)
-            }
-        }
     }
 }

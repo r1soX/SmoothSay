@@ -3,6 +3,25 @@ import os
 import SmoothSayCore
 
 extension AppViewModel {
+    static func makeOrchestrator(
+        whisper: WhisperCppAdapter,
+        languageLock: OSAllocatedUnfairLock<DictationLanguage>,
+        postProcessor: (any PostProcessorAdapter)?,
+        mode: PostProcessingMode,
+        historyStore: DictionaryAndHistoryStore?
+    ) -> DictationOrchestrator {
+        DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: AVAudioEngineAdapter()),
+            primarySTT: whisper,
+            textInjector: SystemTextInjector(),
+            contextProvider: { STTContext(languageHint: languageLock.withLock { $0.sttLanguageHint }) },
+            postProcessor: postProcessor,
+            mode: mode,
+            historyStore: historyStore,
+            livePreviewInterval: 1.0
+        )
+    }
+
     static func loadNormalizedAPIKey(from secretStore: any SecretStoreAdapter) -> String? {
         let loaded = (try? secretStore.load(key: AppSettingsStore.KeychainKey.openAIAPIKey))?
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -33,6 +33,7 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case hotkeysAndLanguage
     case aiAndPrivacy
     case dictionaryAndHistory
+    case updatesAndChangelog
     case about
 
     var id: String { rawValue }
@@ -51,6 +52,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return "AI & Privacy"
         case .dictionaryAndHistory:
             return "Dictionary & History"
+        case .updatesAndChangelog:
+            return "Updates & Changelog"
         case .about:
             return "About"
         }
@@ -70,6 +73,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return "sparkles"
         case .dictionaryAndHistory:
             return "text.book.closed"
+        case .updatesAndChangelog:
+            return "arrow.triangle.2.circlepath"
         case .about:
             return "info.circle"
         }
@@ -85,6 +90,15 @@ struct AISettingsConfig: Equatable, Sendable {
     var ollamaModelName: String
     var openAIBaseURL: String
     var openAIModelName: String
+}
+
+/// Snapshot of startup settings loaded from `UserDefaults` during `AppViewModel` initialization.
+struct StartupAppSettings: Sendable {
+    let hotkey: HotkeyConfig
+    let modelID: String
+    let language: DictationLanguage
+    let isEnabled: Bool
+    let ai: AISettingsConfig
 }
 
 /// Persists and loads non-secret user settings for `AppViewModel` via `UserDefaults`.
@@ -113,6 +127,9 @@ enum AppSettingsStore {
         static let ollamaModelName = "smoothsay.ollamaModelName"
         static let openAIBaseURL = "smoothsay.openAIBaseURL"
         static let openAIModelName = "smoothsay.openAIModelName"
+        static let lastLaunchedShortVersion = "smoothsay.lastLaunchedShortVersion"
+        static let updateChannel = "smoothsay.updateChannel"
+        static let automaticallyChecksForUpdates = "smoothsay.automaticallyChecksForUpdates"
     }
 
     static func loadHotkeyConfig(from defaults: UserDefaults) -> HotkeyConfig {
@@ -257,5 +274,45 @@ enum AppSettingsStore {
         saveOllamaModelName(config.ollamaModelName, to: defaults)
         saveOpenAIBaseURL(config.openAIBaseURL, to: defaults)
         saveOpenAIModelName(config.openAIModelName, to: defaults)
+    }
+
+    static func loadStartupSettings(from defaults: UserDefaults) -> StartupAppSettings {
+        StartupAppSettings(
+            hotkey: loadHotkeyConfig(from: defaults),
+            modelID: loadSelectedModelID(from: defaults),
+            language: loadLanguage(from: defaults),
+            isEnabled: loadIsEnabled(from: defaults),
+            ai: loadAISettings(from: defaults)
+        )
+    }
+
+    static func loadLastLaunchedShortVersion(from defaults: UserDefaults) -> String? {
+        let value = defaults.string(forKey: Key.lastLaunchedShortVersion)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    static func saveLastLaunchedShortVersion(_ version: String, to defaults: UserDefaults) {
+        defaults.set(version, forKey: Key.lastLaunchedShortVersion)
+    }
+
+    static func loadUpdateChannel(from defaults: UserDefaults) -> UpdateChannel {
+        guard let stored = defaults.string(forKey: Key.updateChannel),
+              let channel = UpdateChannel(rawValue: stored) else {
+            return .stable
+        }
+        return channel
+    }
+
+    static func saveUpdateChannel(_ channel: UpdateChannel, to defaults: UserDefaults) {
+        defaults.set(channel.rawValue, forKey: Key.updateChannel)
+    }
+
+    static func loadAutomaticallyChecksForUpdates(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Key.automaticallyChecksForUpdates) as? Bool ?? true
+    }
+
+    static func saveAutomaticallyChecksForUpdates(_ enabled: Bool, to defaults: UserDefaults) {
+        defaults.set(enabled, forKey: Key.automaticallyChecksForUpdates)
     }
 }

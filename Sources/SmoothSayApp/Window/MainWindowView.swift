@@ -15,8 +15,11 @@ struct MainWindowView: View {
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 250)
         } detail: {
-            detailContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            VStack(spacing: 0) {
+                PostUpdateRecoveryBanner(viewModel: viewModel)
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
         .frame(minWidth: 760, minHeight: 520)
         .onAppear {
@@ -45,6 +48,8 @@ struct MainWindowView: View {
             AISettingsView(viewModel: viewModel)
         case .dictionaryAndHistory:
             DictionaryAndHistoryView(viewModel: viewModel)
+        case .updatesAndChangelog:
+            UpdatesAndChangelogView(viewModel: viewModel)
         case .about:
             AboutView()
         }

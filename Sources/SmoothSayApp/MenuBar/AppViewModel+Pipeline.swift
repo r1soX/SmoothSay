@@ -2,6 +2,30 @@ import Foundation
 import SmoothSayCore
 
 extension AppViewModel {
+    func configureHUDCallbacks() {
+        hudPanel.onChooseRaw = { [weak self] in
+            Task { @MainActor [weak self] in await self?.chooseRawFromHUD() }
+        }
+        hudPanel.onChooseAI = { [weak self] in
+            Task { @MainActor [weak self] in await self?.chooseAIFromHUD() }
+        }
+        hudPanel.onCancel = { [weak self] in
+            Task { @MainActor [weak self] in await self?.cancelFromHUD() }
+        }
+    }
+
+    func observeNotification(
+        _ name: Notification.Name,
+        handler: @escaping @MainActor (AppViewModel) -> Void
+    ) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                handler(self)
+            }
+        }
+    }
+
     func resolveMicrophonePermission() async {
         permissions.refresh()
         if permissions.canPromptMicrophoneDirectly {
@@ -24,16 +48,30 @@ extension AppViewModel {
     }
 
     func performInitialSetupCheck() async {
+        permissions.refresh()
         await refreshDownloadedModels()
         await refreshDownloadedLLMModels()
         await refreshDictionaryAndHistory()
+        await loadCachedChangelog()
         refreshHelperStatus()
         guard markInitialSetupCompleted() else { return }
+
+        if didUpdateVersion {
+            if !permissions.allRequiredGranted {
+                requestAutoOpenMainWindow(on: .permissions)
+            } else {
+                requestAutoOpenMainWindow(on: .updatesAndChangelog)
+            }
+            await refreshChangelog()
+            return
+        }
 
         if !permissions.allRequiredGranted {
             requestAutoOpenMainWindow(on: .permissions)
         } else if downloadedModelIDs.isEmpty {
             requestAutoOpenMainWindow(on: .models)
+        } else if case .translocatedOrReadOnly = bundleInstallState {
+            requestAutoOpenMainWindow(on: .overview)
         }
     }
 
