@@ -3,10 +3,18 @@ import SmoothSayCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Dedicated tab for batch audio and video transcription (`.m4a`, `.mp3`, `.wav`, `.ogg`,
-/// `.mp4`, `.mov`), timestamped export (`.srt`, `.vtt`, `.txt`, `.md`, `.pdf`), and local AI analysis.
+private enum FilesWorkspaceTab: String, CaseIterable, Identifiable {
+    case queue
+    case meeting
+    case watchFolder
+
+    var id: String { rawValue }
+}
+
+/// Workspace tab for batch audio/video transcription, live meeting recording, and automatic Watch Folder.
 struct FilesAndVideoView: View {
     @Bindable var viewModel: AppViewModel
+    @State private var selectedTab: FilesWorkspaceTab = .queue
     @State private var isDropTargeted = false
 
     private func localized(_ ru: String, _ en: String) -> String {
@@ -14,38 +22,48 @@ struct FilesAndVideoView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
                 headerSection
-                MeetingRecorderCard(viewModel: viewModel)
-                dropZoneCard
-                WatchFolderCard(viewModel: viewModel)
-
-                if !viewModel.fileQueue.isEmpty {
-                    queueSection
-                }
-
-                if let selected = viewModel.selectedFileItem {
-                    FileTranscriptDetailView(viewModel: viewModel, item: selected)
-                }
+                subTabBar
             }
-            .padding(24)
+            .padding(.horizontal, SmoothSayTheme.pagePadding)
+            .padding(.top, SmoothSayTheme.pagePadding)
+            .padding(.bottom, 14)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: SmoothSayTheme.sectionSpacing) {
+                    switch selectedTab {
+                    case .queue:
+                        queueWorkspace
+                    case .meeting:
+                        MeetingRecorderCard(viewModel: viewModel)
+                    case .watchFolder:
+                        WatchFolderCard(viewModel: viewModel)
+                    }
+                }
+                .padding(SmoothSayTheme.pagePadding)
+            }
+        }
+        .onChange(of: viewModel.isRecordingMeeting) { _, recording in
+            if recording { selectedTab = .meeting }
         }
     }
 
     private var headerSection: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(localized("Файлы и видео", "Files & Video"))
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(localized("Файлы и встречи", "Files & Meetings"))
                     .font(.title2.bold())
                 Text(
                     localized(
-                        "Перетащите один или несколько аудио/видео файлов для пакетной расшифровки " +
-                        "с таймкодами, экспортом субтитров и ИИ-саммари.",
-                        "Drop one or multiple audio/video files for batch transcription with " +
-                        "timestamps, subtitle exports, and local AI summaries."
+                        "Пакетная расшифровка аудио/видео, запись созвонов и авто-папка с локальным ИИ.",
+                        "Batch audio/video transcription, meeting recorder, and automatic watch folder."
                     )
                 )
+                .font(.caption)
                 .foregroundStyle(.secondary)
             }
             Spacer()
@@ -59,88 +77,147 @@ struct FilesAndVideoView: View {
         }
     }
 
-    private var dropZoneCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 8) {
-                Image(systemName: "film.stack")
-                    .font(.title)
-                    .foregroundStyle(isDropTargeted ? Color.accentColor : .secondary)
-
-                Text(
-                    localized(
-                        "Перетащите аудио или видео сюда (.mp4, .mov, .m4a, .mp3, .wav, .ogg)",
-                        "Drop audio or video files here (.mp4, .mov, .m4a, .mp3, .wav, .ogg)"
-                    )
-                )
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.secondary)
-
-                if viewModel.downloadedModelIDs.isEmpty {
-                    Text(
-                        localized(
-                            "Сначала скачайте модель Whisper во вкладке «Модели (Whisper)».",
-                            "Download a Whisper model first in the Models tab."
-                        )
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 22)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(isDropTargeted ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.03))
+    private var subTabBar: some View {
+        Picker(localized("Режим", "Workspace Mode"), selection: $selectedTab) {
+            Text(
+                viewModel.fileQueue.isEmpty
+                    ? localized("Очередь и текст", "Queue & Transcripts")
+                    : localized("Очередь (\(viewModel.fileQueue.count))", "Queue (\(viewModel.fileQueue.count))")
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(
-                        isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.28),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-            }
-            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                handleDrop(providers: providers)
-            }
+            .tag(FilesWorkspaceTab.queue)
 
-            Toggle(
-                localized(
-                    "Переводить речь на английский (встроенный режим Whisper)",
-                    "Translate speech to English (built-in Whisper mode)"
-                ),
-                isOn: $viewModel.translateFilesToEnglish
+            Text(
+                viewModel.isRecordingMeeting
+                    ? localized("● Запись созвона", "● Recording Meeting")
+                    : localized("Запись созвона", "Meeting Recorder")
             )
-            .font(.callout)
+            .tag(FilesWorkspaceTab.meeting)
+
+            Text(
+                viewModel.watchFolderEnabled && viewModel.watchFolderPath != nil
+                    ? localized("Авто-папка (Вкл)", "Watch Folder (On)")
+                    : localized("Авто-папка", "Watch Folder")
+            )
+            .tag(FilesWorkspaceTab.watchFolder)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .labelsHidden()
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder
+    private var queueWorkspace: some View {
+        dropZoneCard
+
+        if !viewModel.fileQueue.isEmpty {
+            queueSection
+        }
+
+        if let selected = viewModel.selectedFileItem {
+            FileTranscriptDetailView(viewModel: viewModel, item: selected)
+        }
+    }
+
+    private var dropZoneCard: some View {
+        let isCompact = !viewModel.fileQueue.isEmpty
+        return SurfaceCard(padding: isCompact ? 12 : 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                Group {
+                    if isCompact {
+                        HStack(spacing: 10) {
+                            Image(systemName: "film.stack")
+                                .foregroundStyle(isDropTargeted ? SmoothSayTheme.brandEmerald : .secondary)
+                            Text(
+                                localized(
+                                    "Перетащите ещё аудио или видео (.mp4, .mov, .m4a, .mp3, .wav, .ogg)",
+                                    "Drop more audio or video files (.mp4, .mov, .m4a, .mp3, .wav, .ogg)"
+                                )
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "film.stack")
+                                .font(.title)
+                                .foregroundStyle(isDropTargeted ? SmoothSayTheme.brandEmerald : .secondary)
+                            Text(
+                                localized(
+                                    "Перетащите аудио или видео сюда (.mp4, .mov, .m4a, .mp3, .wav, .ogg)",
+                                    "Drop audio or video files here (.mp4, .mov, .m4a, .mp3, .wav, .ogg)"
+                                )
+                            )
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            if viewModel.downloadedModelIDs.isEmpty {
+                                Text(
+                                    localized(
+                                        "Сначала скачайте модель Whisper во вкладке «Модели и ИИ».",
+                                        "Download a Whisper model first in the Models & AI tab."
+                                    )
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                        .fill(isDropTargeted ? SmoothSayTheme.brandEmeraldSoft : SmoothSayTheme.insetSurface)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                        .strokeBorder(
+                            isDropTargeted ? SmoothSayTheme.brandEmerald : Color.secondary.opacity(0.28),
+                            style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                        )
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                    handleDrop(providers: providers)
+                }
+
+                Toggle(
+                    localized(
+                        "Переводить речь на английский (встроенный режим Whisper)",
+                        "Translate speech to English (built-in Whisper mode)"
+                    ),
+                    isOn: $viewModel.translateFilesToEnglish
+                )
+                .font(.callout)
+            }
+        }
     }
 
     private var queueSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(localized("Очередь (\(viewModel.fileQueue.count))", "Queue (\(viewModel.fileQueue.count))"))
-                    .font(.headline)
-                Spacer()
-                Button(localized("Очистить готовые", "Clear Finished")) {
-                    viewModel.clearFinishedFiles()
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(
+                    localized("Очередь (\(viewModel.fileQueue.count))", "Queue (\(viewModel.fileQueue.count))")
+                ) {
+                    Button(localized("Очистить готовые", "Clear Finished")) {
+                        viewModel.clearFinishedFiles()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption.weight(.medium))
                 }
-                .buttonStyle(.borderless)
-            }
 
-            VStack(spacing: 6) {
-                ForEach(viewModel.fileQueue) { item in
-                    queueRow(item)
+                LazyVStack(spacing: 6) {
+                    ForEach(viewModel.fileQueue) { item in
+                        queueRow(item)
+                    }
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
+}
 
-    private func queueRow(_ item: FileTranscriptionItem) -> some View {
+private extension FilesAndVideoView {
+    func queueRow(_ item: FileTranscriptionItem) -> some View {
         let isSelected = viewModel.selectedFileItem?.id == item.id
         return HStack(spacing: 10) {
             statusIcon(for: item.status)
@@ -177,13 +254,18 @@ struct FilesAndVideoView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .help(localized("Убрать из очереди", "Remove from queue"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04))
+            RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                .fill(isSelected ? SmoothSayTheme.brandEmeraldSoft : SmoothSayTheme.insetSurface)
         )
+        .overlay {
+            RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                .strokeBorder(isSelected ? SmoothSayTheme.brandEmerald.opacity(0.45) : .clear, lineWidth: 1)
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             viewModel.selectedFileItemID = item.id
@@ -201,7 +283,7 @@ struct FilesAndVideoView: View {
                 .controlSize(.small)
         case .completed:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(SmoothSayTheme.brandEmerald)
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -230,13 +312,12 @@ struct FilesAndVideoView: View {
         panel.allowedContentTypes = [.audio, .movie, .mpeg4Audio, .mpeg4Movie, .quickTimeMovie, .mp3, .wav]
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             viewModel.enqueueFiles(panel.urls)
+            selectedTab = .queue
         }
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        let matching = providers.filter {
-            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-        }
+        let matching = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !matching.isEmpty else { return false }
 
         for provider in matching {
@@ -251,6 +332,7 @@ struct FilesAndVideoView: View {
                 guard let resolvedURL else { return }
                 Task { @MainActor in
                     viewModel.enqueueFiles([resolvedURL])
+                    selectedTab = .queue
                 }
             }
         }

@@ -2,56 +2,65 @@ import AppKit
 import SmoothSayCore
 import SwiftUI
 
-/// Displays a completed file transcript with timestamp toggle, multi-format export
-/// (`.txt`, `.md`, `.srt`, `.vtt`, `.pdf`), local AI summary/action items, and Ask AI Q&A.
+/// Displays a completed file transcript with timestamp toggle, multi-format export feedback,
+/// local AI summary/action items, and Ask AI Q&A with preserved question and copy actions.
 struct FileTranscriptDetailView: View {
     @Bindable var viewModel: AppViewModel
     let item: FileTranscriptionItem
 
     @State private var showTimestamps = true
     @State private var copied = false
+    @State private var exportedFormatName: String?
     @State private var questionInput = ""
+    @State private var lastAskedQuestion: String?
 
     private func localized(_ ru: String, _ en: String) -> String {
         viewModel.uiLanguage.localized(ru, en)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(item.fileName)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer()
-                if item.status == .completed {
-                    actionButtons
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Text(item.fileName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer()
+                    if item.status == .completed {
+                        actionButtons
+                    }
                 }
-            }
 
-            switch item.status {
-            case .queued:
-                Text(localized("Файл ожидает своей очереди…", "Waiting in queue…"))
-                    .foregroundStyle(.secondary)
-            case .transcribing:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(localized("Идёт локальная расшифровка Whisper…", "Transcribing locally with Whisper…"))
+                switch item.status {
+                case .queued:
+                    Text(localized("Файл ожидает своей очереди…", "Waiting in queue…"))
                         .foregroundStyle(.secondary)
+                case .transcribing:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(localized("Идёт локальная расшифровка Whisper…", "Transcribing locally with Whisper…"))
+                            .foregroundStyle(.secondary)
+                    }
+                case let .failed(reason):
+                    Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                case .completed:
+                    completedContent
                 }
-            case let .failed(reason):
-                Label(reason, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-            case .completed:
-                completedContent
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var actionButtons: some View {
         HStack(spacing: 8) {
+            if let exportedFormatName {
+                StatusPill(
+                    localized("Экспорт \(exportedFormatName)", "Exported \(exportedFormatName)"),
+                    tint: SmoothSayTheme.brandEmerald,
+                    systemImage: "checkmark"
+                )
+            }
+
             Button {
                 let textToCopy = showTimestamps && !item.segments.isEmpty
                     ? TranscriptExporter.formatPlainText(
@@ -60,9 +69,7 @@ struct FileTranscriptDetailView: View {
                         includeTimestamps: true
                     )
                     : item.text
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(textToCopy, forType: .string)
+                copyToClipboard(textToCopy)
                 copied = true
                 Task {
                     try? await Task.sleep(for: .seconds(1.5))
@@ -81,6 +88,11 @@ struct FileTranscriptDetailView: View {
                 ForEach(TranscriptExportFormat.allCases) { format in
                     Button(format.displayName) {
                         viewModel.exportFileItem(item, format: format)
+                        exportedFormatName = format.rawValue.uppercased()
+                        Task {
+                            try? await Task.sleep(for: .seconds(2.0))
+                            exportedFormatName = nil
+                        }
                     }
                 }
             } label: {
@@ -100,7 +112,7 @@ struct FileTranscriptDetailView: View {
             }
 
             if showTimestamps && !item.segments.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(item.segments) { segment in
                         HStack(alignment: .top, spacing: 10) {
                             Text(TranscriptExporter.formatShortTimestamp(segment.startSeconds))
@@ -115,14 +127,20 @@ struct FileTranscriptDetailView: View {
                     }
                 }
                 .padding(12)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .background(
+                    .background,
+                    in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                )
             } else {
                 Text(item.text)
                     .font(.body)
                     .textSelection(.enabled)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                    .background(
+                        .background,
+                        in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                    )
             }
         }
     }
@@ -137,10 +155,7 @@ struct FileTranscriptDetailView: View {
                         if item.isSummarizing {
                             ProgressView().controlSize(.mini)
                         }
-                        Label(
-                            localized("Саммари и задачи", "Summary & Action Items"),
-                            systemImage: "sparkles"
-                        )
+                        Label(localized("Саммари и задачи", "Summary & Action Items"), systemImage: "sparkles")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -149,7 +164,7 @@ struct FileTranscriptDetailView: View {
 
                 if !viewModel.isLocalAIReady {
                     Button(localized("Установить локальный ИИ →", "Install Local AI →")) {
-                        viewModel.selectedTab = .settings
+                        viewModel.selectedTab = .models
                     }
                     .buttonStyle(.link)
                     .font(.caption)
@@ -184,39 +199,92 @@ struct FileTranscriptDetailView: View {
             }
 
             if let summary = item.aiSummary, !summary.isEmpty {
-                aiResultBox(
+                AIOutputBox(
                     title: localized("Саммари и задачи", "Summary & Action Items"),
-                    body: summary
+                    subtitle: nil,
+                    text: summary,
+                    uiLanguage: viewModel.uiLanguage,
+                    onCopy: { copyToClipboard(summary) }
                 )
             }
 
             if let answer = item.aiAnswer, !answer.isEmpty {
-                aiResultBox(
+                AIOutputBox(
                     title: localized("Ответ ИИ", "AI Answer"),
-                    body: answer
+                    subtitle: lastAskedQuestion,
+                    text: answer,
+                    uiLanguage: viewModel.uiLanguage,
+                    onCopy: { copyToClipboard(answer) }
                 )
             }
         }
     }
 
-    private func aiResultBox(title: String, body: String) -> some View {
+    private func submitQuestion() {
+        let query = questionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        lastAskedQuestion = query
+        questionInput = ""
+        viewModel.askAI(question: query, forFileItemID: item.id)
+    }
+
+    private func copyToClipboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
+private struct AIOutputBox: View {
+    let title: String
+    let subtitle: String?
+    let text: String
+    let uiLanguage: AppInterfaceLanguage
+    let onCopy: () -> Void
+
+    @State private var copied = false
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.purple)
-            Text(body)
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SmoothSayTheme.brandEmerald)
+                Spacer()
+                Button {
+                    onCopy()
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    Label(
+                        copied
+                            ? uiLanguage.localized("Скопировано", "Copied")
+                            : uiLanguage.localized("Копировать", "Copy"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                    )
+                    .font(.caption2)
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if let subtitle, !subtitle.isEmpty {
+                Text("«\(subtitle)»")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(text)
                 .font(.callout)
                 .textSelection(.enabled)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func submitQuestion() {
-        let query = questionInput
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        questionInput = ""
-        viewModel.askAI(question: query, forFileItemID: item.id)
+        .background(
+            SmoothSayTheme.brandEmeraldSoft,
+            in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+        )
     }
 }

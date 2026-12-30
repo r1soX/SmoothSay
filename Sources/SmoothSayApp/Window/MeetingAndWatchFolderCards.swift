@@ -2,7 +2,7 @@ import SmoothSayCore
 import SwiftUI
 
 /// Card for recording meetings (microphone + macOS system audio via ScreenCaptureKit)
-/// and automatically sending finished recordings into the transcription queue.
+/// with pre-flight Screen Recording status and live recording pulse.
 struct MeetingRecorderCard: View {
     @Bindable var viewModel: AppViewModel
 
@@ -11,48 +11,64 @@ struct MeetingRecorderCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(localized("Запись созвона", "Meeting Recorder"))
-                        .font(.headline)
-                    Text(
-                        localized(
-                            "Пишет ваш микрофон и звук из Zoom, Meet, Telegram или YouTube, " +
-                            "затем сразу расшифровывает с таймкодами.",
-                            "Records your microphone plus system audio from Zoom, Meet, Telegram, " +
-                            "or YouTube, then transcribes automatically."
-                        )
+        SurfaceCard(borderTint: viewModel.isRecordingMeeting ? Color.red.opacity(0.45) : nil) {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionHeader(
+                    localized("Запись созвона", "Meeting Recorder"),
+                    subtitle: localized(
+                        "Пишет ваш микрофон и системный звук (Zoom, Meet, Telegram, YouTube) и сразу расшифровывает.",
+                        "Records your mic plus system audio (Zoom, Meet, Telegram, YouTube), then transcribes."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                ) {
+                    recordButton
                 }
-                Spacer()
-                recordButton
-            }
 
-            if viewModel.isRecordingMeeting {
-                activeRecordingRow
-            } else {
-                Toggle(
-                    localized(
-                        "Захватывать системный звук Mac (собеседников)",
-                        "Capture Mac system audio (other speakers)"
-                    ),
-                    isOn: $viewModel.meetingIncludeSystemAudio
-                )
-                .font(.callout)
-            }
+                if viewModel.isRecordingMeeting {
+                    activeRecordingRow
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(
+                            localized(
+                                "Захватывать системный звук Mac (собеседников)",
+                                "Capture Mac system audio (other speakers)"
+                            ),
+                            isOn: $viewModel.meetingIncludeSystemAudio
+                        )
+                        .font(.callout)
 
-            if let error = viewModel.meetingError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                        if viewModel.meetingIncludeSystemAudio {
+                            HStack(spacing: 8) {
+                                StatusPill(
+                                    viewModel.permissions.screenRecordingAuthorized
+                                        ? localized("Запись экрана разрешена", "Screen Recording Granted")
+                                        : localized("Нужна Запись экрана", "Screen Recording Needed"),
+                                    tint: viewModel.permissions.screenRecordingAuthorized
+                                        ? SmoothSayTheme.brandEmerald
+                                        : .orange,
+                                    systemImage: viewModel.permissions.screenRecordingAuthorized
+                                        ? "checkmark.circle.fill"
+                                        : "exclamationmark.circle.fill"
+                                )
+
+                                if !viewModel.permissions.screenRecordingAuthorized {
+                                    Button(localized("Открыть настройки…", "Open Settings…")) {
+                                        viewModel.openScreenRecordingSettings()
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(.caption)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let error = viewModel.meetingError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var recordButton: some View {
@@ -62,7 +78,7 @@ struct MeetingRecorderCard: View {
             Label(
                 viewModel.isRecordingMeeting
                     ? localized("Остановить и расшифровать", "Stop & Transcribe")
-                    : localized("Начать запись созвона", "Record Meeting"),
+                    : localized("Начать запись", "Record Meeting"),
                 systemImage: viewModel.isRecordingMeeting ? "stop.circle.fill" : "record.circle"
             )
         }
@@ -73,9 +89,12 @@ struct MeetingRecorderCard: View {
 
     private var activeRecordingRow: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(Color.red)
-                .frame(width: 8, height: 8)
+            TimelineView(.periodic(from: .now, by: 0.7)) { context in
+                let isBright = Int(context.date.timeIntervalSinceReferenceDate / 0.7).isMultiple(of: 2)
+                Circle()
+                    .fill(Color.red.opacity(isBright ? 1.0 : 0.35))
+                    .frame(width: 9, height: 9)
+            }
 
             if let startedAt = viewModel.meetingStartedAt {
                 TimelineView(.periodic(from: startedAt, by: 1.0)) { context in
@@ -99,21 +118,23 @@ struct MeetingRecorderCard: View {
             Spacer()
 
             if viewModel.meetingIncludeSystemAudio && !viewModel.meetingCapturedSystemAudio {
-                Button(localized("Разрешить запись экрана…", "Grant Screen Recording…")) {
+                Button(localized("Разрешить…", "Grant…")) {
                     viewModel.openScreenRecordingSettings()
                 }
                 .buttonStyle(.link)
                 .font(.caption)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            Color.red.opacity(0.09),
+            in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+        )
     }
 }
 
-/// Card for configuring an automatic Watch Folder that transcribes new audio/video files
-/// in the background and writes the exported transcript beside each file.
+/// Card for configuring an automatic Watch Folder with a spacious 2-row layout.
 struct WatchFolderCard: View {
     @Bindable var viewModel: AppViewModel
 
@@ -122,72 +143,85 @@ struct WatchFolderCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(localized("Авто-папка (Watch Folder)", "Watch Folder"))
-                        .font(.headline)
-                    Text(
-                        localized(
-                            "Новые аудио/видео файлы в выбранной папке автоматически расшифровываются " +
-                            "в фоне и сохраняются рядом.",
-                            "New audio/video files dropped into the chosen folder are automatically " +
-                            "transcribed in the background and saved alongside."
-                        )
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionHeader(
+                    localized("Авто-папка (Watch Folder)", "Watch Folder"),
+                    subtitle: localized(
+                        "Новые аудио/видео файлы в папке автоматически расшифровываются и сохраняются рядом.",
+                        "New audio/video files dropped into this folder are transcribed and saved alongside."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if viewModel.watchFolderPath != nil {
-                    Toggle(localized("Включить авто-папку", "Enable Watch Folder"), isOn: $viewModel.watchFolderEnabled)
+                ) {
+                    if viewModel.watchFolderPath != nil {
+                        Toggle(
+                            localized("Включить авто-папку", "Enable Watch Folder"),
+                            isOn: $viewModel.watchFolderEnabled
+                        )
                         .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
                 }
-            }
-
-            HStack(spacing: 10) {
-                Button(localized("Выбрать папку…", "Choose Folder…")) {
-                    viewModel.chooseWatchFolder()
-                }
-                .buttonStyle(.bordered)
 
                 if let path = viewModel.watchFolderPath {
-                    Text((path as NSString).abbreviatingWithTildeInPath)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Spacer()
-
-                    Picker(localized("Формат", "Format"), selection: $viewModel.watchFolderExportFormat) {
-                        Text(".txt").tag(TranscriptExportFormat.txt)
-                        Text(".srt").tag(TranscriptExportFormat.srt)
-                        Text(".vtt").tag(TranscriptExportFormat.vtt)
-                        Text(".md").tag(TranscriptExportFormat.md)
-                        Text(".pdf").tag(TranscriptExportFormat.pdf)
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(
+                                viewModel.watchFolderEnabled ? SmoothSayTheme.brandEmerald : .secondary
+                            )
+                        Text((path as NSString).abbreviatingWithTildeInPath)
+                            .font(.callout.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        } label: {
+                            Label(localized("В Finder", "Finder"), systemImage: "arrow.up.forward.square")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
                     }
-                    .labelsHidden()
-                    .frame(width: 80)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        SmoothSayTheme.insetSurface,
+                        in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                    )
+                }
 
-                    Button {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
-                    } label: {
-                        Image(systemName: "folder")
+                HStack(spacing: 10) {
+                    Button(localized("Выбрать папку…", "Choose Folder…")) {
+                        viewModel.chooseWatchFolder()
                     }
-                    .buttonStyle(.borderless)
-                    .help(localized("Открыть папку в Finder", "Open folder in Finder"))
+                    .buttonStyle(.bordered)
 
-                    Button(localized("Сбросить", "Clear")) {
-                        viewModel.clearWatchFolder()
+                    if viewModel.watchFolderPath != nil {
+                        Picker(
+                            localized("Формат экспорта", "Export Format"),
+                            selection: $viewModel.watchFolderExportFormat
+                        ) {
+                            Text(".txt").tag(TranscriptExportFormat.txt)
+                            Text(".srt").tag(TranscriptExportFormat.srt)
+                            Text(".vtt").tag(TranscriptExportFormat.vtt)
+                            Text(".md").tag(TranscriptExportFormat.md)
+                            Text(".pdf").tag(TranscriptExportFormat.pdf)
+                        }
+                        .frame(width: 180)
+
+                        if viewModel.watchFolderEnabled {
+                            StatusPill(localized("Активна", "Watching"), tint: SmoothSayTheme.brandEmerald)
+                        }
+
+                        Spacer()
+
+                        Button(localized("Сбросить", "Clear"), role: .destructive) {
+                            viewModel.clearWatchFolder()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 }
