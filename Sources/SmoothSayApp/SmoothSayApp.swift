@@ -21,7 +21,15 @@ struct SmoothSayApp: App {
         Window("SmoothSay", id: AppViewModel.mainWindowID) {
             MainWindowView(viewModel: viewModel)
         }
-        .defaultSize(width: 820, height: 580)
+        .defaultSize(width: 920, height: 640)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(viewModel.uiLanguage.localized("Настройки…", "Settings…")) {
+                    viewModel.openMainWindow(tab: .settings, using: openWindow)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 
@@ -34,68 +42,82 @@ private struct MenuBarContentView: View {
     }
 
     var body: some View {
-        Text(viewModel.statusText)
+        Text("\(viewModel.statusText) · \(viewModel.hotkeyDisplayName)")
             .foregroundStyle(.secondary)
 
         Divider()
 
-        Button(localized("Открыть SmoothSay…", "Open SmoothSay…")) {
+        Button {
             viewModel.openMainWindow(using: openWindow)
+        } label: {
+            Label(localized("Открыть SmoothSay…", "Open SmoothSay…"), systemImage: "macwindow")
+        }
+
+        Button {
+            viewModel.openMainWindow(tab: .settings, using: openWindow)
+        } label: {
+            Label(localized("Настройки…", "Settings…"), systemImage: "gearshape")
         }
         .keyboardShortcut(",")
 
         if let lastText = viewModel.lastDictatedText, !lastText.isEmpty {
-            let snippet = lastText.count > 28 ? "\(lastText.prefix(28))…" : lastText
-            Button(localized("Скопировать: «\(snippet)»", "Copy: \"\(snippet)\"")) {
-                viewModel.copyLastDictationToClipboard()
-            }
-            if viewModel.isLocalAIReady {
-                Button(localized("✨ Улучшить последнюю диктовку (в буфер)", "✨ Polish Last Dictation (to Clipboard)")) {
-                    Task { await viewModel.transformLastDictation(translate: false) }
+            let snippet = lastText.count > 26 ? "\(lastText.prefix(26))…" : lastText
+            Menu {
+                Button {
+                    viewModel.copyLastDictationToClipboard()
+                } label: {
+                    Label(localized("Копировать: «\(snippet)»", "Copy: \"\(snippet)\""), systemImage: "doc.on.doc")
                 }
-                Button(
-                    localized(
-                        "🌐 Перевести последнюю диктовку (RU↔EN)",
-                        "🌐 Translate Last Dictation (RU↔EN)"
-                    )
-                ) {
-                    Task { await viewModel.transformLastDictation(translate: true) }
+
+                if viewModel.isLocalAIReady {
+                    Button {
+                        Task { await viewModel.transformLastDictation(translate: false) }
+                    } label: {
+                        Label(
+                            localized("Улучшить ИИ (в буфер)", "Polish with AI (to Clipboard)"),
+                            systemImage: "sparkles"
+                        )
+                    }
+                    Button {
+                        Task { await viewModel.transformLastDictation(translate: true) }
+                    } label: {
+                        Label(
+                            localized("Перевести (RU↔EN, в буфер)", "Translate (RU↔EN, to Clipboard)"),
+                            systemImage: "globe"
+                        )
+                    }
                 }
+            } label: {
+                Label(localized("Последняя диктовка", "Last Dictation"), systemImage: "text.quote")
             }
         }
 
-        Button(
-            viewModel.isRecordingMeeting
-                ? localized("Остановить запись созвона", "Stop Meeting Recording")
-                : localized("Записать созвон…", "Record Meeting…")
-        ) {
+        Button {
             viewModel.toggleMeetingRecording()
+        } label: {
+            Label(
+                viewModel.isRecordingMeeting
+                    ? localized("Остановить запись созвона", "Stop Meeting Recording")
+                    : localized("Записать созвон…", "Record Meeting…"),
+                systemImage: viewModel.isRecordingMeeting ? "stop.circle.fill" : "record.circle"
+            )
         }
         .disabled(viewModel.downloadedModelIDs.isEmpty && !viewModel.isRecordingMeeting)
 
-        if !viewModel.permissions.microphoneAuthorized {
-            Button(localized("Разрешить доступ к микрофону…", "Grant Microphone Access…")) {
-                Task {
-                    await viewModel.resolveMicrophonePermission()
-                }
-            }
-        }
-
-        if !viewModel.permissions.accessibilityTrusted {
-            Button(localized("Настроить Универсальный доступ…", "Open Accessibility Settings…")) {
-                viewModel.permissions.openAccessibilitySettings()
+        if !viewModel.permissions.allRequiredGranted {
+            Button {
+                viewModel.openMainWindow(tab: .overview, using: openWindow)
+                viewModel.openPermissionsSheet()
+            } label: {
+                Label(localized("Настроить разрешения…", "Set Up Permissions…"), systemImage: "lock.shield")
             }
         }
 
         if viewModel.downloadedModelIDs.isEmpty {
-            Button(localized("Скачать модель Whisper…", "Download Whisper Model…")) {
+            Button {
                 viewModel.openMainWindow(tab: .models, using: openWindow)
-            }
-        }
-
-        if !viewModel.permissions.allRequiredGranted {
-            Button(localized("Обновить статус разрешений", "Refresh Permissions")) {
-                viewModel.refreshPermissionsAndSyncMonitor()
+            } label: {
+                Label(localized("Скачать модель Whisper…", "Download Whisper Model…"), systemImage: "arrow.down.circle")
             }
         }
 
@@ -108,11 +130,21 @@ private struct MenuBarContentView: View {
         }
 
         if viewModel.isLocalAIReady {
-            Picker(localized("Стиль ИИ", "AI Style"), selection: $viewModel.aiTone) {
-                Text(localized("Авто (по приложению)", "Auto (Per-App)")).tag(PostProcessingTone.auto)
-                Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
-                Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
-                Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)
+            Toggle(
+                localized("ИИ-редактор", "AI Editor"),
+                isOn: Binding(
+                    get: { viewModel.isAIEditorEnabled },
+                    set: { viewModel.setAIEditorEnabled($0) }
+                )
+            )
+
+            if viewModel.isAIEditorEnabled {
+                Picker(localized("Стиль ИИ", "AI Style"), selection: $viewModel.aiTone) {
+                    Text(localized("Авто (по приложению)", "Auto (Per-App)")).tag(PostProcessingTone.auto)
+                    Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
+                    Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
+                    Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)
+                }
             }
         }
 
@@ -124,24 +156,22 @@ private struct MenuBarContentView: View {
             }
         }
 
-        Text(localized("Клавиша: \(viewModel.hotkeyDisplayName)", "Hotkey: \(viewModel.hotkeyDisplayName)"))
-            .foregroundStyle(.secondary)
-
-        Toggle(localized("Включено", "Enabled"), isOn: $viewModel.isEnabled)
+        Toggle(localized("Диктовка включена", "Dictation Enabled"), isOn: $viewModel.isEnabled)
 
         Divider()
 
-        Button(localized("Проверить обновления…", "Check for Updates…")) {
+        Button {
             viewModel.sparkleUpdater.checkForUpdates()
+        } label: {
+            Label(localized("Проверить обновления…", "Check for Updates…"), systemImage: "arrow.triangle.2.circlepath")
         }
         .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
 
-        Button(localized("Что нового…", "What's New…")) {
+        Button {
             viewModel.openMainWindow(tab: .updatesAndChangelog, using: openWindow)
+        } label: {
+            Label(localized("Что нового…", "What's New…"), systemImage: "sparkles.rectangle.stack")
         }
-
-        Text(versionText)
-            .foregroundStyle(.secondary)
 
         Divider()
 
@@ -150,12 +180,5 @@ private struct MenuBarContentView: View {
             NSApplication.shared.terminate(nil)
         }
         .keyboardShortcut("q")
-    }
-
-    private var versionText: String {
-        let info = Bundle.main.infoDictionary
-        let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "unknown"
-        let buildVersion = info?["CFBundleVersion"] as? String ?? "?"
-        return localized("Версия \(shortVersion) (\(buildVersion))", "Version \(shortVersion) (\(buildVersion))")
     }
 }

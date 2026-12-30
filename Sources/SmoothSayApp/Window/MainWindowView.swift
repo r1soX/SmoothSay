@@ -1,27 +1,30 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Main macOS configuration window hosting Overview, Permissions, Whisper Models,
-/// Settings, Dictionary & History, Updates & Changelog, and About.
+/// Main macOS configuration window hosting grouped Workspace and System sections.
 struct MainWindowView: View {
     @Bindable var viewModel: AppViewModel
 
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(MainWindowTab.allCases, selection: $viewModel.selectedTab) { tab in
-                HStack {
-                    Label(tab.title(in: viewModel.uiLanguage), systemImage: tab.systemImage)
-                    Spacer()
-                    if let dotColor = sidebarIndicatorColor(for: tab) {
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: 7, height: 7)
+            List(selection: $viewModel.selectedTab) {
+                Section(localized("Работа", "Workspace")) {
+                    ForEach(MainWindowTab.workspaceCases) { tab in
+                        sidebarRow(for: tab)
                     }
                 }
-                .tag(tab)
+                Section(localized("Система", "System")) {
+                    ForEach(MainWindowTab.systemCases) { tab in
+                        sidebarRow(for: tab)
+                    }
+                }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 260)
         } detail: {
             VStack(spacing: 0) {
                 PostUpdateRecoveryBanner(viewModel: viewModel)
@@ -29,7 +32,11 @@ struct MainWindowView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .frame(minWidth: 760, minHeight: 520)
+        .frame(minWidth: 820, minHeight: 560)
+        .sheet(isPresented: $viewModel.isShowingPermissionsSheet) {
+            PermissionsWizardView(viewModel: viewModel)
+                .frame(minWidth: 580, idealWidth: 620, minHeight: 520, idealHeight: 560)
+        }
         .onAppear {
             viewModel.refreshPermissionsAndSyncMonitor()
             viewModel.refreshHelperStatus()
@@ -41,14 +48,41 @@ struct MainWindowView: View {
         }
     }
 
-    private func sidebarIndicatorColor(for tab: MainWindowTab) -> Color? {
+    private func sidebarRow(for tab: MainWindowTab) -> some View {
+        HStack {
+            Label(tab.title(in: viewModel.uiLanguage), systemImage: tab.systemImage)
+            Spacer()
+            if let indicator = sidebarIndicator(for: tab) {
+                Circle()
+                    .fill(indicator.color)
+                    .frame(width: 7, height: 7)
+                    .help(indicator.tooltip)
+                    .accessibilityLabel(indicator.tooltip)
+            }
+        }
+        .tag(tab)
+    }
+
+    private func sidebarIndicator(for tab: MainWindowTab) -> (color: Color, tooltip: String)? {
         switch tab {
+        case .overview:
+            if !viewModel.permissions.allRequiredGranted {
+                return (.orange, localized("Требуются разрешения macOS", "macOS permissions required"))
+            }
+            return nil
         case .filesAndVideo:
-            return viewModel.isRecordingMeeting ? .red : (viewModel.fileQueueTask != nil ? .blue : nil)
-        case .permissions:
-            return viewModel.permissions.allRequiredGranted ? nil : .orange
+            if viewModel.isRecordingMeeting {
+                return (.red, localized("Идёт запись созвона", "Recording meeting"))
+            }
+            if viewModel.fileQueueTask != nil {
+                return (SmoothSayTheme.brandEmerald, localized("Идёт расшифровка файлов", "Transcribing files"))
+            }
+            return nil
         case .models:
-            return viewModel.downloadedModelIDs.isEmpty ? .orange : nil
+            if viewModel.downloadedModelIDs.isEmpty {
+                return (.orange, localized("Нужно скачать модель Whisper", "Whisper model required"))
+            }
+            return nil
         default:
             return nil
         }
@@ -61,8 +95,6 @@ struct MainWindowView: View {
             OverviewSettingsView(viewModel: viewModel)
         case .filesAndVideo:
             FilesAndVideoView(viewModel: viewModel)
-        case .permissions:
-            PermissionsWizardView(viewModel: viewModel)
         case .models:
             ModelsSettingsView(viewModel: viewModel)
         case .settings:
@@ -71,8 +103,6 @@ struct MainWindowView: View {
             DictionaryAndHistoryView(viewModel: viewModel)
         case .updatesAndChangelog:
             UpdatesAndChangelogView(viewModel: viewModel)
-        case .about:
-            AboutView(uiLanguage: viewModel.uiLanguage)
         }
     }
 }
@@ -133,9 +163,9 @@ private struct OverviewSettingsView: View {
                     ? localized("Разрешён для локальной записи голоса", "Authorized for local voice capture")
                     : localized("Нужен для записи вашего голоса", "Required to record your voice"),
                 isComplete: viewModel.permissions.microphoneAuthorized,
-                actionTitle: localized("Настроить", "Fix in Permissions")
+                actionTitle: localized("Настроить", "Fix Permissions")
             ) {
-                viewModel.selectedTab = .permissions
+                viewModel.openPermissionsSheet()
             }
 
             ChecklistRow(
@@ -150,9 +180,9 @@ private struct OverviewSettingsView: View {
                         "Required for hotkey monitoring and pasting"
                     ),
                 isComplete: viewModel.permissions.accessibilityTrusted,
-                actionTitle: localized("Настроить", "Fix in Permissions")
+                actionTitle: localized("Настроить", "Fix Permissions")
             ) {
-                viewModel.selectedTab = .permissions
+                viewModel.openPermissionsSheet()
             }
 
             ChecklistRow(

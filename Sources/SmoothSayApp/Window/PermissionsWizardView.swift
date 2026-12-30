@@ -1,87 +1,82 @@
 import SwiftUI
 
-/// Step-by-step setup wizard for the two macOS permissions SmoothSay needs:
-/// Microphone and Accessibility.
+/// Modal setup wizard for macOS Microphone, Accessibility, and optional Screen Recording permissions.
 struct PermissionsWizardView: View {
     @Bindable var viewModel: AppViewModel
+    @Environment(\.dismiss) private var dismiss
 
     private func localized(_ ru: String, _ en: String) -> String {
         viewModel.uiLanguage.localized(ru, en)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                headerSection
-                reassuranceCard
-                microphoneStepCard
-                accessibilityStepCard
-                footerSection
+        VStack(spacing: 0) {
+            headerBar
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: SmoothSayTheme.sectionSpacing) {
+                    reassuranceBanner
+                    microphoneStepCard
+                    accessibilityStepCard
+                    screenRecordingStepCard
+                }
+                .padding(SmoothSayTheme.pagePadding)
             }
-            .padding(24)
+            Divider()
+            footerBar
         }
         .onAppear {
             viewModel.refreshPermissionsAndSyncMonitor()
         }
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(localized("Разрешения macOS", "Permissions"))
-                    .font(.title2.bold())
+    private var headerBar: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(localized("Разрешения macOS", "macOS Permissions"))
+                    .font(.title3.bold())
                 Text(
                     localized(
-                        "Выполните два простых шага, чтобы SmoothSay слышал голос и мог вставлять текст.",
-                        "Complete these two quick macOS steps so SmoothSay can hear your voice and insert text."
+                        "Два обязательных шага для диктовки и один опциональный для записи созвонов.",
+                        "Two required steps for dictation and one optional step for system audio meetings."
                     )
                 )
+                .font(.caption)
                 .foregroundStyle(.secondary)
             }
             Spacer()
             Button {
                 viewModel.refreshPermissionsAndSyncMonitor()
             } label: {
-                Label(localized("Обновить статус", "Refresh Status"), systemImage: "arrow.clockwise")
+                Label(localized("Обновить", "Refresh"), systemImage: "arrow.clockwise")
             }
+            .controlSize(.small)
         }
+        .padding(.horizontal, SmoothSayTheme.pagePadding)
+        .padding(.vertical, 14)
     }
 
-    private var reassuranceCard: some View {
-        HStack(alignment: .top, spacing: 12) {
+    private var reassuranceBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock.shield.fill")
-                .font(.title2)
-                .foregroundStyle(.green)
+                .font(.title3)
+                .foregroundStyle(SmoothSayTheme.brandEmerald)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(
-                    localized(
-                        "Нужны только Микрофон и Универсальный доступ",
-                        "Only Microphone and Accessibility are required"
-                    )
+            Text(
+                localized(
+                    "Вся обработка речи идёт 100% локально на вашем Mac. Доступ ко всему диску не требуется.",
+                    "All speech processing stays 100% local on your Mac. Full Disk Access is never needed."
                 )
-                .font(.headline)
-                Text(
-                    localized(
-                        "Для голосовой диктовки не нужен доступ ко всему диску или экрану. Запись экрана " +
-                        "запрашивается только по желанию для захвата системного звука созвонов. Вся обработка " +
-                        "идёт локально на вашем Mac.",
-                        "Dictation never needs Full Disk Access or Screen Recording (Screen Recording is only " +
-                        "requested optionally if you capture Mac system audio in Meeting Recorder). All speech " +
-                        "processing stays 100% local on your Mac."
-                    )
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            }
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.green.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.green.opacity(0.25), lineWidth: 1)
-        }
+        .background(
+            SmoothSayTheme.brandEmeraldSoft,
+            in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+        )
     }
 
     private var microphoneStepCard: some View {
@@ -89,25 +84,22 @@ struct PermissionsWizardView: View {
             stepLabel: localized("Шаг 1", "Step 1"),
             title: localized("Доступ к микрофону", "Microphone Access"),
             description: localized(
-                "Позволяет записывать ваш голос, когда вы удерживаете или нажимаете клавишу диктовки.",
+                "Позволяет записывать ваш голос при удержании или нажатии клавиши диктовки.",
                 "Lets SmoothSay capture audio when you hold or double-tap your dictation hotkey."
             ),
             isGranted: viewModel.permissions.microphoneAuthorized,
             statusLabel: viewModel.permissions.microphoneAuthorized
                 ? localized("Разрешено", "Granted")
-                : localized("Требуется доступ", "Action Needed")
+                : localized("Требуется", "Required")
         ) {
             HStack(spacing: 10) {
                 if !viewModel.permissions.microphoneAuthorized {
-                    Button(localized("Запросить доступ к микрофону", "Request Microphone Access")) {
-                        Task {
-                            await viewModel.resolveMicrophonePermission()
-                        }
+                    Button(localized("Запросить доступ", "Request Access")) {
+                        Task { await viewModel.resolveMicrophonePermission() }
                     }
                     .buttonStyle(.borderedProminent)
                 }
-
-                Button(localized("Открыть настройки Микрофона", "Open Microphone Settings")) {
+                Button(localized("Настройки Микрофона", "Microphone Settings")) {
                     viewModel.permissions.openMicrophoneSettings()
                 }
             }
@@ -115,36 +107,42 @@ struct PermissionsWizardView: View {
     }
 
     private var accessibilityStepCard: some View {
-        PermissionStepCard(
+        let granted = viewModel.permissions.accessibilityTrusted
+        return PermissionStepCard(
             stepLabel: localized("Шаг 2", "Step 2"),
             title: localized("Универсальный доступ", "Accessibility Access"),
             description: localized(
-                "Позволяет отслеживать клавишу диктовки в любых программах и вставлять текст в место курсора.",
-                "Lets SmoothSay listen for your global hotkey across apps and paste text at your cursor."
+                "Нужен для отслеживания клавиши диктовки в любых программах и вставки текста.",
+                "Required to listen for your global hotkey across apps and insert text at your cursor."
             ),
-            isGranted: viewModel.permissions.accessibilityTrusted,
-            statusLabel: viewModel.permissions.accessibilityTrusted
+            isGranted: granted,
+            statusLabel: granted
                 ? localized("Разрешено", "Granted")
-                : localized("Требуется доступ", "Action Needed")
+                : localized("Требуется", "Required")
         ) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Button(localized("Открыть настройки Универсального доступа", "Open Accessibility Settings")) {
-                        viewModel.permissions.openAccessibilitySettings()
+                    if granted {
+                        Button(localized("Настройки Универсального доступа", "Accessibility Settings")) {
+                            viewModel.permissions.openAccessibilitySettings()
+                        }
+                    } else {
+                        Button(localized("Открыть Универсальный доступ", "Open Accessibility Settings")) {
+                            viewModel.permissions.openAccessibilitySettings()
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
 
-                    Button(localized("Показать SmoothSay в Finder", "Reveal SmoothSay in Finder")) {
+                    Button(localized("Показать в Finder", "Reveal in Finder")) {
                         viewModel.permissions.revealAppInFinder()
                     }
                 }
-
                 Text(
                     localized(
-                        "Включите SmoothSay в списке Универсального доступа. Если приложение уже в списке, " +
-                        "но не срабатывает после обновления — удалите его кнопкой «−» и перетащите из Finder.",
-                        "Enable SmoothSay in Accessibility settings. If it is already listed after an update " +
-                        "but does not work, remove it with − and drag it back from Finder."
+                        "Если SmoothSay уже в списке после обновления, но не срабатывает — удалите его " +
+                        "кнопкой «−» и перетащите из Finder.",
+                        "If SmoothSay is already listed after an update but doesn't trigger, remove it " +
+                        "with − and drag it back from Finder."
                     )
                 )
                 .font(.caption)
@@ -153,31 +151,59 @@ struct PermissionsWizardView: View {
         }
     }
 
-    private var footerSection: some View {
-        Group {
+    private var screenRecordingStepCard: some View {
+        let granted = viewModel.permissions.screenRecordingAuthorized
+        return PermissionStepCard(
+            stepLabel: localized("Опционально", "Optional"),
+            title: localized("Запись экрана и системного звука", "Screen & System Audio Recording"),
+            description: localized(
+                "Нужно только для захвата голосов собеседников в Zoom, Meet или Telegram в «Записи созвонов».",
+                "Only needed if you want Meeting Recorder to capture system audio from Zoom, Meet, or YouTube."
+            ),
+            isGranted: granted,
+            statusLabel: granted
+                ? localized("Разрешено", "Granted")
+                : localized("Не настроено", "Not Configured"),
+            isOptional: true
+        ) {
+            Button(localized("Открыть Запись экрана", "Open Screen Recording Settings")) {
+                viewModel.permissions.openScreenRecordingSettings()
+            }
+        }
+    }
+
+    private var footerBar: some View {
+        HStack {
             if viewModel.permissions.allRequiredGranted {
                 Label(
                     localized(
-                        "Оба разрешения выданы. Нажмите или удерживайте \(viewModel.hotkeyDisplayName) для диктовки.",
-                        "Both permissions are granted. SmoothSay is ready for \(viewModel.hotkeyDisplayName)."
+                        "Готово! Удерживайте \(viewModel.hotkeyDisplayName) для диктовки.",
+                        "All set! Hold \(viewModel.hotkeyDisplayName) to dictate."
                     ),
                     systemImage: "checkmark.circle.fill"
                 )
                 .font(.callout.weight(.medium))
-                .foregroundStyle(.green)
+                .foregroundStyle(SmoothSayTheme.brandEmerald)
             } else {
                 Label(
                     localized(
-                        "Статус обновится автоматически сразу после выдачи разрешений в Системных настройках.",
-                        "Status updates automatically as soon as you approve each permission in System Settings."
+                        "Статус обновляется автоматически после выдачи прав.",
+                        "Status updates automatically once approved in System Settings."
                     ),
                     systemImage: "clock.arrow.circlepath"
                 )
-                .font(.callout)
+                .font(.caption)
                 .foregroundStyle(.secondary)
             }
+            Spacer()
+            Button(localized("Готово", "Done")) {
+                dismiss()
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(.top, 4)
+        .padding(.horizontal, SmoothSayTheme.pagePadding)
+        .padding(.vertical, 12)
     }
 }
 
@@ -190,68 +216,33 @@ private struct PermissionStepCard<Actions: View>: View {
     var isOptional = false
     @ViewBuilder let actions: () -> Actions
 
-    private var badgeIcon: String {
-        if isGranted {
-            return "checkmark.circle.fill"
-        }
-        return isOptional ? "waveform" : "exclamationmark.circle.fill"
-    }
-
-    private var badgeTint: Color {
-        if isGranted {
-            return .green
-        }
+    private var pillTint: Color {
+        if isGranted { return SmoothSayTheme.brandEmerald }
         return isOptional ? .secondary : .orange
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text(stepLabel)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.secondary.opacity(0.14), in: Capsule())
-
-                Text(title)
-                    .font(.headline)
-
-                Spacer()
-
-                StatusBadge(
-                    label: statusLabel,
-                    systemImage: badgeIcon,
-                    tint: badgeTint
-                )
-            }
-
-            Text(description)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            actions()
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        }
+    private var pillIcon: String {
+        if isGranted { return "checkmark.circle.fill" }
+        return isOptional ? "waveform" : "exclamationmark.circle.fill"
     }
-}
-
-struct StatusBadge: View {
-    let label: String
-    let systemImage: String
-    let tint: Color
 
     var body: some View {
-        Label(label, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(tint.opacity(0.12), in: Capsule())
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    StatusPill(stepLabel, tint: .secondary)
+                    Text(title)
+                        .font(.headline)
+                    Spacer()
+                    StatusPill(statusLabel, tint: pillTint, systemImage: pillIcon)
+                }
+
+                Text(description)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                actions()
+            }
+        }
     }
 }

@@ -69,4 +69,17 @@ extension AppViewModel {
         case .idle, .transcribing, .polishing, .awaitingReview, .inserting, .done: return "waveform"
         }
     }
+
+    func openPermissionsSheet() {
+        refreshPermissionsAndSyncMonitor()
+        isShowingPermissionsSheet = true
+    }
+
+    func previewHUDOnScreen() {
+        hudPanel.uiLanguage = uiLanguage
+        hudPanel.animationStyle = hudAnimationStyle
+        hudPanel.hudPosition = hudPosition
+        hudPanel.showRecordingTimer = showRecordingTimer
+        hudPanel.showPreviewOnScreen()
+    }
 }

@@ -62,7 +62,8 @@ extension AppViewModel {
 
         if didUpdateVersion {
             if !permissions.allRequiredGranted {
-                requestAutoOpenMainWindow(on: .permissions)
+                isShowingPermissionsSheet = true
+                requestAutoOpenMainWindow(on: .overview)
             } else {
                 requestAutoOpenMainWindow(on: .updatesAndChangelog)
             }
@@ -71,7 +72,8 @@ extension AppViewModel {
         }
 
         if !permissions.allRequiredGranted {
-            requestAutoOpenMainWindow(on: .permissions)
+            isShowingPermissionsSheet = true
+            requestAutoOpenMainWindow(on: .overview)
         } else if downloadedModelIDs.isEmpty {
             requestAutoOpenMainWindow(on: .models)
         } else if case .translocatedOrReadOnly = bundleInstallState {
