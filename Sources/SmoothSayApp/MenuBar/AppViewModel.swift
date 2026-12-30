@@ -105,7 +105,11 @@ final class AppViewModel {
         }
     }
 
-    var launchAtLoginEnabled = false
+    var translationMode: TranslationMode {
+        didSet { if translationMode != oldValue { persistTranslationMode() } }
+    }
+
+    var launchAtLoginEnabled = LaunchAtLoginController.isEnabled
     var launchAtLoginError: String?
 
     var isEnabled: Bool {
@@ -244,7 +248,7 @@ final class AppViewModel {
         self.hudAnimationStyle = startup.hudAnimationStyle; self.hudPosition = startup.hudPosition
         self.showRecordingTimer = startup.showRecordingTimer
         self.duckAudioWhileDictating = startup.duckAudioWhileDictating
-        self.aiTone = startup.aiTone; self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+        self.aiTone = startup.aiTone; self.translationMode = startup.translationMode
         self.watchFolderPath = startup.watchFolderPath; self.watchFolderEnabled = startup.watchFolderEnabled
         self.watchFolderExportFormat = startup.watchFolderExportFormat
         self.availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
@@ -276,7 +280,8 @@ final class AppViewModel {
         let proc = Self.buildPostProcessor(settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock)
         self.orchestrator = Self.makeOrchestrator(config: OrchestratorWiringConfig(
             whisper: whisper, languageLock: langLock, microphoneUIDLock: micLock,
-            postProcessor: proc, mode: startup.ai.mode, historyStore: storeResult.store
+            postProcessor: proc, mode: startup.ai.mode,
+            translationMode: startup.translationMode, historyStore: storeResult.store
         ))
         self.hudPanel = FloatingHUDPanel()
         self.meetingRecorder = MeetingRecorder(inputDeviceUIDProvider: { micLock.withLock { $0 } })

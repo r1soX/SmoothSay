@@ -24,6 +24,7 @@ public actor DictationOrchestrator {
     var contextProvider: @Sendable () -> STTContext
     var postProcessor: (any PostProcessorAdapter)?
     var mode: PostProcessingMode
+    var translationMode: TranslationMode
     let dictionaryProvider: (@Sendable () async -> [DictionaryEntry])?
     let historyStore: DictionaryAndHistoryStore?
     let livePreviewInterval: TimeInterval?
@@ -52,6 +53,7 @@ public actor DictationOrchestrator {
         contextProvider: @escaping @Sendable () -> STTContext = { STTContext() },
         postProcessor: (any PostProcessorAdapter)? = nil,
         mode: PostProcessingMode = .autoRaw,
+        translationMode: TranslationMode = .off,
         dictionaryProvider: (@Sendable () async -> [DictionaryEntry])? = nil,
         historyStore: DictionaryAndHistoryStore? = nil,
         livePreviewInterval: TimeInterval? = nil,
@@ -64,6 +66,7 @@ public actor DictationOrchestrator {
         self.contextProvider = contextProvider
         self.postProcessor = postProcessor
         self.mode = mode
+        self.translationMode = translationMode
         self.dictionaryProvider = dictionaryProvider
         self.historyStore = historyStore
         self.livePreviewInterval = livePreviewInterval
@@ -96,6 +99,11 @@ public actor DictationOrchestrator {
     /// Updates the post-processing mode used for subsequent dictation runs.
     public func updateMode(_ mode: PostProcessingMode) {
         self.mode = mode
+    }
+
+    /// Updates the automatic RU<->EN translation mode used for subsequent dictation runs.
+    public func updateTranslationMode(_ translationMode: TranslationMode) {
+        self.translationMode = translationMode
     }
 
     /// Dispatches a recognized ``HotkeyAction`` into the dictation pipeline.

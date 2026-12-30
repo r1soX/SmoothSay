@@ -8,10 +8,19 @@ struct OrchestratorWiringConfig {
     let microphoneUIDLock: OSAllocatedUnfairLock<String?>
     let postProcessor: (any PostProcessorAdapter)?
     let mode: PostProcessingMode
+    let translationMode: TranslationMode
     let historyStore: DictionaryAndHistoryStore?
 }
 
 extension AppViewModel {
+    func persistTranslationMode() {
+        let updatedMode = translationMode
+        AppSettingsStore.saveTranslationMode(updatedMode, to: userDefaults)
+        Task { [orchestrator] in
+            await orchestrator.updateTranslationMode(updatedMode)
+        }
+    }
+
     static func makeOrchestrator(config: OrchestratorWiringConfig) -> DictationOrchestrator {
         let languageLock = config.languageLock
         let microphoneUIDLock = config.microphoneUIDLock
@@ -26,6 +35,7 @@ extension AppViewModel {
             contextProvider: { STTContext(languageHint: languageLock.withLock { $0.sttLanguageHint }) },
             postProcessor: config.postProcessor,
             mode: config.mode,
+            translationMode: config.translationMode,
             historyStore: config.historyStore,
             livePreviewInterval: nil,
             liveCaptionAdapter: nil

@@ -50,6 +50,7 @@ final class FloatingHUDPanel: NSPanel {
 
     var onChooseRaw: (@MainActor () -> Void)?
     var onChooseAI: (@MainActor () -> Void)?
+    var onChooseTranslate: (@MainActor () -> Void)?
     var onCancel: (@MainActor () -> Void)?
 
     private var currentState: DictationState = .idle
@@ -99,9 +100,9 @@ final class FloatingHUDPanel: NSPanel {
 
         let needsLayout = !isVisible || previousKind != newKind || textChanged
         if needsLayout {
-            let measured = hostingController.sizeThatFits(in: CGSize(width: 380, height: 240))
+            let measured = hostingController.sizeThatFits(in: CGSize(width: 420, height: 240))
             let size = NSSize(
-                width: min(380, max(120, ceil(measured.width))),
+                width: min(420, max(120, ceil(measured.width))),
                 height: max(38, ceil(measured.height))
             )
             if let origin = targetOrigin(for: size) {
@@ -133,6 +134,7 @@ final class FloatingHUDPanel: NSPanel {
             recordingStartedAt: recordingStartedAt,
             onChooseRaw: { [weak self] in self?.onChooseRaw?() },
             onChooseAI: { [weak self] in self?.onChooseAI?() },
+            onChooseTranslate: { [weak self] in self?.onChooseTranslate?() },
             onCancel: { [weak self] in self?.onCancel?() }
         )
     }

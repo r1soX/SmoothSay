@@ -307,4 +307,46 @@ struct LLMAdapterTests {
 
         #expect(transport.requests.isEmpty)
     }
+
+    @Test("TranslationMode detects RU <-> EN direction and OpenAICompatibleLLMAdapter translates text")
+    func translationDirectionAndAdapter() async throws {
+        #expect(TranslationMode.suggestedTarget(for: "Привет, проверь pull request") == .toEnglish)
+        #expect(TranslationMode.suggestedTarget(for: "Hey team, let's ship it today") == .toRussian)
+        #expect(TranslationMode.suggestedTarget(for: "12345") == .toRussian)
+
+        let entry = try #require(DictionaryEntry(term: "SmoothSay"))
+        let enPrompt = PromptProfiles.translationSystemPrompt(
+            target: .toEnglish,
+            category: .messenger,
+            dictionary: [entry],
+            tone: .concise
+        )
+        #expect(enPrompt.contains("natural, idiomatic English"))
+        #expect(enPrompt.contains("SmoothSay"))
+
+        let ruPrompt = PromptProfiles.translationSystemPrompt(
+            target: .toRussian,
+            category: .email,
+            tone: .professional
+        )
+        #expect(ruPrompt.contains("natural, idiomatic Russian"))
+
+        let transport = MockLLMHTTPTransport()
+        try transport.enqueue(
+            .success(HTTPResponse(statusCode: 200, data: makeChatCompletionJSON(content: "Let's ship it today.")))
+        )
+        let adapter = OpenAICompatibleLLMAdapter(
+            baseURL: URL(string: "http://127.0.0.1:11434/v1")!,
+            model: "qwen2.5:3b",
+            transport: transport
+        )
+        let result = try await adapter.translate(
+            "Давай зальём сегодня",
+            target: .toEnglish,
+            context: AppContext(bundleIdentifier: "com.tinyspeck.slackmacgap", appName: "Slack"),
+            dictionary: []
+        )
+        #expect(result == "Let's ship it today.")
+        #expect(transport.requests.count == 1)
+    }
 }

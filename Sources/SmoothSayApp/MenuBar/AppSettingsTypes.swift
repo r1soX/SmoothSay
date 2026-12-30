@@ -25,6 +25,7 @@ struct StartupAppSettings: Sendable {
     let showRecordingTimer: Bool
     let duckAudioWhileDictating: Bool
     let aiTone: PostProcessingTone
+    let translationMode: TranslationMode
     let watchFolderPath: String?
     let watchFolderEnabled: Bool
     let watchFolderExportFormat: TranscriptExportFormat
@@ -58,6 +59,7 @@ enum AppSettingsStore {
         static let showRecordingTimer = "smoothsay.showRecordingTimer"
         static let duckAudioWhileDictating = "smoothsay.duckAudioWhileDictating"
         static let aiTone = "smoothsay.aiTone"
+        static let translationMode = "smoothsay.translationMode"
         static let watchFolderPath = "smoothsay.watchFolderPath"
         static let watchFolderEnabled = "smoothsay.watchFolderEnabled"
         static let watchFolderExportFormat = "smoothsay.watchFolderExportFormat"
@@ -194,6 +196,14 @@ enum AppSettingsStore {
         defaults.set(tone.rawValue, forKey: Key.aiTone)
     }
 
+    static func loadTranslationMode(from defaults: UserDefaults) -> TranslationMode {
+        defaults.string(forKey: Key.translationMode).flatMap(TranslationMode.init(rawValue:)) ?? .off
+    }
+
+    static func saveTranslationMode(_ mode: TranslationMode, to defaults: UserDefaults) {
+        defaults.set(mode.rawValue, forKey: Key.translationMode)
+    }
+
     static func loadIsEnabled(from defaults: UserDefaults) -> Bool {
         defaults.object(forKey: Key.isEnabled) as? Bool ?? true
     }
@@ -314,6 +324,7 @@ enum AppSettingsStore {
             showRecordingTimer: loadShowRecordingTimer(from: defaults),
             duckAudioWhileDictating: loadDuckAudioWhileDictating(from: defaults),
             aiTone: loadAITone(from: defaults),
+            translationMode: loadTranslationMode(from: defaults),
             watchFolderPath: loadWatchFolderPath(from: defaults),
             watchFolderEnabled: loadWatchFolderEnabled(from: defaults),
             watchFolderExportFormat: loadWatchFolderExportFormat(from: defaults),

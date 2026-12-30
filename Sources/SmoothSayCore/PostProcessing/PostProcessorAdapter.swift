@@ -8,11 +8,29 @@ public protocol PostProcessorAdapter: Sendable {
         dictionary: [DictionaryEntry]
     ) async throws -> String
 
+    /// Translates `rawText` into the target language (`toEnglish` / `toRussian`).
+    func translate(
+        _ rawText: String,
+        target: TranslationMode,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String
+
     /// Optional best-effort warmup hook called before processing begins (e.g. while recording).
     func prewarm() async
 }
 
 public extension PostProcessorAdapter {
+    func translate(
+        _ rawText: String,
+        target: TranslationMode,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try Task.checkCancellation()
+        return rawText
+    }
+
     func prewarm() async {}
 }
 

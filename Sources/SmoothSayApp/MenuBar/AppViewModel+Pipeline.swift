@@ -10,6 +10,9 @@ extension AppViewModel {
         hudPanel.onChooseAI = { [weak self] in
             Task { @MainActor [weak self] in await self?.chooseAIFromHUD() }
         }
+        hudPanel.onChooseTranslate = { [weak self] in
+            Task { @MainActor [weak self] in await self?.chooseTranslateFromHUD() }
+        }
         hudPanel.onCancel = { [weak self] in
             Task { @MainActor [weak self] in await self?.cancelFromHUD() }
         }
@@ -205,6 +208,10 @@ extension AppViewModel {
 
     func chooseAIFromHUD() async {
         await orchestrator.chooseAI()
+    }
+
+    func chooseTranslateFromHUD() async {
+        await orchestrator.chooseTranslate()
     }
 
     func cancelFromHUD() async {
