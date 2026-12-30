@@ -30,6 +30,9 @@
 
 Most macOS dictation tools either lock basic features behind **$15–30/mo subscriptions**, upload your private voice to the cloud, or force you to configure local servers by hand. **SmoothSay** gives you a native SwiftUI voice workspace that runs **100% locally on your Mac**:
 
+> **🚀 Dual Local STT Engines: `whisper.cpp` Metal + `TinyASR` (38 MB · 60× Real-Time CPU)**  
+> Pick **`TinyASR Ultra-Fast (EN / RU / UK)`** (Telegram's open-source INT4 Zipformer, Apache-2.0) for ~120 ms dictations, ~38 MB download, and 3× lower RAM on 8 GB Macs — or switch in 1 click to **`Whisper Large v3 Turbo`** on Apple Silicon Metal for maximum accuracy in heavy noise and mixed languages.
+
 > **⚡ Inline Voice Command Mode (Edit Any Text With Your Voice)**  
 > Highlight any text in Mail, Telegram, Slack, Notion, or Xcode → hold your hotkey → say *"Make this shorter and more polite"*, *"Translate to English"*, or *"Format as bullet points"*. Local AI transforms and replaces your selection in-place — **zero cloud, zero copy-pasting**.
 
@@ -42,7 +45,7 @@ Most macOS dictation tools either lock basic features behind **$15–30/mo subsc
 
 | Capability | SmoothSay | Wispr Flow / Superwhisper / MacWhisper Pro |
 | :--- | :---: | :---: |
-| **Offline `whisper.cpp` Metal STT (`Large v3 Turbo`)** | Free & Unlimited | Paid Pro / Subscription |
+| **Offline Dual-Engine STT (`whisper.cpp` Metal + `TinyASR` 38 MB CPU)** | Free & Unlimited | Paid Pro / Subscription |
 | **⚡ Inline Voice Command Editing (Anywhere on macOS)** | **100% Offline & Free** | Cloud-only / $15+/mo |
 | **🎙️ Dual-Track Meeting Recorder (`[You]` / `[Other]`)** | **Included (No Drivers/Bots)** | $15–30/mo or Pro Tier |
 | **1-Click Local AI Editor (`Qwen2.5` via `llama.cpp`)** | **Included (Zero Setup)** | BYO API / Paid |
@@ -76,7 +79,10 @@ Most macOS dictation tools either lock basic features behind **$15–30/mo subsc
 ## Core Capabilities
 
 ### 🎙️ Instant Global Dictation & Voice Commands
-- **Apple Silicon Metal Acceleration:** Local `whisper.cpp` with `flash_attn` and dynamic `audio_ctx` (`Large v3 Turbo`, `Medium`, `Small`, `Base`) supporting automatic RU+EN code-switching or single-language focus.
+- **Two Local STT Engines (1-Click Switch):**
+  - **`TinyASR Ultra-Fast` (EN / RU / UK, ~38 MB):** Telegram's Apache-2.0 INT4 Zipformer running purely on Apple Silicon CPU (~60× real-time, ~120 ms per phrase, 3× less RAM) with automatic language detection (`TinyLID`), dictionary context biasing, and timestamps.
+  - **`whisper.cpp` Metal (`Large v3 Turbo`, `Medium`, `Small`, `Base`):** GPU-accelerated with `flash_attn` and dynamic `audio_ctx` for maximum accuracy in noisy rooms and heavy RU+EN code-switching.
+  - Switching engines automatically unloads the inactive one from RAM.
 - **Inline Voice Command Mode:** Select text in any macOS app, hold your hotkey, and speak an editing instruction — local AI rewrites and replaces the selection in-place (and preserves your original text if AI is unavailable).
 - **Flexible Hotkeys:** Hold or double-tap `Right Option`, `Left Option`, `Fn / 🌐`, standalone `F1`–`F12`, or any custom modifier shortcut (`⌥ Space`, `⌘ ⇧ D`).
 - **Safe Clipboard & Audio Comfort:** Preserves multi-UTI clipboard items (images, rich text), falls back automatically when Bluetooth headphones disconnect, and ducks music/video volume while dictating.
@@ -87,7 +93,7 @@ Most macOS dictation tools either lock basic features behind **$15–30/mo subsc
 - **Bilingual Live UI:** Instant Russian ↔ English switching across every screen, menu bar item, HUD badge, and Version History without restarting.
 
 ### ✨ 1-Click Local AI & Offline Translation
-- **Unified Models & AI Hub:** Download, switch (`Qwen2.5 1.5B` Fast / `3B` Accurate), inspect total disk usage, reveal files in Finder, and manage both Whisper and Local LLM models in one place.
+- **Unified Models & AI Hub:** Download, switch (`Whisper`, `TinyASR 38 MB`, and `Qwen2.5 1.5B` Fast / `3B` Accurate), inspect total disk usage, reveal files in Finder, and manage all local speech and LLM models in one place.
 - **Smart Per-App AI Style (`Auto`):** Automatically uses *Professional* in Mail, *Concise* in IDEs/Terminal, and *Natural* in Messengers — or pick your own fixed style.
 - **Offline RU ↔ EN Translation:** Speak in Russian and get idiomatic English (or vice versa) with one click in the HUD or hands-free via Auto-Translate.
 - **8 GB Mac Friendly:** Tuned `llama-server` flags (`--flash-attn`, `q8_0` KV cache) and automatic idle RAM unloading (90s on 8 GB Macs).
@@ -119,7 +125,7 @@ brew install --cask smoothsay
 1. Download the latest `SmoothSay-<version>-arm64.dmg` from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
 2. Drag **SmoothSay.app** into `/Applications` and launch it.
 3. Complete the quick Permissions sheet (**Microphone** + **Accessibility**; optional **Screen Recording** for Meeting Recorder system audio).
-4. Download `Large v3 Turbo (Q5_0)` in **Models & AI**.
+4. Download **`TinyASR Ultra-Fast (38 MB)`** or **`Large v3 Turbo (Q5_0)`** in **Models & AI**.
 
 <details>
 <summary><b>First launch note (free open-source ad-hoc builds)</b></summary>
@@ -137,7 +143,7 @@ Because SmoothSay is distributed as a free open-source app without a paid Apple 
 
 ## Privacy & Security
 
-- **100% Local Processing:** Speech recognition (`whisper.cpp`), local AI (`llama-server` on loopback with per-launch random `--api-key`), dictionary, and SQLite history stay strictly on your Mac.
+- **100% Local Processing:** Speech recognition (`whisper.cpp` & `TinyASR`), local AI (`llama-server` on loopback with per-launch random `--api-key`), dictionary, and SQLite history stay strictly on your Mac.
 - **Signed Sparkle 2 Updates:** Every release archive is verified with an **EdDSA** signature before installation, with optional **Beta** channel previews and one-click **Rollback to Stable**.
 - **Minimal Permissions:** Only **Microphone** and **Accessibility** are required for dictation (plus optional **Screen & System Audio Recording** for Meeting Recorder).
 
@@ -152,13 +158,13 @@ brew install xcodegen swiftlint
 # Generate Xcode project
 xcodegen generate && open SmoothSay.xcodeproj
 
-# Run strict linting, 108 Swift unit tests, and release script tests
+# Run strict linting, 123 Swift unit tests, and release script tests
 swiftlint lint --strict
 swift test
 python3 -m unittest discover -s scripts/release/tests -v
 ```
 
-- `Sources/SmoothSayCore/` — Pure Swift 6 core package (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`) with **108 unit tests**.
+- `Sources/SmoothSayCore/` — Pure Swift 6 core package (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`) with **123 unit tests**.
 - `Sources/SmoothSayApp/` — Native macOS SwiftUI + AppKit app (`DesignSystem`, `MenuBar`, `HUD`, `Permissions`, `Window`, `Updates`).
 
 ---
