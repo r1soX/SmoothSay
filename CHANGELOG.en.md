@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
 ### Fixed
 - **Recording Timer in Floating HUD:** Fixed the HUD capsule width calculation during recording so the elapsed timer (`0:00`) is always fully visible and never clipped.
 - **English Online Release Notes:** Added a dedicated `releases.en.json` feed so even newly published updates appear in English inside Version History when the interface is set to English.
