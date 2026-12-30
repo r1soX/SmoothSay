@@ -21,22 +21,7 @@ extension AppViewModel {
     }
 
     var hotkeyDisplayName: String {
-        switch hotkeyConfig.trigger {
-        case .rightOption:
-            return uiLanguage.localized("Правый Option (⌥)", "Right Option")
-        case .leftOption:
-            return uiLanguage.localized("Левый Option (⌥)", "Left Option")
-        case .fn:
-            return "Fn (🌐)"
-        case let .custom(keyCode, modifiers):
-            let modifierNames: [(HotkeyModifiers, String)] = [
-                (.control, "Control"), (.option, "Option"),
-                (.shift, "Shift"), (.command, "Command"), (.fn, "Fn")
-            ]
-            let parts = modifierNames.compactMap { modifiers.contains($0.0) ? $0.1 : nil }
-            let keyLabel = uiLanguage.localized("Клавиша \(keyCode)", "Key \(keyCode)")
-            return (parts + [keyLabel]).joined(separator: " + ")
-        }
+        HotkeyDisplayFormatter.describe(hotkeyConfig.trigger, in: uiLanguage)
     }
 
     var statusText: String {

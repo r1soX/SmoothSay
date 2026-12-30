@@ -88,3 +88,31 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
         }
     }
 }
+
+/// Supported language hint options for local Whisper dictation.
+enum DictationLanguage: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case russian = "ru"
+    case english = "en"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        displayName(in: .english)
+    }
+
+    func displayName(in uiLanguage: AppInterfaceLanguage) -> String {
+        switch self {
+        case .auto:
+            return uiLanguage.localized("Авто (RU + EN)", "Auto (RU + EN)")
+        case .russian:
+            return uiLanguage.localized("Русский", "Russian")
+        case .english:
+            return uiLanguage.localized("Английский", "English")
+        }
+    }
+
+    var sttLanguageHint: String {
+        rawValue
+    }
+}

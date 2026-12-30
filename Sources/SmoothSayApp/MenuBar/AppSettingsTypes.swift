@@ -1,34 +1,6 @@
 import Foundation
 import SmoothSayCore
 
-/// Supported language hint options for local Whisper dictation.
-enum DictationLanguage: String, CaseIterable, Identifiable, Sendable {
-    case auto
-    case russian = "ru"
-    case english = "en"
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        displayName(in: .english)
-    }
-
-    func displayName(in uiLanguage: AppInterfaceLanguage) -> String {
-        switch self {
-        case .auto:
-            return uiLanguage.localized("Авто (RU + EN)", "Auto (RU + EN)")
-        case .russian:
-            return uiLanguage.localized("Русский", "Russian")
-        case .english:
-            return uiLanguage.localized("Английский", "English")
-        }
-    }
-
-    var sttLanguageHint: String {
-        rawValue
-    }
-}
-
 /// Value type grouping all non-secret AI post-processing configuration persisted in `UserDefaults`.
 struct AISettingsConfig: Equatable, Sendable {
     var mode: PostProcessingMode
@@ -53,6 +25,9 @@ struct StartupAppSettings: Sendable {
     let showRecordingTimer: Bool
     let duckAudioWhileDictating: Bool
     let aiTone: PostProcessingTone
+    let watchFolderPath: String?
+    let watchFolderEnabled: Bool
+    let watchFolderExportFormat: TranscriptExportFormat
     let isEnabled: Bool
     let ai: AISettingsConfig
 }
@@ -83,6 +58,9 @@ enum AppSettingsStore {
         static let showRecordingTimer = "smoothsay.showRecordingTimer"
         static let duckAudioWhileDictating = "smoothsay.duckAudioWhileDictating"
         static let aiTone = "smoothsay.aiTone"
+        static let watchFolderPath = "smoothsay.watchFolderPath"
+        static let watchFolderEnabled = "smoothsay.watchFolderEnabled"
+        static let watchFolderExportFormat = "smoothsay.watchFolderExportFormat"
         static let isEnabled = "smoothsay.isEnabled"
         static let postProcessingMode = "smoothsay.postProcessingMode"
         static let llmProviderKind = "smoothsay.llmProviderKind"
@@ -336,6 +314,9 @@ enum AppSettingsStore {
             showRecordingTimer: loadShowRecordingTimer(from: defaults),
             duckAudioWhileDictating: loadDuckAudioWhileDictating(from: defaults),
             aiTone: loadAITone(from: defaults),
+            watchFolderPath: loadWatchFolderPath(from: defaults),
+            watchFolderEnabled: loadWatchFolderEnabled(from: defaults),
+            watchFolderExportFormat: loadWatchFolderExportFormat(from: defaults),
             isEnabled: loadIsEnabled(from: defaults),
             ai: loadAISettings(from: defaults)
         )
@@ -367,5 +348,35 @@ extension AppSettingsStore {
 
     static func saveAutomaticallyChecksForUpdates(_ enabled: Bool, to defaults: UserDefaults) {
         defaults.set(enabled, forKey: Key.automaticallyChecksForUpdates)
+    }
+
+    static func loadWatchFolderPath(from defaults: UserDefaults) -> String? {
+        let value = defaults.string(forKey: Key.watchFolderPath)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    static func saveWatchFolderPath(_ path: String?, to defaults: UserDefaults) {
+        if let path, !path.isEmpty {
+            defaults.set(path, forKey: Key.watchFolderPath)
+        } else {
+            defaults.removeObject(forKey: Key.watchFolderPath)
+        }
+    }
+
+    static func loadWatchFolderEnabled(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Key.watchFolderEnabled) as? Bool ?? false
+    }
+
+    static func saveWatchFolderEnabled(_ enabled: Bool, to defaults: UserDefaults) {
+        defaults.set(enabled, forKey: Key.watchFolderEnabled)
+    }
+
+    static func loadWatchFolderExportFormat(from defaults: UserDefaults) -> TranscriptExportFormat {
+        defaults.string(forKey: Key.watchFolderExportFormat)
+            .flatMap(TranscriptExportFormat.init(rawValue:)) ?? .txt
+    }
+
+    static func saveWatchFolderExportFormat(_ format: TranscriptExportFormat, to defaults: UserDefaults) {
+        defaults.set(format.rawValue, forKey: Key.watchFolderExportFormat)
     }
 }
