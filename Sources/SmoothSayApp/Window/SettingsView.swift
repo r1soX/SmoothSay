@@ -39,6 +39,7 @@ struct SettingsView: View {
                 interfaceLanguageSection
                 hotkeySection
                 speechLanguageSection
+                liveCaptionsSection
                 activationSection
             }
             .padding(24)
@@ -133,6 +134,38 @@ struct SettingsView: View {
                     "Выбор одного языка повышает точность, если вы диктуете только на нём.",
                     "\"Auto (RU + EN)\" handles mixed Russian and English speech seamlessly. " +
                     "Selecting a single language focuses Whisper when dictating only in that language."
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var liveCaptionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(localized("Живые субтитры в HUD", "Live HUD Captions"))
+                .font(.headline)
+
+            Picker(
+                localized("Живые субтитры", "Live Captions"),
+                selection: $viewModel.liveCaptionMode
+            ) {
+                ForEach(LiveCaptionMode.allCases) { mode in
+                    Text(mode.displayName(in: viewModel.uiLanguage)).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+
+            Text(
+                localized(
+                    "Язык быстрого пословного предпросмотра во время записи " +
+                    "(не влияет на финальное распознавание Whisper).",
+                    "Language for instant word-by-word preview while speaking " +
+                    "(does not affect final Whisper transcription)."
                 )
             )
             .font(.caption)

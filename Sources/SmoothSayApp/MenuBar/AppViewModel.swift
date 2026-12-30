@@ -78,6 +78,15 @@ final class AppViewModel {
         }
     }
 
+    var liveCaptionMode: LiveCaptionMode {
+        didSet {
+            guard liveCaptionMode != oldValue else { return }
+            let updatedMode = liveCaptionMode
+            AppSettingsStore.saveLiveCaptionMode(updatedMode, to: userDefaults)
+            liveCaptionModeLock.withLock { $0 = updatedMode }
+        }
+    }
+
     var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
@@ -127,6 +136,7 @@ final class AppViewModel {
     let userDefaults: UserDefaults
     private let selectedModelLock: OSAllocatedUnfairLock<String>
     private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
+    private let liveCaptionModeLock: OSAllocatedUnfairLock<LiveCaptionMode>
     let selectedLLMModelLock: OSAllocatedUnfairLock<String>
     let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
     private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
@@ -163,6 +173,7 @@ final class AppViewModel {
         self.hotkeyConfig = startup.hotkey
         self.selectedModelID = startup.modelID
         self.selectedLanguage = startup.language
+        self.liveCaptionMode = startup.liveCaptionMode
         self.isEnabled = startup.isEnabled
         self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
@@ -170,18 +181,16 @@ final class AppViewModel {
 
         let modelLock = OSAllocatedUnfairLock(initialState: startup.modelID)
         let langLock = OSAllocatedUnfairLock(initialState: startup.language)
+        let captionLock = OSAllocatedUnfairLock(initialState: startup.liveCaptionMode)
         let llmLock = OSAllocatedUnfairLock(initialState: startup.ai.selectedLLMModelID)
         let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
         let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
-        self.selectedModelLock = modelLock
-        self.languageLock = langLock
-        self.selectedLLMModelLock = llmLock
-        self.openAIAPIKeyLock = apiKeyLock
-        self.dictationActiveLock = activeDictationLock
+        self.selectedModelLock = modelLock; self.languageLock = langLock
+        self.liveCaptionModeLock = captionLock; self.selectedLLMModelLock = llmLock
+        self.openAIAPIKeyLock = apiKeyLock; self.dictationActiveLock = activeDictationLock
 
         let storeResult = Self.openHistoryStore()
-        self.historyStore = storeResult.store
-        self.storageError = storeResult.error
+        self.historyStore = storeResult.store; self.storageError = storeResult.error
         self.changelogStore = ChangelogStore()
         self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
         self.sparkleUpdater = SparkleUpdaterController(
@@ -190,16 +199,15 @@ final class AppViewModel {
         )
         let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
         let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, llmModelStore: llmModelStore)
-        self.whisperAdapter = whisper
-        self.localLlamaAdapter = localLlama
+        self.whisperAdapter = whisper; self.localLlamaAdapter = localLlama
         self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
         let processor = Self.buildPostProcessor(
             settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
         )
-        self.orchestrator = Self.makeOrchestrator(
-            whisper: whisper, languageLock: langLock, postProcessor: processor,
-            mode: startup.ai.mode, historyStore: storeResult.store
-        )
+        self.orchestrator = Self.makeOrchestrator(config: OrchestratorWiringConfig(
+            whisper: whisper, languageLock: langLock, liveCaptionModeLock: captionLock,
+            postProcessor: processor, mode: startup.ai.mode, historyStore: storeResult.store
+        ))
         self.hudPanel = FloatingHUDPanel()
         configureHUDCallbacks()
         startIfNeeded()
@@ -252,7 +260,9 @@ final class AppViewModel {
     func consumeAutoOpenRequest() {
         shouldAutoOpenMainWindow = false
     }
+}
 
+extension AppViewModel {
     func shutdown() {
         if let observer = appActivationObserver {
             NotificationCenter.default.removeObserver(observer)

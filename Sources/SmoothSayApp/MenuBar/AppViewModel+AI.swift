@@ -2,24 +2,32 @@ import Foundation
 import os
 import SmoothSayCore
 
+struct OrchestratorWiringConfig {
+    let whisper: WhisperCppAdapter
+    let languageLock: OSAllocatedUnfairLock<DictationLanguage>
+    let liveCaptionModeLock: OSAllocatedUnfairLock<LiveCaptionMode>
+    let postProcessor: (any PostProcessorAdapter)?
+    let mode: PostProcessingMode
+    let historyStore: DictionaryAndHistoryStore?
+}
+
 extension AppViewModel {
-    static func makeOrchestrator(
-        whisper: WhisperCppAdapter,
-        languageLock: OSAllocatedUnfairLock<DictationLanguage>,
-        postProcessor: (any PostProcessorAdapter)?,
-        mode: PostProcessingMode,
-        historyStore: DictionaryAndHistoryStore?
-    ) -> DictationOrchestrator {
-        DictationOrchestrator(
+    static func makeOrchestrator(config: OrchestratorWiringConfig) -> DictationOrchestrator {
+        let languageLock = config.languageLock
+        let liveCaptionModeLock = config.liveCaptionModeLock
+        return DictationOrchestrator(
             audioCapture: AudioCapture(adapter: AVAudioEngineAdapter()),
-            primarySTT: whisper,
+            primarySTT: config.whisper,
             textInjector: SystemTextInjector(),
             contextProvider: { STTContext(languageHint: languageLock.withLock { $0.sttLanguageHint }) },
-            postProcessor: postProcessor,
-            mode: mode,
-            historyStore: historyStore,
+            postProcessor: config.postProcessor,
+            mode: config.mode,
+            historyStore: config.historyStore,
             livePreviewInterval: nil,
-            liveCaptionAdapter: AppleLiveCaptionAdapter()
+            liveCaptionAdapter: AppleLiveCaptionAdapter(
+                localeOverrideProvider: { liveCaptionModeLock.withLock { $0.locale } },
+                isEnabledProvider: { liveCaptionModeLock.withLock { $0 != .off } }
+            )
         )
     }
 
