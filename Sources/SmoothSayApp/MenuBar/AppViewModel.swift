@@ -48,6 +48,7 @@ final class AppViewModel {
         didSet {
             guard uiLanguage != oldValue else { return }
             AppSettingsStore.saveUILanguage(uiLanguage, to: userDefaults)
+            hudPanel.uiLanguage = uiLanguage
         }
     }
 
@@ -78,14 +79,26 @@ final class AppViewModel {
         }
     }
 
-    var liveCaptionMode: LiveCaptionMode {
+    var selectedMicrophoneUID: String? {
         didSet {
-            guard liveCaptionMode != oldValue else { return }
-            let updatedMode = liveCaptionMode
-            AppSettingsStore.saveLiveCaptionMode(updatedMode, to: userDefaults)
-            liveCaptionModeLock.withLock { $0 = updatedMode }
+            guard selectedMicrophoneUID != oldValue else { return }
+            let updatedUID = selectedMicrophoneUID
+            AppSettingsStore.saveSelectedMicrophoneUID(updatedUID, to: userDefaults)
+            microphoneUIDLock.withLock { $0 = updatedUID }
         }
     }
+
+    var availableMicrophones: [AudioInputDevice] = []
+
+    var recordingSoundsEnabled: Bool {
+        didSet {
+            guard recordingSoundsEnabled != oldValue else { return }
+            AppSettingsStore.saveRecordingSoundsEnabled(recordingSoundsEnabled, to: userDefaults)
+        }
+    }
+
+    var launchAtLoginEnabled = false
+    var launchAtLoginError: String?
 
     var isEnabled: Bool {
         didSet {
@@ -116,13 +129,17 @@ final class AppViewModel {
     var llmDownloadTasks: [String: Task<Void, Never>] = [:]
     var llmDownloadTaskTokens: [String: UUID] = [:]
     var llmActionError: String?
+    var oneClickAISetupProgress: Double?
+    var oneClickAISetupTask: Task<Void, Never>?
 
     var dictionaryEntries: [DictionaryEntry] = []
     var historyEntries: [DictationHistoryEntry] = []
+    var lastDictatedText: String?
     var storageError: String?
 
     let modelManager: ModelManager
     let llmModelStore: LLMModelStore
+    let llmRuntimeManager: LLMRuntimeManager
     let secretStore: any SecretStoreAdapter
     let historyStore: DictionaryAndHistoryStore?
     let whisperAdapter: WhisperCppAdapter
@@ -136,7 +153,7 @@ final class AppViewModel {
     let userDefaults: UserDefaults
     private let selectedModelLock: OSAllocatedUnfairLock<String>
     private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
-    private let liveCaptionModeLock: OSAllocatedUnfairLock<LiveCaptionMode>
+    private let microphoneUIDLock: OSAllocatedUnfairLock<String?>
     let selectedLLMModelLock: OSAllocatedUnfairLock<String>
     let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
     private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
@@ -158,35 +175,37 @@ final class AppViewModel {
         userDefaults: UserDefaults = .standard,
         modelManager: ModelManager = ModelManager(),
         llmModelStore: LLMModelStore = LLMModelStore(),
+        llmRuntimeManager: LLMRuntimeManager = LLMRuntimeManager(),
         secretStore: any SecretStoreAdapter = KeychainSecretStore()
     ) {
         self.permissions = permissions
         self.userDefaults = userDefaults
         self.modelManager = modelManager
         self.llmModelStore = llmModelStore
+        self.llmRuntimeManager = llmRuntimeManager
         self.secretStore = secretStore
 
         let startup = AppSettingsStore.loadStartupSettings(from: userDefaults)
         let normalizedKey = Self.loadNormalizedAPIKey(from: secretStore)
         self.launchContext = Self.resolveVersionLaunchContext(userDefaults: userDefaults)
-        self.uiLanguage = startup.uiLanguage
-        self.hotkeyConfig = startup.hotkey
-        self.selectedModelID = startup.modelID
-        self.selectedLanguage = startup.language
-        self.liveCaptionMode = startup.liveCaptionMode
-        self.isEnabled = startup.isEnabled
-        self.aiSettings = startup.ai
+        self.uiLanguage = startup.uiLanguage; self.hotkeyConfig = startup.hotkey
+        self.selectedModelID = startup.modelID; self.selectedLanguage = startup.language
+        self.selectedMicrophoneUID = startup.selectedMicrophoneUID
+        self.recordingSoundsEnabled = startup.recordingSoundsEnabled
+        self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+        self.availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
+        self.isEnabled = startup.isEnabled; self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
         self.helperExecutablePath = LocalLlamaHelperAdapter.defaultHelperURL()?.path
 
         let modelLock = OSAllocatedUnfairLock(initialState: startup.modelID)
         let langLock = OSAllocatedUnfairLock(initialState: startup.language)
-        let captionLock = OSAllocatedUnfairLock(initialState: startup.liveCaptionMode)
+        let micLock = OSAllocatedUnfairLock(initialState: startup.selectedMicrophoneUID)
         let llmLock = OSAllocatedUnfairLock(initialState: startup.ai.selectedLLMModelID)
         let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
         let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
         self.selectedModelLock = modelLock; self.languageLock = langLock
-        self.liveCaptionModeLock = captionLock; self.selectedLLMModelLock = llmLock
+        self.microphoneUIDLock = micLock; self.selectedLLMModelLock = llmLock
         self.openAIAPIKeyLock = apiKeyLock; self.dictationActiveLock = activeDictationLock
 
         let storeResult = Self.openHistoryStore()
@@ -205,10 +224,11 @@ final class AppViewModel {
             settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
         )
         self.orchestrator = Self.makeOrchestrator(config: OrchestratorWiringConfig(
-            whisper: whisper, languageLock: langLock, liveCaptionModeLock: captionLock,
+            whisper: whisper, languageLock: langLock, microphoneUIDLock: micLock,
             postProcessor: processor, mode: startup.ai.mode, historyStore: storeResult.store
         ))
         self.hudPanel = FloatingHUDPanel()
+        self.hudPanel.uiLanguage = startup.uiLanguage
         configureHUDCallbacks()
         startIfNeeded()
     }
@@ -228,6 +248,8 @@ final class AppViewModel {
         appActivationObserver = observeNotification(NSApplication.didBecomeActiveNotification) { viewModel in
             viewModel.refreshPermissionsAndSyncMonitor()
             viewModel.refreshHelperStatus()
+            viewModel.refreshAvailableMicrophones()
+            viewModel.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
             Task { @MainActor [weak viewModel] in
                 await viewModel?.refreshDownloadedModels()
                 await viewModel?.refreshDownloadedLLMModels()
@@ -275,6 +297,7 @@ extension AppViewModel {
 
         cancelAllModelDownloads()
         cancelAllLLMModelDownloads()
+        cancelOneClickAISetup()
         aiSyncTask?.cancel()
         aiSyncTask = nil
         orchestratorStateTask?.cancel()

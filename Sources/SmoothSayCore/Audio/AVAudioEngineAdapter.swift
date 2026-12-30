@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreAudio
 import Foundation
 import os
 
@@ -11,6 +12,7 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
 public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.smoothsay.audio-engine")
     private let targetFormat: AVAudioFormat
+    private let inputDeviceUIDProvider: @Sendable () -> String?
 
     private var engine: AVAudioEngine?
     private var configObserver: NSObjectProtocol?
@@ -19,7 +21,7 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
     private var isRunning = false
     private var generation: UInt64 = 0
 
-    public init() {
+    public init(inputDeviceUIDProvider: @escaping @Sendable () -> String? = { nil }) {
         guard let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: 16_000,
@@ -29,6 +31,7 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
             preconditionFailure("Failed to construct 16 kHz mono Float32 AVAudioFormat.")
         }
         self.targetFormat = format
+        self.inputDeviceUIDProvider = inputDeviceUIDProvider
     }
 
     deinit {
@@ -87,6 +90,7 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
         onSamples: @escaping @Sendable ([Float]) -> Void
     ) throws {
         let inputNode = engine.inputNode
+        applyPreferredInputDevice(to: inputNode)
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             throw DictationError.audioCaptureFailed("No audio input device is available.")
@@ -124,6 +128,22 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
 
         engine.prepare()
         try engine.start()
+    }
+
+    private func applyPreferredInputDevice(to inputNode: AVAudioInputNode) {
+        guard let preferredUID = inputDeviceUIDProvider(),
+              var deviceID = AudioInputDeviceDiscovery.deviceID(forUID: preferredUID),
+              let audioUnit = inputNode.audioUnit else {
+            return
+        }
+        _ = AudioUnitSetProperty(
+            audioUnit,
+            kAudioOutputUnitProperty_CurrentDevice,
+            kAudioUnitScope_Global,
+            0,
+            &deviceID,
+            UInt32(MemoryLayout<AudioDeviceID>.size)
+        )
     }
 
     private func handleConfigurationChange(expectedGeneration: UInt64) {

@@ -30,6 +30,13 @@ final class FloatingHUDPanel: NSPanel {
         }
     }
 
+    var uiLanguage: AppInterfaceLanguage = .systemDefault {
+        didSet {
+            guard uiLanguage != oldValue, currentState != .idle else { return }
+            hostingController.rootView = makeHUDView(for: currentState)
+        }
+    }
+
     var onChooseRaw: (@MainActor () -> Void)?
     var onChooseAI: (@MainActor () -> Void)?
     var onCancel: (@MainActor () -> Void)?
@@ -109,6 +116,7 @@ final class FloatingHUDPanel: NSPanel {
     private func makeHUDView(for state: DictationState) -> FloatingHUDView {
         FloatingHUDView(
             state: state,
+            uiLanguage: uiLanguage,
             onChooseRaw: { [weak self] in self?.onChooseRaw?() },
             onChooseAI: { [weak self] in self?.onChooseAI?() },
             onCancel: { [weak self] in self?.onCancel?() }

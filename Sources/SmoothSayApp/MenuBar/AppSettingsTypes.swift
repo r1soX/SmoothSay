@@ -1,37 +1,6 @@
 import Foundation
 import SmoothSayCore
 
-/// Mode for real-time word-by-word HUD preview captions via macOS on-device Speech.
-enum LiveCaptionMode: String, CaseIterable, Identifiable, Sendable {
-    case russian = "ru"
-    case english = "en"
-    case off
-
-    var id: String { rawValue }
-
-    func displayName(in uiLanguage: AppInterfaceLanguage) -> String {
-        switch self {
-        case .russian:
-            return uiLanguage.localized("Русский", "Russian")
-        case .english:
-            return uiLanguage.localized("Английский", "English")
-        case .off:
-            return uiLanguage.localized("Выкл", "Off")
-        }
-    }
-
-    var locale: Locale? {
-        switch self {
-        case .russian:
-            return Locale(identifier: "ru-RU")
-        case .english:
-            return Locale(identifier: "en-US")
-        case .off:
-            return nil
-        }
-    }
-}
-
 /// Supported language hint options for local Whisper dictation.
 enum DictationLanguage: String, CaseIterable, Identifiable, Sendable {
     case auto
@@ -128,7 +97,8 @@ struct StartupAppSettings: Sendable {
     let hotkey: HotkeyConfig
     let modelID: String
     let language: DictationLanguage
-    let liveCaptionMode: LiveCaptionMode
+    let selectedMicrophoneUID: String?
+    let recordingSoundsEnabled: Bool
     let isEnabled: Bool
     let ai: AISettingsConfig
 }
@@ -152,7 +122,8 @@ enum AppSettingsStore {
         static let hotkeyConfig = "smoothsay.hotkeyConfig"
         static let selectedModelID = "smoothsay.selectedModelID"
         static let dictationLanguage = "smoothsay.dictationLanguage"
-        static let liveCaptionMode = "smoothsay.liveCaptionMode"
+        static let selectedMicrophoneUID = "smoothsay.selectedMicrophoneUID"
+        static let recordingSoundsEnabled = "smoothsay.recordingSoundsEnabled"
         static let isEnabled = "smoothsay.isEnabled"
         static let postProcessingMode = "smoothsay.postProcessingMode"
         static let llmProviderKind = "smoothsay.llmProviderKind"
@@ -216,19 +187,26 @@ enum AppSettingsStore {
         defaults.set(language.rawValue, forKey: Key.dictationLanguage)
     }
 
-    static func loadLiveCaptionMode(
-        from defaults: UserDefaults,
-        uiLanguage: AppInterfaceLanguage
-    ) -> LiveCaptionMode {
-        if let stored = defaults.string(forKey: Key.liveCaptionMode),
-           let mode = LiveCaptionMode(rawValue: stored) {
-            return mode
-        }
-        return uiLanguage == .russian ? .russian : .english
+    static func loadSelectedMicrophoneUID(from defaults: UserDefaults) -> String? {
+        let stored = defaults.string(forKey: Key.selectedMicrophoneUID)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (stored?.isEmpty == false) ? stored : nil
     }
 
-    static func saveLiveCaptionMode(_ mode: LiveCaptionMode, to defaults: UserDefaults) {
-        defaults.set(mode.rawValue, forKey: Key.liveCaptionMode)
+    static func saveSelectedMicrophoneUID(_ uid: String?, to defaults: UserDefaults) {
+        if let uid, !uid.isEmpty {
+            defaults.set(uid, forKey: Key.selectedMicrophoneUID)
+        } else {
+            defaults.removeObject(forKey: Key.selectedMicrophoneUID)
+        }
+    }
+
+    static func loadRecordingSoundsEnabled(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Key.recordingSoundsEnabled) as? Bool ?? true
+    }
+
+    static func saveRecordingSoundsEnabled(_ enabled: Bool, to defaults: UserDefaults) {
+        defaults.set(enabled, forKey: Key.recordingSoundsEnabled)
     }
 
     static func loadIsEnabled(from defaults: UserDefaults) -> Bool {
@@ -344,7 +322,8 @@ enum AppSettingsStore {
             hotkey: loadHotkeyConfig(from: defaults),
             modelID: loadSelectedModelID(from: defaults),
             language: loadLanguage(from: defaults),
-            liveCaptionMode: loadLiveCaptionMode(from: defaults, uiLanguage: uiLanguage),
+            selectedMicrophoneUID: loadSelectedMicrophoneUID(from: defaults),
+            recordingSoundsEnabled: loadRecordingSoundsEnabled(from: defaults),
             isEnabled: loadIsEnabled(from: defaults),
             ai: loadAISettings(from: defaults)
         )

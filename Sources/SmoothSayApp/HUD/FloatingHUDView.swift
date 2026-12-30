@@ -5,9 +5,14 @@ import SwiftUI
 /// interactive Variant A review choices, completion preview, or error status inside ``FloatingHUDPanel``.
 struct FloatingHUDView: View {
     let state: DictationState
+    var uiLanguage: AppInterfaceLanguage = .systemDefault
     var onChooseRaw: () -> Void = {}
     var onChooseAI: () -> Void = {}
     var onCancel: () -> Void = {}
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
 
     private var usesExpandedCard: Bool {
         switch state {
@@ -34,23 +39,24 @@ struct FloatingHUDView: View {
             case let .recording(level, livePreview):
                 RecordingWaveformContent(level: level, livePreview: livePreview)
             case .transcribing:
-                ProgressStatusContent(title: "Transcribing…")
+                ProgressStatusContent(title: localized("Распознавание…", "Transcribing…"))
             case .polishing:
-                ProgressStatusContent(title: "Polishing…")
+                ProgressStatusContent(title: localized("Улучшение ИИ…", "Polishing…"))
             case let .awaitingReview(rawText, aiPreview, isAIPreparing, aiUnavailableReason):
                 AwaitingReviewContent(
                     rawText: rawText,
                     aiPreview: aiPreview,
                     isAIPreparing: isAIPreparing,
                     aiUnavailableReason: aiUnavailableReason,
+                    uiLanguage: uiLanguage,
                     onChooseRaw: onChooseRaw,
                     onChooseAI: onChooseAI,
                     onCancel: onCancel
                 )
             case .inserting:
-                ProgressStatusContent(title: "Inserting…")
+                ProgressStatusContent(title: localized("Вставка…", "Inserting…"))
             case let .done(preview, aiFallbackUsed):
-                DoneStatusContent(preview: preview, aiFallbackUsed: aiFallbackUsed)
+                DoneStatusContent(preview: preview, aiFallbackUsed: aiFallbackUsed, uiLanguage: uiLanguage)
             case let .error(error):
                 ErrorStatusContent(message: error.localizedDescription)
             }
@@ -127,9 +133,14 @@ private struct AwaitingReviewContent: View {
     let aiPreview: String?
     let isAIPreparing: Bool
     let aiUnavailableReason: String?
+    let uiLanguage: AppInterfaceLanguage
     let onChooseRaw: () -> Void
     let onChooseAI: () -> Void
     let onCancel: () -> Void
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
 
     private var trimmedAI: String? {
         guard let aiPreview else { return nil }
@@ -170,7 +181,7 @@ private struct AwaitingReviewContent: View {
 
             HStack(spacing: 8) {
                 Button(action: onChooseRaw) {
-                    Text("Как есть")
+                    Text(localized("Как есть", "As is"))
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -185,7 +196,7 @@ private struct AwaitingReviewContent: View {
                                 .controlSize(.mini)
                                 .tint(.white)
                         }
-                        Text("✨ Улучшить ИИ")
+                        Text(localized("✨ Улучшить ИИ", "✨ Improve with AI"))
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .padding(.horizontal, 10)
@@ -209,7 +220,7 @@ private struct AwaitingReviewContent: View {
                         .background(Color.white.opacity(0.12), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Cancel dictation")
+                .help(localized("Отменить диктовку", "Cancel dictation"))
             }
             .frame(maxWidth: 360)
         }
@@ -254,6 +265,7 @@ private struct ProgressStatusContent: View {
 private struct DoneStatusContent: View {
     let preview: String
     let aiFallbackUsed: Bool
+    let uiLanguage: AppInterfaceLanguage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -273,7 +285,7 @@ private struct DoneStatusContent: View {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 10, weight: .semibold))
-                    Text("AI fallback — raw text")
+                    Text(uiLanguage.localized("ИИ недоступен — вставлен исходный текст", "AI fallback — raw text"))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(.orange)

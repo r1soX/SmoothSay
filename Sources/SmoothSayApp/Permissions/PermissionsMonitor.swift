@@ -2,7 +2,6 @@ import AppKit
 @preconcurrency import ApplicationServices
 import AVFoundation
 import Observation
-@preconcurrency import Speech
 
 /// Monitors macOS Microphone and Accessibility permissions required for global
 /// dictation and provides helpers to request access or open System Settings.
@@ -11,7 +10,6 @@ import Observation
 final class PermissionsMonitor {
     private(set) var microphoneAuthorized = false
     private(set) var accessibilityTrusted = false
-    private(set) var speechRecognitionAuthorized = false
 
     var allRequiredGranted: Bool {
         microphoneAuthorized && accessibilityTrusted
@@ -21,31 +19,14 @@ final class PermissionsMonitor {
         AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
     }
 
-    var canPromptSpeechRecognitionDirectly: Bool {
-        SFSpeechRecognizer.authorizationStatus() == .notDetermined
-    }
-
     init() {
         refresh()
     }
 
-    /// Refreshes Microphone, Accessibility, and optional Speech Recognition authorization states.
+    /// Refreshes Microphone and Accessibility authorization states.
     func refresh() {
         microphoneAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         accessibilityTrusted = AXIsProcessTrusted()
-        speechRecognitionAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
-    }
-
-    /// Requests optional Speech Recognition access from macOS for live word-by-word HUD captions.
-    @discardableResult
-    func requestSpeechRecognitionAccess() async -> Bool {
-        let status = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { authStatus in
-                continuation.resume(returning: authStatus)
-            }
-        }
-        refresh()
-        return status == .authorized
     }
 
     /// Requests Microphone access from macOS and updates the cached permission state.
@@ -97,13 +78,6 @@ final class PermissionsMonitor {
     func openMicrophoneSettings() {
         openSystemSettings(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        )
-    }
-
-    /// Opens System Settings directly to Privacy & Security > Speech Recognition.
-    func openSpeechRecognitionSettings() {
-        openSystemSettings(
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition"
         )
     }
 

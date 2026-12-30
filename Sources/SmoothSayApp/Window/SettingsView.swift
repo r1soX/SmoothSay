@@ -1,8 +1,8 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Unified application settings screen for UI language, dictation hotkey,
-/// speech recognition language, and global dictation toggle.
+/// Unified application settings screen for UI language, microphone, sounds, launch at login,
+/// dictation hotkey, speech recognition language, 1-click local AI editor, and global toggle.
 struct SettingsView: View {
     @Bindable var viewModel: AppViewModel
 
@@ -17,7 +17,23 @@ struct SettingsView: View {
         )
     }
 
-    private func localized(_ ru: String, _ en: String) -> String {
+    private var microphoneSelection: Binding<String> {
+        Binding(
+            get: { viewModel.selectedMicrophoneUID ?? "" },
+            set: { newValue in
+                viewModel.selectedMicrophoneUID = newValue.isEmpty ? nil : newValue
+            }
+        )
+    }
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.launchAtLoginEnabled },
+            set: { viewModel.setLaunchAtLogin($0) }
+        )
+    }
+
+    func localized(_ ru: String, _ en: String) -> String {
         viewModel.uiLanguage.localized(ru, en)
     }
 
@@ -29,20 +45,26 @@ struct SettingsView: View {
                         .font(.title2.bold())
                     Text(
                         localized(
-                            "Выберите язык интерфейса, клавишу диктовки и язык распознавания речи.",
-                            "Choose the app language, global dictation trigger, and speech recognition language."
+                            "Язык, микрофон, клавиша диктовки, локальный ИИ-редактор и поведение приложения.",
+                            "Language, microphone, dictation hotkey, local AI editor, and app behavior."
                         )
                     )
                     .foregroundStyle(.secondary)
                 }
 
                 interfaceLanguageSection
+                microphoneSection
+                behaviorSection
                 hotkeySection
                 speechLanguageSection
-                liveCaptionsSection
+                AIEditorSettingsCard(viewModel: viewModel)
                 activationSection
             }
             .padding(24)
+        }
+        .onAppear {
+            viewModel.refreshAvailableMicrophones()
+            viewModel.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
         }
     }
 
@@ -64,8 +86,8 @@ struct SettingsView: View {
 
             Text(
                 localized(
-                    "Язык меню и всех разделов окна. Применяется мгновенно без перезапуска.",
-                    "Language for menus and all app screens. Updates live without restarting."
+                    "Язык меню, HUD и всех разделов окна. Применяется мгновенно без перезапуска.",
+                    "Language for menus, HUD, and all app screens. Updates live without restarting."
                 )
             )
             .font(.caption)
@@ -76,7 +98,105 @@ struct SettingsView: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var hotkeySection: some View {
+    private var microphoneSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(localized("Микрофон", "Microphone"))
+                    .font(.headline)
+                Spacer()
+                Button {
+                    viewModel.refreshAvailableMicrophones()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help(localized("Обновить список микрофонов", "Refresh microphone list"))
+            }
+
+            Picker(localized("Микрофон", "Microphone"), selection: microphoneSelection) {
+                Text(localized("Системный по умолчанию", "System Default")).tag("")
+                ForEach(viewModel.availableMicrophones) { device in
+                    Text(device.name).tag(device.uid)
+                }
+            }
+            .labelsHidden()
+
+            Text(
+                localized(
+                    "Если выбранный микрофон отключён (например, AirPods в кейсе), " +
+                    "SmoothSay автоматически переключится на системный микрофон.",
+                    "If the selected microphone is disconnected (e.g. AirPods in case), " +
+                    "SmoothSay automatically falls back to the system default."
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var behaviorSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(localized("Поведение", "Behavior"))
+                .font(.headline)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(localized("Запускать при входе в систему", "Launch at Login"))
+                        .font(.subheadline.weight(.medium))
+                    Text(
+                        localized(
+                            "Автоматически открывать SmoothSay в меню-баре после перезагрузки Mac.",
+                            "Automatically start SmoothSay in the menu bar when you log in."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle(localized("Запускать при входе в систему", "Launch at Login"), isOn: launchAtLoginBinding)
+                    .labelsHidden()
+            }
+
+            if let error = viewModel.launchAtLoginError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(localized("Звуки начала и конца записи", "Recording Start/Stop Sounds"))
+                        .font(.subheadline.weight(.medium))
+                    Text(
+                        localized(
+                            "Тихий звуковой сигнал при старте и завершении диктовки.",
+                            "Play a subtle sound cue when recording starts and stops."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle(
+                    localized("Звуки начала и конца записи", "Recording Start/Stop Sounds"),
+                    isOn: $viewModel.recordingSoundsEnabled
+                )
+                .labelsHidden()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private extension SettingsView {
+    var hotkeySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(localized("Клавиша диктовки", "Dictation Hotkey"))
                 .font(.headline)
@@ -134,38 +254,6 @@ struct SettingsView: View {
                     "Выбор одного языка повышает точность, если вы диктуете только на нём.",
                     "\"Auto (RU + EN)\" handles mixed Russian and English speech seamlessly. " +
                     "Selecting a single language focuses Whisper when dictating only in that language."
-                )
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var liveCaptionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Живые субтитры в HUD", "Live HUD Captions"))
-                .font(.headline)
-
-            Picker(
-                localized("Живые субтитры", "Live Captions"),
-                selection: $viewModel.liveCaptionMode
-            ) {
-                ForEach(LiveCaptionMode.allCases) { mode in
-                    Text(mode.displayName(in: viewModel.uiLanguage)).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-
-            Text(
-                localized(
-                    "Язык быстрого пословного предпросмотра во время записи " +
-                    "(не влияет на финальное распознавание Whisper).",
-                    "Language for instant word-by-word preview while speaking " +
-                    "(does not affect final Whisper transcription)."
                 )
             )
             .font(.caption)

@@ -51,21 +51,6 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         processBox?.process.isRunning ?? false
     }
 
-    /// Locates the bundled `Contents/Helpers/smoothsay-llm` executable or dev `llama-server`.
-    public static func defaultHelperURL() -> URL? {
-        let candidates: [URL?] = [
-            Bundle.main.url(forAuxiliaryExecutable: "smoothsay-llm"),
-            Bundle.main.bundleURL
-                .appendingPathComponent("Contents/Helpers/smoothsay-llm", isDirectory: false),
-            URL(fileURLWithPath: "/opt/homebrew/bin/llama-server", isDirectory: false),
-            URL(fileURLWithPath: "/usr/local/bin/llama-server", isDirectory: false),
-        ]
-
-        return candidates.compactMap { $0 }.first { candidate in
-            FileManager.default.isExecutableFile(atPath: candidate.path)
-        }
-    }
-
     /// Terminates the running helper subprocess immediately and reclaims unified RAM.
     public func unload() {
         idleUnloadGeneration &+= 1
@@ -277,5 +262,41 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
             return
         }
         unload()
+    }
+}
+
+extension LocalLlamaHelperAdapter {
+    /// Default directory where SmoothSay stores its managed `llama-server` runtime.
+    public static func managedRuntimeDirectoryURL() -> URL {
+        let appSupport = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport
+            .appendingPathComponent("SmoothSay", isDirectory: true)
+            .appendingPathComponent("Runtime", isDirectory: true)
+    }
+
+    /// Default path to SmoothSay's managed `llama-server` binary.
+    public static func managedHelperURL() -> URL {
+        managedRuntimeDirectoryURL().appendingPathComponent("llama-server", isDirectory: false)
+    }
+
+    /// Locates the bundled `Contents/Helpers/smoothsay-llm`, managed `Runtime/llama-server`,
+    /// or dev `llama-server` executable.
+    public static func defaultHelperURL() -> URL? {
+        let candidates: [URL?] = [
+            Bundle.main.url(forAuxiliaryExecutable: "smoothsay-llm"),
+            Bundle.main.bundleURL
+                .appendingPathComponent("Contents/Helpers/smoothsay-llm", isDirectory: false),
+            managedHelperURL(),
+            URL(fileURLWithPath: "/opt/homebrew/bin/llama-server", isDirectory: false),
+            URL(fileURLWithPath: "/usr/local/bin/llama-server", isDirectory: false),
+        ]
+
+        return candidates.compactMap { $0 }.first { candidate in
+            FileManager.default.isExecutableFile(atPath: candidate.path)
+        }
     }
 }

@@ -16,7 +16,6 @@ struct PermissionsWizardView: View {
                 reassuranceCard
                 microphoneStepCard
                 accessibilityStepCard
-                speechRecognitionStepCard
                 footerSection
             }
             .padding(24)
@@ -148,39 +147,6 @@ struct PermissionsWizardView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var speechRecognitionStepCard: some View {
-        PermissionStepCard(
-            stepLabel: localized("Опционально", "Optional"),
-            title: localized("Живые субтитры (опционально)", "Live Captions (Optional)"),
-            description: localized(
-                "Показывает слова в реальном времени прямо во время речи через встроенное " +
-                "офлайн-распознавание macOS. Диктовка работает и без этого разрешения.",
-                "Shows live word-by-word captions in the HUD while you speak using built-in " +
-                "on-device macOS Speech Recognition. Dictation works fine without it."
-            ),
-            isGranted: viewModel.permissions.speechRecognitionAuthorized,
-            statusLabel: viewModel.permissions.speechRecognitionAuthorized
-                ? localized("Включено", "Enabled")
-                : localized("Не включено", "Not Enabled"),
-            isOptional: true
-        ) {
-            HStack(spacing: 10) {
-                if !viewModel.permissions.speechRecognitionAuthorized {
-                    Button(localized("Включить живые субтитры", "Enable Live Captions")) {
-                        Task {
-                            await viewModel.resolveSpeechRecognitionPermission()
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                Button(localized("Открыть настройки Распознавания речи", "Open Speech Recognition Settings")) {
-                    viewModel.permissions.openSpeechRecognitionSettings()
-                }
             }
         }
     }

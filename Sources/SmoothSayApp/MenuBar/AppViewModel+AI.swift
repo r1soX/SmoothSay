@@ -5,7 +5,7 @@ import SmoothSayCore
 struct OrchestratorWiringConfig {
     let whisper: WhisperCppAdapter
     let languageLock: OSAllocatedUnfairLock<DictationLanguage>
-    let liveCaptionModeLock: OSAllocatedUnfairLock<LiveCaptionMode>
+    let microphoneUIDLock: OSAllocatedUnfairLock<String?>
     let postProcessor: (any PostProcessorAdapter)?
     let mode: PostProcessingMode
     let historyStore: DictionaryAndHistoryStore?
@@ -14,9 +14,13 @@ struct OrchestratorWiringConfig {
 extension AppViewModel {
     static func makeOrchestrator(config: OrchestratorWiringConfig) -> DictationOrchestrator {
         let languageLock = config.languageLock
-        let liveCaptionModeLock = config.liveCaptionModeLock
+        let microphoneUIDLock = config.microphoneUIDLock
         return DictationOrchestrator(
-            audioCapture: AudioCapture(adapter: AVAudioEngineAdapter()),
+            audioCapture: AudioCapture(
+                adapter: AVAudioEngineAdapter(
+                    inputDeviceUIDProvider: { microphoneUIDLock.withLock { $0 } }
+                )
+            ),
             primarySTT: config.whisper,
             textInjector: SystemTextInjector(),
             contextProvider: { STTContext(languageHint: languageLock.withLock { $0.sttLanguageHint }) },
@@ -24,10 +28,7 @@ extension AppViewModel {
             mode: config.mode,
             historyStore: config.historyStore,
             livePreviewInterval: nil,
-            liveCaptionAdapter: AppleLiveCaptionAdapter(
-                localeOverrideProvider: { liveCaptionModeLock.withLock { $0.locale } },
-                isEnabledProvider: { liveCaptionModeLock.withLock { $0 != .off } }
-            )
+            liveCaptionAdapter: nil
         )
     }
 
