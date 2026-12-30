@@ -236,6 +236,48 @@ extension PostProcessingTests {
         try await Task.sleep(for: .milliseconds(450))
         #expect(Darwin.kill(pid, 0) != 0)
     }
+
+    @Test("LocalLlamaHelperAdapter prewarm starts helper once, serves subsequent process, and unloads on idle")
+    func localLlamaPrewarmReusesHelper() async throws {
+        let tempDir = try makePostProcessingTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let modelFile = tempDir.appendingPathComponent("qwen2.5-3b-instruct-q4_k_m.gguf")
+        try Data("fake-gguf".utf8).write(to: modelFile)
+
+        let helperScript = tempDir.appendingPathComponent("smoothsay-llm-prewarm")
+        let scriptBody = "#!/bin/sh\ntrap 'exit 0' TERM\nsleep 10\n"
+        try Data(scriptBody.utf8).write(to: helperScript)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperScript.path)
+
+        let transport = MockLLMHTTPTransport()
+        transport.enqueue(.success(HTTPResponse(statusCode: 200, data: Data("{\"status\":\"ok\"}".utf8))))
+        try transport.enqueue(
+            .success(HTTPResponse(statusCode: 200, data: makeChatCompletionJSON(content: "Prewarmed result.")))
+        )
+
+        let adapter = LocalLlamaHelperAdapter(
+            modelURLProvider: { modelFile },
+            helperURLProvider: { helperScript },
+            idleUnloadInterval: 0.15,
+            startupTimeout: 2,
+            transport: transport
+        )
+
+        await adapter.prewarm()
+        #expect(await adapter.isHelperRunning == true)
+        #expect(transport.requests.count == 1)
+        #expect(transport.requests[0].url?.path == "/health")
+
+        let context = AppContext(bundleIdentifier: "com.apple.notes", appName: "Notes")
+        let result = try await adapter.process("raw text", context: context, dictionary: [])
+        #expect(result == "Prewarmed result.")
+        #expect(transport.requests.count == 2)
+        #expect(transport.requests[1].url?.path == "/v1/chat/completions")
+
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(await adapter.isHelperRunning == false)
+    }
 }
 
 private func waitForPIDFile(at url: URL) async throws -> Int32 {

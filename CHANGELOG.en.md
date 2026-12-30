@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Faster Local AI Editor:** The local AI helper now warms up quietly in the background while you speak, so clicking **✨ Improve with AI** responds almost immediately instead of waiting for a cold server start.
+
+### Fixed
+- **More Reliable Microphone Startup:** SmoothSay now automatically retries microphone capture (and falls back to the default system input if needed) when macOS CoreAudio is momentarily busy during screen recording, calls, or AirPods switching.
+
 ## [1.0.1] - 2026-12-30
 
 ### Added

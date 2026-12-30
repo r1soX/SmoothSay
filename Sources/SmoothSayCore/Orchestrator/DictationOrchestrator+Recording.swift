@@ -77,6 +77,12 @@ extension DictationOrchestrator {
         currentLivePreview = ""
         setState(.recording(level: 0, livePreview: ""))
 
+        if mode != .autoRaw, let processor = postProcessor {
+            Task(priority: .utility) {
+                await processor.prewarm()
+            }
+        }
+
         if shouldStopImmediately {
             liveCaptionAdapter?.stop()
             await finishRecordingAndProcess()

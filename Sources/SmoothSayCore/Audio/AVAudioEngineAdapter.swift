@@ -44,36 +44,67 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
                 throw DictationError.audioCaptureFailed("Audio engine is already running.")
             }
 
-            let engine = AVAudioEngine()
-            self.engine = engine
-            self.onSamples = onSamples
-            self.generation &+= 1
-            let currentGeneration = self.generation
+            let attempts: [(usePreferredDevice: Bool, delayBeforeRetry: TimeInterval)] = [
+                (true, 0.12),
+                (true, 0.15),
+                (false, 0),
+            ]
+            var lastError: (any Error)?
 
-            self.configObserver = NotificationCenter.default.addObserver(
-                forName: .AVAudioEngineConfigurationChange,
-                object: engine,
-                queue: nil
-            ) { [weak self] _ in
-                guard let self else {
+            for (index, attempt) in attempts.enumerated() {
+                do {
+                    try startSingleAttemptLocked(
+                        onSamples: onSamples,
+                        usePreferredDevice: attempt.usePreferredDevice
+                    )
                     return
-                }
-                self.queue.async { [weak self] in
-                    self?.handleConfigurationChange(expectedGeneration: currentGeneration)
+                } catch {
+                    lastError = error
+                    tearDownLocked()
+                    if index < attempts.count - 1, attempt.delayBeforeRetry > 0 {
+                        Thread.sleep(forTimeInterval: attempt.delayBeforeRetry)
+                    }
                 }
             }
 
-            do {
-                try configureAndStart(engine: engine, onSamples: onSamples)
-                self.isRunning = true
-            } catch {
-                tearDownLocked()
-                if let dictationError = error as? DictationError {
-                    throw dictationError
-                }
-                throw DictationError.audioCaptureFailed(error.localizedDescription)
+            if let dictationError = lastError as? DictationError {
+                throw dictationError
+            }
+            throw DictationError.audioCaptureFailed(
+                lastError?.localizedDescription ?? "Failed to start audio engine."
+            )
+        }
+    }
+
+    private func startSingleAttemptLocked(
+        onSamples: @escaping @Sendable ([Float]) -> Void,
+        usePreferredDevice: Bool
+    ) throws {
+        let engine = AVAudioEngine()
+        self.engine = engine
+        self.onSamples = onSamples
+        self.generation &+= 1
+        let currentGeneration = self.generation
+
+        self.configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.queue.async { [weak self] in
+                self?.handleConfigurationChange(expectedGeneration: currentGeneration)
             }
         }
+
+        try configureAndStart(
+            engine: engine,
+            onSamples: onSamples,
+            usePreferredDevice: usePreferredDevice
+        )
+        self.isRunning = true
     }
 
     public func stop() {
@@ -87,10 +118,13 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
 
     private func configureAndStart(
         engine: AVAudioEngine,
-        onSamples: @escaping @Sendable ([Float]) -> Void
+        onSamples: @escaping @Sendable ([Float]) -> Void,
+        usePreferredDevice: Bool = true
     ) throws {
         let inputNode = engine.inputNode
-        applyPreferredInputDevice(to: inputNode)
+        if usePreferredDevice {
+            applyPreferredInputDevice(to: inputNode)
+        }
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             throw DictationError.audioCaptureFailed("No audio input device is available.")

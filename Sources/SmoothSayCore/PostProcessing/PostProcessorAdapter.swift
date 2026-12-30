@@ -7,6 +7,13 @@ public protocol PostProcessorAdapter: Sendable {
         context: AppContext,
         dictionary: [DictionaryEntry]
     ) async throws -> String
+
+    /// Optional best-effort warmup hook called before processing begins (e.g. while recording).
+    func prewarm() async
+}
+
+public extension PostProcessorAdapter {
+    func prewarm() async {}
 }
 
 /// No-op post-processor that returns raw STT output unchanged.
