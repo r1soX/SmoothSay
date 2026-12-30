@@ -130,7 +130,7 @@ struct AboutView: View {
                 GridRow {
                     Text(localized("Распознавание речи", "Speech Engine"))
                         .foregroundStyle(.secondary)
-                    Text("Whisper (100% офлайн / local)")
+                    Text(localized("Whisper (100% офлайн)", "Whisper (100% offline)"))
                 }
             }
             .font(.callout)

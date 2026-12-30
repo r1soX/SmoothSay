@@ -138,7 +138,7 @@ struct FileTranscriptDetailView: View {
                             ProgressView().controlSize(.mini)
                         }
                         Label(
-                            localized("✨ Саммари и задачи", "✨ Summary & Action Items"),
+                            localized("Саммари и задачи", "Summary & Action Items"),
                             systemImage: "sparkles"
                         )
                     }

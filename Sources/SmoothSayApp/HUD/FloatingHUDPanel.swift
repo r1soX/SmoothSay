@@ -68,6 +68,7 @@ final class FloatingHUDPanel: NSPanel {
 
     private var currentState: DictationState = .idle
     private var lastLevelRenderUptime: TimeInterval = 0
+    private var reviewKeyMonitor: Any?
     private let hostingController: NSHostingController<FloatingHUDView>
 
     override var canBecomeKey: Bool { false }
@@ -122,6 +123,11 @@ final class FloatingHUDPanel: NSPanel {
 
         currentState = state
         ignoresMouseEvents = newKind != .awaitingReview
+        if newKind == .awaitingReview {
+            installReviewKeyMonitorIfNeeded()
+        } else {
+            removeReviewKeyMonitor()
+        }
         hostingController.rootView = makeHUDView(for: state)
 
         if needsLayout {
@@ -144,10 +150,36 @@ final class FloatingHUDPanel: NSPanel {
 
     /// Hides the floating HUD panel without affecting application focus.
     func hide() {
+        removeReviewKeyMonitor()
         ignoresMouseEvents = true
         currentState = .idle
         hostingController.rootView = makeHUDView(for: .idle)
         orderOut(nil)
+    }
+
+    private func installReviewKeyMonitorIfNeeded() {
+        guard reviewKeyMonitor == nil else { return }
+        reviewKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                guard let self, case .awaitingReview = self.currentState else { return }
+                switch event.keyCode {
+                case 18: self.onChooseRaw?()       // 1
+                case 19: self.onChooseAI?()        // 2
+                case 20: self.onChooseTranslate?() // 3
+                case 53: self.onCancel?()          // Esc
+                default: break
+                }
+            }
+        }
+    }
+
+    private func removeReviewKeyMonitor() {
+        if let monitor = reviewKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            reviewKeyMonitor = nil
+        }
     }
 
     private func makeHUDView(for state: DictationState) -> FloatingHUDView {

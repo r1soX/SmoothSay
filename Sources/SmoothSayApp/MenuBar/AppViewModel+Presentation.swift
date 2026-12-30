@@ -61,6 +61,7 @@ extension AppViewModel {
     }
 
     var menuBarIconName: String {
+        if isRecordingMeeting { return "record.circle.fill" }
         guard isEnabled else { return "waveform.slash" }
         switch state {
         case .recording: return "waveform.circle.fill"

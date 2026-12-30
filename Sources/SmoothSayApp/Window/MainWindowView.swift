@@ -9,8 +9,16 @@ struct MainWindowView: View {
     var body: some View {
         NavigationSplitView {
             List(MainWindowTab.allCases, selection: $viewModel.selectedTab) { tab in
-                Label(tab.title(in: viewModel.uiLanguage), systemImage: tab.systemImage)
-                    .tag(tab)
+                HStack {
+                    Label(tab.title(in: viewModel.uiLanguage), systemImage: tab.systemImage)
+                    Spacer()
+                    if let dotColor = sidebarIndicatorColor(for: tab) {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 7, height: 7)
+                    }
+                }
+                .tag(tab)
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
@@ -30,6 +38,19 @@ struct MainWindowView: View {
                 await viewModel.refreshDownloadedLLMModels()
                 await viewModel.refreshDictionaryAndHistory()
             }
+        }
+    }
+
+    private func sidebarIndicatorColor(for tab: MainWindowTab) -> Color? {
+        switch tab {
+        case .filesAndVideo:
+            return viewModel.isRecordingMeeting ? .red : (viewModel.fileQueueTask != nil ? .blue : nil)
+        case .permissions:
+            return viewModel.permissions.allRequiredGranted ? nil : .orange
+        case .models:
+            return viewModel.downloadedModelIDs.isEmpty ? .orange : nil
+        default:
+            return nil
         }
     }
 
