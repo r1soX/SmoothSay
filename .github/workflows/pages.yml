@@ -1,0 +1,64 @@
+name: Deploy Landing Page
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "site/**"
+      - "assets/screenshots/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble site while preserving Sparkle feeds
+        run: |
+          set -euo pipefail
+          mkdir -p pages_site/assets/screenshots
+
+          # Preserve existing Sparkle appcast.xml (refuse to deploy if unreachable)
+          HTTP_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/appcast.xml https://r1sox.github.io/SmoothSay/appcast.xml || true)"
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Failed to fetch existing appcast.xml (HTTP status: ${HTTP_CODE:-unknown}). Refusing to overwrite Sparkle feed."
+            exit 1
+          fi
+
+          # Preserve existing releases.json if present
+          RELEASES_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/releases.json https://r1sox.github.io/SmoothSay/releases.json || true)"
+          if [ "$RELEASES_CODE" != "200" ]; then
+            rm -f pages_site/releases.json
+          fi
+
+          cp site/index.html pages_site/index.html
+          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
+          touch pages_site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages_site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

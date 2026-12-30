@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SmoothSay — Private On-Device Voice Dictation & Local AI for macOS</title>
+  <meta name="description" content="100% offline voice dictation, meeting recorder, audio/video transcription, and 1-click local AI editor for Apple Silicon Macs." />
+  <meta property="og:title" content="SmoothSay — Voice Dictation & Local AI for macOS" />
+  <meta property="og:description" content="100% offline voice dictation, meeting recorder, and 1-click local AI text editor for Apple Silicon Macs." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://r1sox.github.io/SmoothSay/" />
+  <link rel="icon" type="image/png" href="./assets/icon.png" />
+  <style>
+    :root {
+      --bg: #080b12;
+      --bg-elevated: rgba(255, 255, 255, 0.04);
+      --bg-elevated-hover: rgba(255, 255, 255, 0.075);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(140, 175, 255, 0.28);
+      --text: #f3f6fc;
+      --text-muted: #9aa7bd;
+      --accent: #6366f1;
+      --accent-2: #38bdf8;
+      --green: #34d399;
+      --radius: 18px;
+      --max-w: 1080px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 500px at 20% -5%, rgba(99, 102, 241, 0.22), transparent 65%),
+        radial-gradient(800px 480px at 82% 8%, rgba(56, 189, 248, 0.16), transparent 65%),
+        var(--bg);
+      line-height: 1.6;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(8, 11, 18, 0.72);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .lang-toggle {
+      display: inline-flex;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .lang-btn.active {
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--text);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 76px 0 48px;
+      text-align: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #c7d2fe;
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(129, 140, 248, 0.30);
+      margin-bottom: 24px;
+    }
+
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    h1 {
+      font-size: clamp(36px, 6vw, 60px);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      max-width: 820px;
+      margin: 0 auto 20px;
+      background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: clamp(16px, 2.2vw, 20px);
+      color: var(--text-muted);
+      max-width: 680px;
+      margin: 0 auto 34px;
+      line-height: 1.55;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+      color: #fff;
+      box-shadow: 0 10px 30px rgba(99, 102, 241, 0.35);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 14px 36px rgba(99, 102, 241, 0.45);
+    }
+
+    .btn-secondary {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-elevated-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn-sponsor {
+      background: rgba(244, 63, 94, 0.12);
+      border: 1px solid rgba(244, 63, 94, 0.30);
+      color: #fda4af;
+    }
+
+    .btn-sponsor:hover {
+      background: rgba(244, 63, 94, 0.20);
+    }
+
+    .meta-note {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 26px;
+    }
+
+    /* Homebrew command box */
+    .brew-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(15, 20, 32, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px 10px 18px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 13px;
+      color: #dbeafe;
+      max-width: 100%;
+      overflow-x: auto;
+      margin-bottom: 48px;
+    }
+
+    .brew-box .prompt { color: #64748b; user-select: none; }
+
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.15); }
+
+    /* Screenshots */
+    .hero-shot {
+      max-width: 900px;
+      margin: 0 auto 24px;
+    }
+
+    .hero-shot img,
+    .shot-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 14px;
+      cursor: zoom-in;
+      transition: transform 0.2s ease;
+    }
+
+    .shot-card img:hover,
+    .hero-shot img:hover {
+      transform: scale(1.01);
+    }
+
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      max-width: 960px;
+      margin: 0 auto 72px;
+    }
+
+    .shot-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      text-align: center;
+    }
+
+    .shot-caption {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Features */
+    section {
+      padding: 40px 0;
+    }
+
+    .section-title {
+      text-align: center;
+      font-size: clamp(26px, 4vw, 36px);
+      font-weight: 750;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+
+    .section-sub {
+      text-align: center;
+      color: var(--text-muted);
+      max-width: 600px;
+      margin: 0 auto 40px;
+      font-size: 16px;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .card:hover {
+      background: var(--bg-elevated-hover);
+      border-color: var(--border-strong);
+    }
+
+    .card-icon {
+      font-size: 24px;
+      margin-bottom: 12px;
+    }
+
+    .card h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.015em;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 56px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 36px 0 48px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a:hover { color: var(--text); }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(4, 6, 12, 0.88);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox img {
+      max-width: min(1100px, 95vw);
+      max-height: 90vh;
+      border-radius: 14px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
+    }
+
+    @media (max-width: 860px) {
+      .features-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .shot-grid { grid-template-columns: 1fr; }
+      .nav-links .hide-mobile { display: none; }
+    }
+
+    @media (max-width: 560px) {
+      .features-grid { grid-template-columns: 1fr; }
+      .hero { padding-top: 48px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="./assets/icon.png" alt="SmoothSay" />
+        <span>SmoothSay</span>
+      </a>
+      <div class="nav-links">
+        <a class="hide-mobile" href="#features" data-i18n="nav_features">Features</a>
+        <a class="hide-mobile" href="https://github.com/r1soX/SmoothSay/releases" data-i18n="nav_releases">Releases</a>
+        <a class="hide-mobile" href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">GitHub</a>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button class="lang-btn active" id="btn-en" type="button">EN</button>
+          <button class="lang-btn" id="btn-ru" type="button">RU</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="pill">
+        <span class="dot"></span>
+        <span id="version-badge">macOS 14+ · Apple Silicon · 100% Offline</span>
+      </div>
+
+      <h1 data-i18n="hero_title">Voice dictation & local AI that never leaves your Mac.</h1>
+
+      <p class="subtitle" data-i18n="hero_sub">
+        Hold a key, speak naturally in English, Russian, or mixed RU+EN, and watch clean text appear at your cursor. Built natively in Swift with whisper.cpp Metal, Meeting Recorder, and a 1-click local AI editor.
+      </p>
+
+      <div class="cta-row">
+        <a id="download-btn" class="btn btn-primary" href="https://github.com/r1soX/SmoothSay/releases/latest">
+          <span>⬇</span>
+          <span data-i18n="cta_download">Download for macOS (.dmg)</span>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">
+          <span data-i18n="cta_github">View on GitHub</span>
+        </a>
+        <a class="btn btn-sponsor" href="https://boosty.to/r1soX/donate" target="_blank" rel="noopener">
+          <span>♥</span>
+          <span data-i18n="cta_sponsor">Sponsor</span>
+        </a>
+      </div>
+
+      <p class="meta-note" id="release-meta" data-i18n="meta_note">
+        Free & Open Source (MIT) · Apple Silicon (M1–M4) · No subscriptions, no cloud tracking
+      </p>
+
+      <div class="brew-box">
+        <span class="prompt">$</span>
+        <code id="brew-cmd">brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay && brew install --cask smoothsay</code>
+        <button class="copy-btn" id="copy-brew" type="button" data-i18n="copy">Copy</button>
+      </div>
+
+      <div class="hero-shot">
+        <img src="./assets/screenshots/overview.png" alt="SmoothSay Overview" data-zoom />
+      </div>
+
+      <div class="shot-grid">
+        <div class="shot-card">
+          <img src="./assets/screenshots/files-and-video.png" alt="Files, Video & Meeting Recorder" data-zoom />
+          <div class="shot-caption" data-i18n="cap_files">Files, Video, Meeting Recorder & Watch Folder</div>
+        </div>
+        <div class="shot-card">
+          <img src="./assets/screenshots/settings-hud.png" alt="HUD Appearance & Settings" data-zoom />
+          <div class="shot-caption" data-i18n="cap_hud">5 Voice-Reactive HUD Animations & Settings</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2 class="section-title" data-i18n="features_title">Everything you need, 100% on-device</h2>
+      <p class="section-sub" data-i18n="features_sub">
+        All Pro features included out of the box — powered by your Apple Silicon GPU and Neural Engine.
+      </p>
+
+      <div class="features-grid">
+        <article class="card">
+          <div class="card-icon">🎙️</div>
+          <h3 data-i18n="f1_t">Instant Global Dictation</h3>
+          <p data-i18n="f1_d">Hold or double-tap Option, Fn, or any custom shortcut. Powered by whisper.cpp Metal (Large v3 Turbo) with seamless RU+EN code-switching and clipboard-safe pasting.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">✨</div>
+          <h3 data-i18n="f2_t">1-Click Local AI Editor</h3>
+          <p data-i18n="f2_d">Zero server setup: one click installs llama.cpp and Qwen2.5 locally. Text inserts immediately, then pick “As is” or “Improve with AI” right in the HUD.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">🎧</div>
+          <h3 data-i18n="f3_t">Meeting Recorder</h3>
+          <p data-i18n="f3_d">Record your microphone and Mac system audio simultaneously (Zoom, Meet, Telegram, YouTube) via native ScreenCaptureKit — no BlackHole or virtual drivers needed.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">🎬</div>
+          <h3 data-i18n="f4_t">Batch Audio & Video + Export</h3>
+          <p data-i18n="f4_d">Drop .mp4, .mov, .m4a, .mp3, .wav, or .ogg files for timestamped transcripts, export to .txt, .md, .srt, .vtt, .pdf, and run offline AI summaries & Q&A.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">📂</div>
+          <h3 data-i18n="f5_t">Watch Folder & Snippets</h3>
+          <p data-i18n="f5_d">Auto-transcribe new files dropped into any folder, expand custom voice snippets automatically, and search your full local dictation history.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">🔒</div>
+          <h3 data-i18n="f6_t">Strict Local Privacy</h3>
+          <p data-i18n="f6_d">Your voice and transcripts never leave your Mac. Local AI binds strictly to 127.0.0.1, unloads on idle, and Sparkle 2 updates are EdDSA-verified.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© SmoothSay · Built by <a href="https://github.com/r1soX" target="_blank" rel="noopener"><strong>r1soX</strong></a></div>
+      <div class="footer-links">
+        <a href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/r1soX/SmoothSay/releases" target="_blank" rel="noopener" data-i18n="nav_releases">Releases</a>
+        <a href="https://github.com/r1soX/SmoothSay/discussions" target="_blank" rel="noopener">Discussions</a>
+        <a href="./appcast.xml">Sparkle Appcast</a>
+        <a href="./releases.json">Releases JSON</a>
+        <a href="https://boosty.to/r1soX/donate" target="_blank" rel="noopener">Boosty</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox">
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script>
+    const i18n = {
+      en: {
+        nav_features: "Features",
+        nav_releases: "Releases",
+        hero_title: "Voice dictation & local AI that never leaves your Mac.",
+        hero_sub: "Hold a key, speak naturally in English, Russian, or mixed RU+EN, and watch clean text appear at your cursor. Built natively in Swift with whisper.cpp Metal, Meeting Recorder, and a 1-click local AI editor.",
+        cta_download: "Download for macOS (.dmg)",
+        cta_github: "View on GitHub",
+        cta_sponsor: "Sponsor",
+        meta_note: "Free & Open Source (MIT) · Apple Silicon (M1–M4) · No subscriptions, no cloud tracking",
+        copy: "Copy",
+        copied: "Copied!",
+        cap_files: "Files, Video, Meeting Recorder & Watch Folder",
+        cap_hud: "5 Voice-Reactive HUD Animations & Settings",
+        features_title: "Everything you need, 100% on-device",
+        features_sub: "All Pro features included out of the box — powered by your Apple Silicon GPU and Neural Engine.",
+        f1_t: "Instant Global Dictation",
+        f1_d: "Hold or double-tap Option, Fn, or any custom shortcut. Powered by whisper.cpp Metal (Large v3 Turbo) with seamless RU+EN code-switching and clipboard-safe pasting.",
+        f2_t: "1-Click Local AI Editor",
+        f2_d: "Zero server setup: one click installs llama.cpp and Qwen2.5 locally. Text inserts immediately, then pick “As is” or “Improve with AI” right in the HUD.",
+        f3_t: "Meeting Recorder",
+        f3_d: "Record your microphone and Mac system audio simultaneously (Zoom, Meet, Telegram, YouTube) via native ScreenCaptureKit — no BlackHole or virtual drivers needed.",
+        f4_t: "Batch Audio & Video + Export",
+        f4_d: "Drop .mp4, .mov, .m4a, .mp3, .wav, or .ogg files for timestamped transcripts, export to .txt, .md, .srt, .vtt, .pdf, and run offline AI summaries & Q&A.",
+        f5_t: "Watch Folder & Snippets",
+        f5_d: "Auto-transcribe new files dropped into any folder, expand custom voice snippets automatically, and search your full local dictation history.",
+        f6_t: "Strict Local Privacy",
+        f6_d: "Your voice and transcripts never leave your Mac. Local AI binds strictly to 127.0.0.1, unloads on idle, and Sparkle 2 updates are EdDSA-verified."
+      },
+      ru: {
+        nav_features: "Возможности",
+        nav_releases: "Релизы",
+        hero_title: "Голосовой ввод и локальный ИИ, который не покидает ваш Mac.",
+        hero_sub: "Зажмите клавишу, говорите на русском, английском или смешанной речи — и чистый текст сразу появится в месте курсора. Нативный Swift, whisper.cpp Metal, запись созвонов и локальный ИИ-редактор в один клик.",
+        cta_download: "Скачать для macOS (.dmg)",
+        cta_github: "Открыть на GitHub",
+        cta_sponsor: "Поддержать",
+        meta_note: "Бесплатно и Open Source (MIT) · Apple Silicon (M1–M4) · Без подписок и облака",
+        copy: "Копировать",
+        copied: "Скопировано!",
+        cap_files: "Файлы, видео, запись созвонов и авто-папка",
+        cap_hud: "5 живых анимаций HUD и настройки",
+        features_title: "Всё необходимое — 100% локально на Mac",
+        features_sub: "Все Pro-функции сразу из коробки — работают на GPU и Neural Engine вашего Apple Silicon.",
+        f1_t: "Мгновенная глобальная диктовка",
+        f1_d: "Удержание или двойной тап Option, Fn или своё сочетание клавиш. На базе whisper.cpp Metal (Large v3 Turbo) с поддержкой RU+EN и бережным сохранением буфера обмена.",
+        f2_t: "Локальный ИИ-редактор в 1 клик",
+        f2_d: "Без настройки серверов: одна кнопка скачивает llama.cpp и Qwen2.5 локально. Текст вставляется сразу, а в HUD можно выбрать «Как есть» или «Улучшить ИИ».",
+        f3_t: "Запись созвонов (Meeting Recorder)",
+        f3_d: "Одновременно записывает ваш микрофон и системный звук Mac (Zoom, Meet, Telegram, YouTube) через встроенный ScreenCaptureKit — без BlackHole и драйверов.",
+        f4_t: "Пакетная расшифровка и экспорт",
+        f4_d: "Перетащите .mp4, .mov, .m4a, .mp3, .wav или .ogg — получите таймкоды, экспорт в .txt, .md, .srt, .vtt, .pdf и офлайн ИИ-саммари с чатом по тексту.",
+        f5_t: "Авто-папка и голосовые сниппеты",
+        f5_d: "Автоматическая расшифровка новых файлов из выбранной папки, автозамена голосовых сниппетов и мгновенный поиск по локальной истории.",
+        f6_t: "100% приватность",
+        f6_d: "Голос и текст никогда не покидают ваш Mac. Локальный ИИ работает строго на 127.0.0.1, выгружается при простое, а обновления Sparkle 2 проверяются EdDSA-подписью."
+      }
+    };
+
+    let currentLang = localStorage.getItem("smoothsay-lang") || ((navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en");
+
+    function applyLang(lang) {
+      currentLang = lang;
+      localStorage.setItem("smoothsay-lang", lang);
+      document.documentElement.lang = lang;
+      document.getElementById("btn-en").classList.toggle("active", lang === "en");
+      document.getElementById("btn-ru").classList.toggle("active", lang === "ru");
+      const dict = i18n[lang];
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+    }
+
+    document.getElementById("btn-en").addEventListener("click", () => applyLang("en"));
+    document.getElementById("btn-ru").addEventListener("click", () => applyLang("ru"));
+    applyLang(currentLang);
+
+    // Copy Homebrew command
+    const copyBtn = document.getElementById("copy-brew");
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById("brew-cmd").textContent);
+        copyBtn.textContent = i18n[currentLang].copied;
+        setTimeout(() => { copyBtn.textContent = i18n[currentLang].copy; }, 1600);
+      } catch (_) {}
+    });
+
+    // Lightbox zoom
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lightbox-img");
+    document.querySelectorAll("[data-zoom]").forEach((img) => {
+      img.addEventListener("click", () => {
+        lbImg.src = img.src;
+        lbImg.alt = img.alt;
+        lb.classList.add("open");
+      });
+    });
+    lb.addEventListener("click", () => lb.classList.remove("open"));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("open"); });
+
+    // Fetch latest GitHub Release to wire direct .dmg download link and version badge
+    fetch("https://api.github.com/repos/r1soX/SmoothSay/releases/latest")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rel) => {
+        if (!rel || !rel.tag_name) return;
+        const badge = document.getElementById("version-badge");
+        badge.textContent = `${rel.tag_name} · macOS 14+ · Apple Silicon · 100% Offline`;
+        const dmg = (rel.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
+        if (dmg && dmg.browser_download_url) {
+          document.getElementById("download-btn").href = dmg.browser_download_url;
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

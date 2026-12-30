@@ -14,7 +14,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&color=brightgreen)](https://github.com/r1soX/SmoothSay/releases)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-2ea44f)](#privacy--security)
 
-[Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues)
+[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues)
 
 <br />
 
@@ -101,6 +101,15 @@ SmoothSay is a native, lightweight macOS menu bar app built in Swift and SwiftUI
 ---
 
 ## Installation
+
+### Option 1: Homebrew (Recommended)
+
+```bash
+brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay
+brew install --cask smoothsay
+```
+
+### Option 2: Direct Download (.dmg)
 
 1. Download the latest `SmoothSay-<version>-arm64.dmg` from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
 2. Open the `.dmg` and drag **SmoothSay.app** into `/Applications`.
