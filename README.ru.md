@@ -16,7 +16,30 @@
 
 [Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues)
 
+<br />
+
+<img src="assets/screenshots/overview.png" alt="Обзор SmoothSay" width="820" />
+
 </div>
+
+---
+
+## Скриншоты
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/files-and-video.png" alt="Файлы, видео и запись созвонов" />
+      <br />
+      <sub><b>Файлы, видео, запись созвонов и авто-папка</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/settings-hud.png" alt="Настройки и анимации плавающего HUD" />
+      <br />
+      <sub><b>5 живых анимаций HUD и настройки</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
