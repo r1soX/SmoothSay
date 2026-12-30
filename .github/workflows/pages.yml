@@ -1,13 +1,13 @@
 name: Deploy Landing Page
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "site/**"
-      - "assets/screenshots/**"
   workflow_dispatch:
+    inputs:
+      sync_release_tag:
+        description: "Optional GitHub Release tag (e.g. v1.2.0) to sign and sync into appcast.xml"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -19,18 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    name: Build and Deploy Pages
+  build-site:
+    name: Build Landing Page & Changelogs
+    if: ${{ inputs.sync_release_tag == '' }}
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Assemble site while preserving Sparkle feeds
+      - name: Assemble site while preserving Sparkle appcast
         run: |
           set -euo pipefail
           mkdir -p pages_site/assets/screenshots
@@ -42,13 +40,16 @@ jobs:
             exit 1
           fi
 
-          # Preserve existing releases.json if present
-          RELEASES_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/releases.json https://r1sox.github.io/SmoothSay/releases.json || true)"
-          if [ "$RELEASES_CODE" != "200" ]; then
-            rm -f pages_site/releases.json
+          # Publish fresh Russian and English changelog JSON feeds from repository changelogs
+          LATEST_RU_VERSION="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("CHANGELOG.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_RU_VERSION" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog CHANGELOG.md \
+              --version "$LATEST_RU_VERSION" \
+              --repo "${{ github.repository }}" \
+              --releases-json-out pages_site/releases.json
           fi
 
-          # Publish fresh English releases.en.json from CHANGELOG.en.md
           LATEST_EN_VERSION="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("CHANGELOG.en.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
           if [ -n "$LATEST_EN_VERSION" ]; then
             python3 scripts/release/extract_changelog.py \
@@ -68,6 +69,124 @@ jobs:
         with:
           path: pages_site
 
+  sync-release-appcast:
+    name: Sync Release into Appcast & Changelogs
+    if: ${{ inputs.sync_release_tag != '' }}
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release ZIP, sign with Sparkle, and assemble Pages site
+        env:
+          TAG: ${{ inputs.sync_release_tag }}
+          REPO: ${{ github.repository }}
+          SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid release tag '$TAG'. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N."
+            exit 1
+          fi
+          if [ -z "${SPARKLE_EDDSA_PRIVATE_KEY:-}" ]; then
+            echo "::error::SPARKLE_EDDSA_PRIVATE_KEY repository secret is missing or empty."
+            exit 1
+          fi
+
+          SHORT_VERSION="${TAG#v}"
+          if [[ "$SHORT_VERSION" == *"-beta."* ]]; then
+            CHANNEL="beta"
+          else
+            CHANNEL="stable"
+          fi
+
+          ZIP_NAME="SmoothSay-${SHORT_VERSION}-arm64.zip"
+          ZIP_URL="https://github.com/${REPO}/releases/download/${TAG}/${ZIP_NAME}"
+          ARCHIVE_PATH="${RUNNER_TEMP}/${ZIP_NAME}"
+
+          curl -fsSL -o "$ARCHIVE_PATH" "$ZIP_URL"
+          ARCHIVE_LENGTH="$(stat -f%z "$ARCHIVE_PATH")"
+
+          BUILD_NUMBER="$(unzip -p "$ARCHIVE_PATH" "SmoothSay.app/Contents/Info.plist" | plutil -extract CFBundleVersion raw -)"
+          if [ -z "$BUILD_NUMBER" ]; then
+            echo "::error::Could not extract CFBundleVersion from SmoothSay.app/Contents/Info.plist inside $ZIP_NAME."
+            exit 1
+          fi
+          echo "Synced release $TAG -> short_version=$SHORT_VERSION, build_number=$BUILD_NUMBER, length=$ARCHIVE_LENGTH"
+
+          SPARKLE_TMP="${RUNNER_TEMP}/sparkle-tools"
+          mkdir -p "$SPARKLE_TMP"
+          curl -fsSL -o "${SPARKLE_TMP}/Sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/2.7.0/Sparkle-2.7.0.tar.xz"
+          tar -xf "${SPARKLE_TMP}/Sparkle.tar.xz" -C "$SPARKLE_TMP" ./bin/sign_update 2>/dev/null \
+            || tar -xf "${SPARKLE_TMP}/Sparkle.tar.xz" -C "$SPARKLE_TMP" bin/sign_update
+          SIGN_UPDATE="${SPARKLE_TMP}/bin/sign_update"
+
+          CLEAN_KEY="$(printf '%s' "$SPARKLE_EDDSA_PRIVATE_KEY" | tr -d '[:space:]')"
+          ED_SIGNATURE="$(printf '%s\n' "$CLEAN_KEY" | "$SIGN_UPDATE" -p --ed-key-file - "$ARCHIVE_PATH")"
+          ED_SIGNATURE="$(printf '%s' "$ED_SIGNATURE" | tr -d '[:space:]')"
+          if [[ ! "$ED_SIGNATURE" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+            echo "::error::Failed to obtain valid EdDSA signature from sign_update."
+            exit 1
+          fi
+
+          mkdir -p release_artifacts pages_site/assets/screenshots
+
+          python3 scripts/release/extract_changelog.py \
+            --changelog CHANGELOG.md \
+            --version "$SHORT_VERSION" \
+            --repo "$REPO" \
+            --html-out release_artifacts/release_notes.html \
+            --releases-json-out pages_site/releases.json
+
+          python3 scripts/release/extract_changelog.py \
+            --changelog CHANGELOG.en.md \
+            --version "$SHORT_VERSION" \
+            --repo "$REPO" \
+            --releases-json-out pages_site/releases.en.json
+
+          HTTP_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/appcast.xml https://r1sox.github.io/SmoothSay/appcast.xml || true)"
+          if [ "$HTTP_CODE" = "404" ]; then
+            rm -f pages_site/appcast.xml
+          elif [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Failed to fetch existing appcast.xml (HTTP status: ${HTTP_CODE:-unknown}). Refusing to overwrite feed."
+            exit 1
+          fi
+
+          python3 scripts/release/update_appcast.py \
+            --appcast pages_site/appcast.xml \
+            --version "$SHORT_VERSION" \
+            --build "$BUILD_NUMBER" \
+            --channel "$CHANNEL" \
+            --zip-url "$ZIP_URL" \
+            --ed-signature "$ED_SIGNATURE" \
+            --length "$ARCHIVE_LENGTH" \
+            --notes-html-file release_artifacts/release_notes.html \
+            --min-system-version "14.0"
+
+          cp site/index.html pages_site/index.html
+          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
+          touch pages_site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages_site
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: [build-site, sync-release-appcast]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
