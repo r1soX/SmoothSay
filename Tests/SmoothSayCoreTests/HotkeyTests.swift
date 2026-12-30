@@ -172,23 +172,18 @@ struct HotkeyTests {
         let config = HotkeyConfig(trigger: .rightOption, holdThreshold: 0.04, doubleTapWindow: 0.15)
         let monitor = HotkeyMonitor(adapter: adapter, config: config)
 
-        let collector = Task<[HotkeyAction], Never> {
-            var collected: [HotkeyAction] = []
-            for await action in monitor.events {
-                collected.append(action)
-                if collected.count == 2 {
-                    break
-                }
-            }
-            return collected
-        }
+        var iterator = monitor.events.makeAsyncIterator()
 
         try monitor.start()
         #expect(adapter.startCount == 1)
 
         adapter.emit(RawKeyEvent(kind: .triggerDown, timestamp: 10.0))
-        try await Task.sleep(nanoseconds: 120_000_000)
+        let first = await iterator.next()
+        #expect(first == .holdStart)
+
         adapter.emit(RawKeyEvent(kind: .triggerUp, timestamp: 10.12))
+        let second = await iterator.next()
+        #expect(second == .holdEnd)
 
         let updated = HotkeyConfig(trigger: .fn, holdThreshold: 0.20, doubleTapWindow: 0.25)
         monitor.updateBinding(updated)
@@ -196,9 +191,6 @@ struct HotkeyTests {
 
         monitor.stop()
         #expect(adapter.stopCount == 1)
-
-        let actions = await collector.value
-        #expect(actions == [.holdStart, .holdEnd])
     }
 
     @Test("HotkeyMonitor suppresses actions when a chord key cancels hold before holdThreshold")
