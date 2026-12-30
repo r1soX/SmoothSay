@@ -14,7 +14,7 @@
 [![Последний релиз](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&color=brightgreen)](https://github.com/r1soX/SmoothSay/releases)
 [![Приватность](https://img.shields.io/badge/Приватность-100%25%20Локально-2ea44f)](#приватность-и-безопасность)
 
-[Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues)
+[Сайт](https://r1sox.github.io/SmoothSay/) · [Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues)
 
 <br />
 
@@ -101,6 +101,15 @@ SmoothSay — лёгкое нативное приложение в строке
 ---
 
 ## Установка
+
+### Вариант 1: Через Homebrew (рекомендуется)
+
+```bash
+brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay
+brew install --cask smoothsay
+```
+
+### Вариант 2: Скачать вручную (.dmg)
 
 1. Скачайте последний `SmoothSay-<версия>-arm64.dmg` на странице [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
 2. Откройте `.dmg` и перетащите **SmoothSay.app** в `/Applications`.

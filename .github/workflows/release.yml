@@ -420,24 +420,10 @@ jobs:
             --min-system-version "14.0"
 
           touch pages_site/.nojekyll
-          cat <<'EOF' > pages_site/index.html
-          <!DOCTYPE html>
-          <html lang="en">
-          <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>SmoothSay Updates</title>
-          </head>
-          <body>
-            <h1>SmoothSay Update Feeds</h1>
-            <ul>
-              <li><a href="./appcast.xml">Sparkle Appcast (appcast.xml)</a></li>
-              <li><a href="./releases.json">Release Notes Feed (releases.json)</a></li>
-              <li><a href="https://github.com/r1soX/SmoothSay/releases">GitHub Releases</a></li>
-            </ul>
-          </body>
-          </html>
-          EOF
+          mkdir -p pages_site/assets/screenshots
+          cp site/index.html pages_site/index.html
+          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
 
       - name: Publish GitHub Release
         env:
