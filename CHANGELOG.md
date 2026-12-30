@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [1.3.0-beta.3] - 2026-12-31
+
+### Fixed
+- **Краш при старте записи созвона/диктовки на фоне видео или Bluetooth-аудио:** `AVAudioEngineAdapter` теперь использует живой аппаратный формат (`format: nil`) с ленивым `AVAudioConverter`, полностью устраняя `NSException` в `AVAudioEngineGraph::InstallTapOnNode`.
+
 ## [1.3.0-beta.2] - 2026-12-31
 
 ### Added

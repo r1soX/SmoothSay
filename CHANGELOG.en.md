@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0-beta.3] - 2026-12-31
+
+### Fixed
+- **Crash starting meeting recording or dictation during background video / Bluetooth playback:** `AVAudioEngineAdapter` now installs the input tap with `format: nil` and lazily adapts `AVAudioConverter` to the live hardware buffer format, eliminating `NSException` aborts in `AVAudioEngineGraph::InstallTapOnNode`.
+
 ## [1.3.0-beta.2] - 2026-12-31
 
 ### Added
