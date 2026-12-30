@@ -39,10 +39,10 @@ struct DictionaryAndHistoryView: View {
                 .font(.title2.bold())
             Text(
                 localized(
-                    "Добавляйте свои термины и имена для точного распознавания, а также просматривайте " +
-                    "или копируйте последние диктовки.",
-                    "Add custom names or technical terms to improve recognition, and browse or copy " +
-                    "your recent local dictations."
+                    "Добавляйте термины и голосовые сниппеты (например, «моя почта» → ваш email — " +
+                    "подставляется автоматически после диктовки), а также просматривайте историю.",
+                    "Add custom terms and voice snippets (e.g. \"my email\" → your address, expanded " +
+                    "automatically after dictation), and browse your local history."
                 )
             )
             .foregroundStyle(.secondary)

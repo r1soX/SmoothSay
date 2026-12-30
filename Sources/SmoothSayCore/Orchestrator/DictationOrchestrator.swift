@@ -137,8 +137,12 @@ public actor DictationOrchestrator {
         speculativeAITask?.cancel()
         speculativeAITask = nil
 
+        let dictionary = await resolveDictionaryEntries()
+        guard isSessionActive(review.sessionID) else { return }
+        let expandedText = SnippetReplacer.apply(to: review.rawText, entries: dictionary)
+
         await insertAndRecordHistory(
-            DictationOutcome(finalText: review.rawText, rawText: review.rawText, usedAI: false),
+            DictationOutcome(finalText: expandedText, rawText: review.rawText, usedAI: false),
             into: review.targetContext,
             sessionID: review.sessionID
         )

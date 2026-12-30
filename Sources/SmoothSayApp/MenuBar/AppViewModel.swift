@@ -97,6 +97,30 @@ final class AppViewModel {
         }
     }
 
+    var hudAnimationStyle: HUDAnimationStyle {
+        didSet {
+            guard hudAnimationStyle != oldValue else { return }
+            AppSettingsStore.saveHUDAnimationStyle(hudAnimationStyle, to: userDefaults)
+            hudPanel.animationStyle = hudAnimationStyle
+        }
+    }
+
+    var hudPosition: HUDPosition {
+        didSet {
+            guard hudPosition != oldValue else { return }
+            AppSettingsStore.saveHUDPosition(hudPosition, to: userDefaults)
+            hudPanel.hudPosition = hudPosition
+        }
+    }
+
+    var showRecordingTimer: Bool {
+        didSet {
+            guard showRecordingTimer != oldValue else { return }
+            AppSettingsStore.saveShowRecordingTimer(showRecordingTimer, to: userDefaults)
+            hudPanel.showRecordingTimer = showRecordingTimer
+        }
+    }
+
     var launchAtLoginEnabled = false
     var launchAtLoginError: String?
 
@@ -178,12 +202,9 @@ final class AppViewModel {
         llmRuntimeManager: LLMRuntimeManager = LLMRuntimeManager(),
         secretStore: any SecretStoreAdapter = KeychainSecretStore()
     ) {
-        self.permissions = permissions
-        self.userDefaults = userDefaults
-        self.modelManager = modelManager
-        self.llmModelStore = llmModelStore
-        self.llmRuntimeManager = llmRuntimeManager
-        self.secretStore = secretStore
+        self.permissions = permissions; self.userDefaults = userDefaults
+        self.modelManager = modelManager; self.llmModelStore = llmModelStore
+        self.llmRuntimeManager = llmRuntimeManager; self.secretStore = secretStore
 
         let startup = AppSettingsStore.loadStartupSettings(from: userDefaults)
         let normalizedKey = Self.loadNormalizedAPIKey(from: secretStore)
@@ -192,6 +213,8 @@ final class AppViewModel {
         self.selectedModelID = startup.modelID; self.selectedLanguage = startup.language
         self.selectedMicrophoneUID = startup.selectedMicrophoneUID
         self.recordingSoundsEnabled = startup.recordingSoundsEnabled
+        self.hudAnimationStyle = startup.hudAnimationStyle
+        self.hudPosition = startup.hudPosition; self.showRecordingTimer = startup.showRecordingTimer
         self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
         self.availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
         self.isEnabled = startup.isEnabled; self.aiSettings = startup.ai
@@ -228,9 +251,18 @@ final class AppViewModel {
             postProcessor: processor, mode: startup.ai.mode, historyStore: storeResult.store
         ))
         self.hudPanel = FloatingHUDPanel()
-        self.hudPanel.uiLanguage = startup.uiLanguage
+        applyInitialHUDPreferences(startup)
         configureHUDCallbacks()
         startIfNeeded()
+    }
+}
+
+extension AppViewModel {
+    func applyInitialHUDPreferences(_ startup: StartupAppSettings) {
+        hudPanel.uiLanguage = startup.uiLanguage
+        hudPanel.animationStyle = startup.hudAnimationStyle
+        hudPanel.hudPosition = startup.hudPosition
+        hudPanel.showRecordingTimer = startup.showRecordingTimer
     }
 
     func startIfNeeded() {
@@ -282,9 +314,6 @@ final class AppViewModel {
     func consumeAutoOpenRequest() {
         shouldAutoOpenMainWindow = false
     }
-}
-
-extension AppViewModel {
     func shutdown() {
         if let observer = appActivationObserver {
             NotificationCenter.default.removeObserver(observer)

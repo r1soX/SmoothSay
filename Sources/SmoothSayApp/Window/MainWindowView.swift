@@ -65,6 +65,10 @@ private struct OverviewSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerSection
+                OverviewStatsCard(
+                    historyEntries: viewModel.historyEntries,
+                    uiLanguage: viewModel.uiLanguage
+                )
                 readinessSection
                 controlsSummarySection
             }

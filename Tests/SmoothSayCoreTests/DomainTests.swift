@@ -160,4 +160,19 @@ struct DomainTests {
             #expect(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
         }
     }
+
+    @Test("SnippetReplacer expands multi-word Russian and English snippets with word boundaries")
+    func testSnippetReplacerExpandsSafely() throws {
+        let entries = try [
+            #require(DictionaryEntry(term: "моя почта", replacement: "vlad@smoothsay.app")),
+            #require(DictionaryEntry(term: "моя рабочая почта", replacement: "work@smoothsay.app")),
+            #require(DictionaryEntry(term: "кот", replacement: "собака")),
+            #require(DictionaryEntry(term: "price tag", replacement: "$100\\USD")),
+            #require(DictionaryEntry(term: "SmoothSay", replacement: nil)),
+        ]
+
+        let input = "Напиши на Моя рабочая почта или на моя почта. Который кот? Price tag!"
+        let output = SnippetReplacer.apply(to: input, entries: entries)
+        #expect(output == "Напиши на work@smoothsay.app или на vlad@smoothsay.app. Который собака? $100\\USD!")
+    }
 }

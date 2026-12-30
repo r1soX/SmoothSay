@@ -53,6 +53,7 @@ struct SettingsView: View {
                 }
 
                 interfaceLanguageSection
+                HUDCustomizationSettingsCard(viewModel: viewModel)
                 microphoneSection
                 behaviorSection
                 hotkeySection

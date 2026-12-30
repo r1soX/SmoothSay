@@ -99,6 +99,9 @@ struct StartupAppSettings: Sendable {
     let language: DictationLanguage
     let selectedMicrophoneUID: String?
     let recordingSoundsEnabled: Bool
+    let hudAnimationStyle: HUDAnimationStyle
+    let hudPosition: HUDPosition
+    let showRecordingTimer: Bool
     let isEnabled: Bool
     let ai: AISettingsConfig
 }
@@ -124,6 +127,9 @@ enum AppSettingsStore {
         static let dictationLanguage = "smoothsay.dictationLanguage"
         static let selectedMicrophoneUID = "smoothsay.selectedMicrophoneUID"
         static let recordingSoundsEnabled = "smoothsay.recordingSoundsEnabled"
+        static let hudAnimationStyle = "smoothsay.hudAnimationStyle"
+        static let hudPosition = "smoothsay.hudPosition"
+        static let showRecordingTimer = "smoothsay.showRecordingTimer"
         static let isEnabled = "smoothsay.isEnabled"
         static let postProcessingMode = "smoothsay.postProcessingMode"
         static let llmProviderKind = "smoothsay.llmProviderKind"
@@ -207,6 +213,38 @@ enum AppSettingsStore {
 
     static func saveRecordingSoundsEnabled(_ enabled: Bool, to defaults: UserDefaults) {
         defaults.set(enabled, forKey: Key.recordingSoundsEnabled)
+    }
+
+    static func loadHUDAnimationStyle(from defaults: UserDefaults) -> HUDAnimationStyle {
+        guard let stored = defaults.string(forKey: Key.hudAnimationStyle),
+              let style = HUDAnimationStyle(rawValue: stored) else {
+            return .classicBars
+        }
+        return style
+    }
+
+    static func saveHUDAnimationStyle(_ style: HUDAnimationStyle, to defaults: UserDefaults) {
+        defaults.set(style.rawValue, forKey: Key.hudAnimationStyle)
+    }
+
+    static func loadHUDPosition(from defaults: UserDefaults) -> HUDPosition {
+        guard let stored = defaults.string(forKey: Key.hudPosition),
+              let position = HUDPosition(rawValue: stored) else {
+            return .bottomCenter
+        }
+        return position
+    }
+
+    static func saveHUDPosition(_ position: HUDPosition, to defaults: UserDefaults) {
+        defaults.set(position.rawValue, forKey: Key.hudPosition)
+    }
+
+    static func loadShowRecordingTimer(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Key.showRecordingTimer) as? Bool ?? true
+    }
+
+    static func saveShowRecordingTimer(_ show: Bool, to defaults: UserDefaults) {
+        defaults.set(show, forKey: Key.showRecordingTimer)
     }
 
     static func loadIsEnabled(from defaults: UserDefaults) -> Bool {
@@ -324,6 +362,9 @@ enum AppSettingsStore {
             language: loadLanguage(from: defaults),
             selectedMicrophoneUID: loadSelectedMicrophoneUID(from: defaults),
             recordingSoundsEnabled: loadRecordingSoundsEnabled(from: defaults),
+            hudAnimationStyle: loadHUDAnimationStyle(from: defaults),
+            hudPosition: loadHUDPosition(from: defaults),
+            showRecordingTimer: loadShowRecordingTimer(from: defaults),
             isEnabled: loadIsEnabled(from: defaults),
             ai: loadAISettings(from: defaults)
         )
@@ -340,11 +381,7 @@ enum AppSettingsStore {
     }
 
     static func loadUpdateChannel(from defaults: UserDefaults) -> UpdateChannel {
-        guard let stored = defaults.string(forKey: Key.updateChannel),
-              let channel = UpdateChannel(rawValue: stored) else {
-            return .stable
-        }
-        return channel
+        defaults.string(forKey: Key.updateChannel).flatMap(UpdateChannel.init(rawValue:)) ?? .stable
     }
 
     static func saveUpdateChannel(_ channel: UpdateChannel, to defaults: UserDefaults) {
