@@ -1,0 +1,78 @@
+name: Bug Report
+description: Report a crash, transcription issue, or unexpected behavior in SmoothSay
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill in the details below so we can reproduce and fix it quickly.
+
+  - type: input
+    id: app_version
+    attributes:
+      label: SmoothSay Version
+      description: Found in Settings → About (e.g. 1.0.1)
+      placeholder: "1.0.1"
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      description: Apple menu → About This Mac (e.g. macOS 15.3)
+      placeholder: "macOS 15.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac Chip
+      options:
+        - Apple M1 / M1 Pro / M1 Max / M1 Ultra
+        - Apple M2 / M2 Pro / M2 Max / M2 Ultra
+        - Apple M3 / M3 Pro / M3 Max
+        - Apple M4 / M4 Pro / M4 Max
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Whisper / Local AI Model
+      description: Which Whisper model (and local AI model, if enabled) were you using?
+      placeholder: "Large v3 Turbo (Q5_0), Qwen 2.5 3B"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Step-by-step instructions to trigger the issue.
+      placeholder: |
+        1. Hold the hotkey in...
+        2. Speak for ~5 seconds
+        3. Release the hotkey
+        4. See error / crash
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or Logs (optional)
+      description: Drag and drop screenshots or paste relevant console/crash logs here.
+    validations:
+      required: false

@@ -64,5 +64,7 @@ jobs:
       - name: Run release script unit tests
         run: python3 -m unittest discover -s scripts/release/tests -v
 
-      - name: Validate CHANGELOG.md
-        run: python3 scripts/release/extract_changelog.py --changelog CHANGELOG.md --validate-only
+      - name: Validate changelogs
+        run: |
+          python3 scripts/release/extract_changelog.py --changelog CHANGELOG.md --validate-only
+          python3 scripts/release/extract_changelog.py --changelog CHANGELOG.en.md --validate-only
