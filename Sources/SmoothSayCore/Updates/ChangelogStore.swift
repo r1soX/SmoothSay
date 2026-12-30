@@ -8,6 +8,7 @@ private struct ChangelogCacheMetadata: Codable {
 /// Fetches, caches with HTTP `ETag`, and serves release notes with offline bundled fallback.
 public actor ChangelogStore {
     public static let defaultFeedURL = URL(string: "https://r1sox.github.io/SmoothSay/releases.json")!
+    public static let defaultEnglishFeedURL = URL(string: "https://r1sox.github.io/SmoothSay/releases.en.json")!
 
     private let feedURL: URL
     private let cacheDirectory: URL
@@ -65,6 +66,19 @@ public actor ChangelogStore {
             return nil
         }
         return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Default provider reading `CHANGELOG.en.md` from `Bundle.main`.
+    public static func defaultEnglishBundledChangelog() -> String? {
+        guard let url = Bundle.main.url(forResource: "CHANGELOG.en", withExtension: "md") else {
+            return nil
+        }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Separate cache directory for the English release feed so ETag/cache never collides with Russian.
+    public static func defaultEnglishCacheDirectory() -> URL {
+        defaultCacheDirectory().appendingPathComponent("en", isDirectory: true)
     }
 
     private func handleResponse(

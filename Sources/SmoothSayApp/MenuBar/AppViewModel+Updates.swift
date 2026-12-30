@@ -39,45 +39,70 @@ extension AppViewModel {
         )
     }
 
+    static func makeInitialEnglishChangelogSnapshot() -> ChangelogSnapshot {
+        ChangelogSnapshot(
+            releases: ChangelogParser.parseMarkdown(ChangelogStore.defaultEnglishBundledChangelog() ?? ""),
+            source: .bundledFallback,
+            lastUpdated: nil
+        )
+    }
+
+    static func makeEnglishChangelogStore() -> ChangelogStore {
+        ChangelogStore(
+            feedURL: ChangelogStore.defaultEnglishFeedURL,
+            cacheDirectory: ChangelogStore.defaultEnglishCacheDirectory(),
+            bundledChangelogProvider: ChangelogStore.defaultEnglishBundledChangelog
+        )
+    }
+
+    /// Returns the active changelog snapshot matching `uiLanguage`.
+    var activeChangelogSnapshot: ChangelogSnapshot {
+        uiLanguage == .english ? englishChangelogSnapshot : changelogSnapshot
+    }
+
     /// Returns release notes localized to the currently selected `uiLanguage` (`Russian` or `English`),
-    /// merging any newer remote versions if they are not yet present in the bundled English file.
+    /// using the dedicated remote `releases.en.json` feed for English with bundled fallback.
     var localizedChangelogReleases: [ReleaseNote] {
         guard uiLanguage == .english else {
             return changelogSnapshot.releases
         }
-        guard let url = Bundle.main.url(forResource: "CHANGELOG.en", withExtension: "md"),
-              let markdown = try? String(contentsOf: url, encoding: .utf8) else {
-            return changelogSnapshot.releases
-        }
-        let englishReleases = ChangelogParser.parseMarkdown(markdown)
+        let englishReleases = englishChangelogSnapshot.releases
         guard !englishReleases.isEmpty else {
             return changelogSnapshot.releases
         }
-
         let englishByVersion = Dictionary(
             englishReleases.map { ($0.version.lowercased(), $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let remoteReleases = changelogSnapshot.releases
-        guard !remoteReleases.isEmpty else {
+        let russianReleases = changelogSnapshot.releases
+        guard !russianReleases.isEmpty else {
             return englishReleases
         }
-        return remoteReleases.map { release in
+        // Prefer English entries for all known versions; keep any English-only latest versions at the top.
+        let russianSet = Set(russianReleases.map { $0.version.lowercased() })
+        let englishOnlyLeading = englishReleases.filter { !russianSet.contains($0.version.lowercased()) }
+        return englishOnlyLeading + russianReleases.map { release in
             englishByVersion[release.version.lowercased()] ?? release
         }
     }
 
-    /// Loads cached `releases.json` or falls back to the bundled `CHANGELOG.md`.
+    /// Loads cached `releases.json` / `releases.en.json` or falls back to the bundled changelogs.
     func loadCachedChangelog() async {
-        changelogSnapshot = await changelogStore.loadCachedOrBundled()
+        async let ruSnapshot = changelogStore.loadCachedOrBundled()
+        async let enSnapshot = englishChangelogStore.loadCachedOrBundled()
+        changelogSnapshot = await ruSnapshot
+        englishChangelogSnapshot = await enSnapshot
     }
 
-    /// Refreshes release notes from the remote `releases.json` feed using `ETag` caching.
+    /// Refreshes release notes from both `releases.json` and `releases.en.json` using `ETag` caching.
     func refreshChangelog() async {
         guard !isRefreshingChangelog else { return }
         isRefreshingChangelog = true
         defer { isRefreshingChangelog = false }
-        changelogSnapshot = await changelogStore.refresh()
+        async let ruSnapshot = changelogStore.refresh()
+        async let enSnapshot = englishChangelogStore.refresh()
+        changelogSnapshot = await ruSnapshot
+        englishChangelogSnapshot = await enSnapshot
         hasRefreshedChangelogOnce = true
     }
 

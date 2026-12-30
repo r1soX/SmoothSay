@@ -81,6 +81,11 @@ jobs:
             --release-notes-out release_artifacts/release_notes.md \
             --html-out release_artifacts/release_notes.html \
             --releases-json-out pages_site/releases.json
+          python3 scripts/release/extract_changelog.py \
+            --changelog CHANGELOG.en.md \
+            --version "$SHORT_VERSION" \
+            --repo "$REPO" \
+            --releases-json-out pages_site/releases.en.json
 
       - name: Validate required secrets and signing mode
         id: signing

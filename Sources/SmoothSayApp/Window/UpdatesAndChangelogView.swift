@@ -202,7 +202,7 @@ struct UpdatesAndChangelogView: View {
 
     @ViewBuilder
     private var sourceStatusRow: some View {
-        let snapshot = viewModel.changelogSnapshot
+        let snapshot = viewModel.activeChangelogSnapshot
         HStack(spacing: 8) {
             switch snapshot.source {
             case .remoteFresh:

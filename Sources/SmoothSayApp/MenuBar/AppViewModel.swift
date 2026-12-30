@@ -27,6 +27,7 @@ final class AppViewModel {
     let launchContext: VersionLaunchContext
 
     var changelogSnapshot: ChangelogSnapshot
+    var englishChangelogSnapshot: ChangelogSnapshot = AppViewModel.makeInitialEnglishChangelogSnapshot()
     var isRefreshingChangelog = false
     var hasRefreshedChangelogOnce = false
 
@@ -203,6 +204,7 @@ final class AppViewModel {
     let meetingRecorder: MeetingRecorder
     let watchFolderMonitor = WatchFolderMonitor()
     let changelogStore: ChangelogStore
+    let englishChangelogStore: ChangelogStore = AppViewModel.makeEnglishChangelogStore()
     let sparkleUpdater: SparkleUpdaterController
 
     let userDefaults: UserDefaults
