@@ -1,0 +1,90 @@
+# SmoothSay Changelog
+
+All notable changes to SmoothSay are documented on this page and displayed directly inside the app under **Updates & Changelog**.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.1] - 2026-12-30
+
+### Added
+- Full localization of in-app **Version History**: switching the app language to English displays English release notes (`CHANGELOG.en.md`), and switching to Russian displays Russian release notes (`CHANGELOG.md`).
+- Russian repository documentation ([README.ru.md](README.ru.md)) with an `English · Русский` language switcher at the top.
+
+## [1.0.0] - 2026-12-30
+
+### Added
+- **Meeting Recorder:** Record your microphone and Mac system audio simultaneously (Zoom, Google Meet, Telegram, YouTube) using native `ScreenCaptureKit` with zero virtual audio drivers — accessible right from the menu bar and automatically sent to transcription when stopped.
+- **Watch Folder:** Pick any folder on your Mac and new audio/video files dropped inside are automatically transcribed in the background and saved alongside as `.txt`, `.srt`, or `.md`.
+- **Custom Dictation Shortcuts:** Record any custom key + modifier combination (e.g. `⌥ Space` or `⌘ ⇧ D`) directly in Settings.
+
+### Changed
+- **SmoothSay 1.0.0 Stable Release:** Brings together fast offline `whisper.cpp` Metal dictation, 1-click local AI editing (`Qwen2.5`), 5 HUD animations, voice snippets, searchable history and stats, batch audio/video transcription with subtitle/PDF export, AI summaries & Q&A, audio ducking, and meeting recording.
+- Updated [README.md](README.md) with full feature overview, comparison table, and installation guide.
+
+## [0.1.0-beta.9] - 2026-12-30
+
+### Added
+- New **Files & Video** tab with batch queue transcription for multiple audio and video files (`.mp4`, `.mov`, `.m4a`, `.mp3`, `.wav`, `.ogg`).
+- Segment timestamps and multi-format export to `.txt`, `.md`, `.srt`, `.vtt` subtitles, and `.pdf`.
+- **✨ Summary & Action Items** button and **Ask AI** Q&A chat for any transcribed file, running 100% locally.
+- **Translate speech to English** toggle using Whisper's built-in translation mode.
+
+## [0.1.0-beta.8] - 2026-12-30
+
+### Added
+- **Auto-duck system volume** for music and videos while dictating, restoring original volume automatically afterwards.
+- **Drag-and-drop audio file transcription** (`.m4a`, `.mp3`, `.wav`, `.ogg`).
+- **Search bar** for dictation history and target app names in Dictionary & History.
+- **AI writing styles** for the local AI editor: *Natural*, *Professional*, and *Concise*.
+
+### Changed
+- In **Insert & Ask in HUD** mode, dictated text is now inserted immediately, letting you keep it as-is or replace it in place with one click on **✨ Improve with AI**.
+
+## [0.1.0-beta.7] - 2026-12-30
+
+### Added
+- **5 HUD recording animations** (*Classic Bars*, *Fluid Wave*, *Voice Orb*, *Pulse Dots*, *Spectrum*) with a live animated preview in Settings.
+- **HUD screen position** (*Bottom Center* / *Top Center*) and **recording duration timer** inside the capsule.
+- **Dictation usage stats** on the Overview tab (words today, total words, dictations count, and estimated time saved).
+- **Voice snippets:** Dictionary entries with a replacement expand automatically right after dictation.
+
+## [0.1.0-beta.6] - 2026-12-30
+
+### Added
+- **1-Click Local AI Editor:** Automatically downloads `llama-server` and a compact `Qwen2.5` model with zero server or API key setup.
+- **Launch at Login**, **microphone selector** with automatic fallback, **start/stop recording sound cues**, and **Copy Last Dictation** in the menu bar.
+
+### Changed
+- Full HUD localization matching the selected app interface language (Russian and English).
+- Removed real-time HUD captions and the extra macOS Speech Recognition permission.
+
+## [0.1.0-beta.5] - 2026-12-30
+
+### Fixed
+- Fixed floating HUD capsule sizing and single-line alignment after dictation finishes.
+
+## [0.1.0-beta.4] - 2026-12-30
+
+### Added
+- Language selector for live HUD captions (Russian / English / Off) independent of the macOS system language.
+
+## [0.1.0-beta.3] - 2026-12-30
+
+### Added
+- Instant word-by-word live preview in the HUD while speaking.
+
+### Fixed
+- Fixed an Apple Silicon Metal crash during speech transcription.
+- Fixed a crash when quitting the app or restarting after an auto-update.
+
+## [0.1.0-beta.2] - 2026-12-30
+
+### Added
+- Native macOS SmoothSay app icon for Finder, Spotlight, and the About screen.
+
+## [0.1.0-beta.1] - 2026-12-30
+
+### Added
+- Initial public beta of SmoothSay: fast offline Russian & English dictation (`whisper.cpp`), native settings window, floating HUD, personal dictionary, dictation history, and Sparkle 2 auto-updates.

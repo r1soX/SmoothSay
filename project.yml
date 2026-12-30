@@ -23,6 +23,8 @@ targets:
           - Resources/SmoothSay.entitlements
       - path: CHANGELOG.md
         buildPhase: resources
+      - path: CHANGELOG.en.md
+        buildPhase: resources
     dependencies:
       - package: SmoothSayCore
         product: SmoothSayCore
