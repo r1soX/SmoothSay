@@ -30,15 +30,23 @@ extension DictationOrchestrator {
             context: sttContext,
             sessionID: sessionID
         ) else {
+            activeSelectedText = nil
             return
+        }
+
+        if let selectedText = activeSelectedText {
+            activeSelectedText = nil
+            if postProcessor != nil {
+                await processVoiceCommand(
+                    selectedText: selectedText, command: rawText, targetContext: targetContext, sessionID: sessionID
+                )
+                return
+            }
         }
 
         if translationMode != .off {
             await processAutoTranslation(
-                rawText: rawText,
-                target: translationMode,
-                targetContext: targetContext,
-                sessionID: sessionID
+                rawText: rawText, target: translationMode, targetContext: targetContext, sessionID: sessionID
             )
             return
         }
@@ -50,21 +58,12 @@ extension DictationOrchestrator {
             let expandedText = SnippetReplacer.apply(to: rawText, entries: dictionary)
             await insertAndRecordHistory(
                 DictationOutcome(finalText: expandedText, rawText: rawText, usedAI: false),
-                into: targetContext,
-                sessionID: sessionID
+                into: targetContext, sessionID: sessionID
             )
         case .autoAI:
-            await processAutoAI(
-                rawText: rawText,
-                targetContext: targetContext,
-                sessionID: sessionID
-            )
+            await processAutoAI(rawText: rawText, targetContext: targetContext, sessionID: sessionID)
         case .askInHUD:
-            await beginReviewChoice(
-                rawText: rawText,
-                targetContext: targetContext,
-                sessionID: sessionID
-            )
+            await beginReviewChoice(rawText: rawText, targetContext: targetContext, sessionID: sessionID)
         }
     }
 

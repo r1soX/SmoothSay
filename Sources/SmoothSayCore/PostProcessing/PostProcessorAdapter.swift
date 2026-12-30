@@ -16,6 +16,14 @@ public protocol PostProcessorAdapter: Sendable {
         dictionary: [DictionaryEntry]
     ) async throws -> String
 
+    /// Applies a spoken editing instruction to currently selected text (Voice Command Mode).
+    func editSelectedText(
+        _ selectedText: String,
+        instruction: String,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String
+
     /// Optional best-effort warmup hook called before processing begins (e.g. while recording).
     func prewarm() async
 }
@@ -29,6 +37,16 @@ public extension PostProcessorAdapter {
     ) async throws -> String {
         try Task.checkCancellation()
         return rawText
+    }
+
+    func editSelectedText(
+        _ selectedText: String,
+        instruction: String,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try Task.checkCancellation()
+        return selectedText
     }
 
     func prewarm() async {}

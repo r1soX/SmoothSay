@@ -31,14 +31,10 @@ struct FloatingHUDView: View {
         }
     }
 
-    private var cornerRadius: CGFloat {
-        usesExpandedCard ? 16 : 22
-    }
+    private var cornerRadius: CGFloat { usesExpandedCard ? 16 : 22 }
 
     private var borderTint: Color {
-        if case .error = state {
-            return Color.red.opacity(0.55)
-        }
+        if case .error = state { return Color.red.opacity(0.55) }
         return Color.white.opacity(0.20)
     }
 
@@ -51,6 +47,7 @@ struct FloatingHUDView: View {
                 RecordingWaveformContent(
                     level: level,
                     livePreview: livePreview,
+                    uiLanguage: uiLanguage,
                     animationStyle: animationStyle,
                     showRecordingTimer: showRecordingTimer,
                     recordingStartedAt: recordingStartedAt
@@ -91,6 +88,7 @@ struct FloatingHUDView: View {
 private struct RecordingWaveformContent: View {
     let level: Float
     let livePreview: String
+    let uiLanguage: AppInterfaceLanguage
     let animationStyle: HUDAnimationStyle
     let showRecordingTimer: Bool
     let recordingStartedAt: Date?
@@ -99,9 +97,24 @@ private struct RecordingWaveformContent: View {
         livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var isVoiceEditMode: Bool {
+        trimmedPreview == "⚡ Voice Edit"
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            if !trimmedPreview.isEmpty {
+            if isVoiceEditMode {
+                HStack(spacing: 5) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(uiLanguage.localized("Голосовое редактирование", "Voice Edit"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(SmoothSayTheme.brandEmerald)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(SmoothSayTheme.brandEmeraldSoft, in: Capsule())
+            } else if !trimmedPreview.isEmpty {
                 Text(trimmedPreview)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.95))
@@ -335,13 +348,8 @@ private struct ProgressStatusContent: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-                .tint(.white)
-
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+            ProgressView().controlSize(.small).tint(.white)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
         }
     }
 }
@@ -357,18 +365,13 @@ private struct DoneStatusContent: View {
                 Image(systemName: aiFallbackUsed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(aiFallbackUsed ? .orange : SmoothSayTheme.brandEmerald)
-
                 Text(preview)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
             }
-
             if aiFallbackUsed {
                 HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10, weight: .semibold))
                     Text(uiLanguage.localized("ИИ недоступен — вставлен исходный текст", "AI fallback — raw text"))
                         .font(.system(size: 11, weight: .medium))
                 }
@@ -384,16 +387,11 @@ private struct ErrorStatusContent: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.red)
-
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(.red)
             Text(message)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .frame(maxWidth: 300, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                .lineLimit(2).truncationMode(.tail)
+                .frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

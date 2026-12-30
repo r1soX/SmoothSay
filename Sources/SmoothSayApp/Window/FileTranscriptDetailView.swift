@@ -147,22 +147,13 @@ struct FileTranscriptDetailView: View {
 
     private var aiToolsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
-                    viewModel.summarizeFileItem(id: item.id)
-                } label: {
-                    HStack(spacing: 6) {
-                        if item.isSummarizing {
-                            ProgressView().controlSize(.mini)
-                        }
-                        Label(localized("Саммари и задачи", "Summary & Action Items"), systemImage: "sparkles")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.isLocalAIReady || item.isSummarizing || item.isAnswering)
+            HStack(spacing: 8) {
+                templateButton(.summary, title: localized("Саммари", "Summary"), icon: "sparkles", prominent: true)
+                templateButton(.actionItems, title: localized("Задачи", "Action Items"), icon: "checklist")
+                templateButton(.followUpEmail, title: localized("Письмо-итоги", "Follow-up Email"), icon: "envelope")
 
                 if !viewModel.isLocalAIReady {
+                    Spacer()
                     Button(localized("Установить локальный ИИ →", "Install Local AI →")) {
                         viewModel.selectedTab = .models
                     }
@@ -200,11 +191,12 @@ struct FileTranscriptDetailView: View {
 
             if let summary = item.aiSummary, !summary.isEmpty {
                 AIOutputBox(
-                    title: localized("Саммари и задачи", "Summary & Action Items"),
+                    title: templateTitle(for: item.aiSummaryTemplate),
                     subtitle: nil,
                     text: summary,
                     uiLanguage: viewModel.uiLanguage,
-                    onCopy: { copyToClipboard(summary) }
+                    onCopy: { copyToClipboard(summary) },
+                    onClear: { viewModel.clearFileAIOutput(id: item.id, clearSummary: true, clearAnswer: false) }
                 )
             }
 
@@ -214,9 +206,46 @@ struct FileTranscriptDetailView: View {
                     subtitle: lastAskedQuestion,
                     text: answer,
                     uiLanguage: viewModel.uiLanguage,
-                    onCopy: { copyToClipboard(answer) }
+                    onCopy: { copyToClipboard(answer) },
+                    onClear: { viewModel.clearFileAIOutput(id: item.id, clearSummary: false, clearAnswer: true) }
                 )
             }
+        }
+    }
+
+    @ViewBuilder
+    private func templateButton(
+        _ template: MeetingAITemplate,
+        title: String,
+        icon: String,
+        prominent: Bool = false
+    ) -> some View {
+        let isBusy = item.isSummarizing && item.aiSummaryTemplate == template
+        let button = Button {
+            viewModel.summarizeFileItem(id: item.id, template: template)
+        } label: {
+            HStack(spacing: 5) {
+                if isBusy {
+                    ProgressView().controlSize(.mini)
+                }
+                Label(title, systemImage: icon)
+            }
+        }
+        .controlSize(.small)
+        .disabled(!viewModel.isLocalAIReady || item.isSummarizing || item.isAnswering)
+
+        if prominent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    private func templateTitle(for template: MeetingAITemplate) -> String {
+        switch template {
+        case .summary: localized("Краткое саммари", "Summary")
+        case .actionItems: localized("Список задач (Action Items)", "Action Items")
+        case .followUpEmail: localized("Письмо-итоги (Follow-up)", "Follow-up Email")
         }
     }
 
@@ -241,12 +270,13 @@ private struct AIOutputBox: View {
     let text: String
     let uiLanguage: AppInterfaceLanguage
     let onCopy: () -> Void
+    let onClear: () -> Void
 
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(SmoothSayTheme.brandEmerald)
@@ -268,6 +298,14 @@ private struct AIOutputBox: View {
                     .font(.caption2)
                 }
                 .buttonStyle(.borderless)
+
+                Button(action: onClear) {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(uiLanguage.localized("Скрыть", "Clear"))
             }
 
             if let subtitle, !subtitle.isEmpty {

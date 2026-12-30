@@ -5,6 +5,14 @@ import os
 @preconcurrency import ScreenCaptureKit
 import SmoothSayCore
 
+/// Output of a completed meeting recording, including optional separate mic and system tracks
+/// for speaker-labeled (`[You]` / `[Other]`) transcription.
+struct MeetingRecordingResult: Sendable {
+    let mixedURL: URL
+    let micTrackURL: URL?
+    let systemTrackURL: URL?
+}
+
 /// Thread-safe timeline mixer that aligns microphone and system-audio `16 kHz mono Float32`
 /// chunks by elapsed wall-clock time so silence gaps never drift out of sync.
 private final class MeetingAudioMixer: @unchecked Sendable {
@@ -12,8 +20,8 @@ private final class MeetingAudioMixer: @unchecked Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: [Float]())
     private let startUptime: TimeInterval
 
-    init() {
-        self.startUptime = ProcessInfo.processInfo.systemUptime
+    init(startUptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.startUptime = startUptime
     }
 
     func append(_ samples: [Float], gain: Float = 1.0) {
@@ -134,7 +142,8 @@ final class MeetingRecorder {
     private var micAdapter: AVAudioEngineAdapter?
     private var scStream: SCStream?
     private var scOutput: SystemAudioStreamOutput?
-    private var mixer: MeetingAudioMixer?
+    private var micMixer: MeetingAudioMixer?
+    private var systemMixer: MeetingAudioMixer?
 
     private(set) var isRecording = false
     private(set) var startedAt: Date?
@@ -146,24 +155,25 @@ final class MeetingRecorder {
 
     func start(includeSystemAudio: Bool) async throws {
         guard !isRecording else { return }
-        let newMixer = MeetingAudioMixer()
+        let startUptime = ProcessInfo.processInfo.systemUptime
+        let newMicMixer = MeetingAudioMixer(startUptime: startUptime)
+        let newSystemMixer = MeetingAudioMixer(startUptime: startUptime)
         let mic = AVAudioEngineAdapter(inputDeviceUIDProvider: inputDeviceUIDProvider)
 
         try mic.start { samples in
-            newMixer.append(samples, gain: 1.0)
+            newMicMixer.append(samples, gain: 1.0)
         }
 
-        self.mixer = newMixer
+        self.micMixer = newMicMixer
+        self.systemMixer = newSystemMixer
         self.micAdapter = mic
         self.capturedSystemAudio = false
 
         if includeSystemAudio {
             do {
-                try await startSystemAudioStream(mixer: newMixer)
+                try await startSystemAudioStream(mixer: newSystemMixer)
                 self.capturedSystemAudio = true
             } catch {
-                // Gracefully continue with microphone-only recording if Screen Recording
-                // permission is not yet granted; caller can inspect `capturedSystemAudio`.
                 self.capturedSystemAudio = false
             }
         }
@@ -172,11 +182,12 @@ final class MeetingRecorder {
         self.isRecording = true
     }
 
-    func stopAndSaveWAV() async throws -> URL {
+    func stopAndSaveMeeting() async throws -> MeetingRecordingResult {
         guard isRecording else {
             throw DictationError.audioCaptureFailed("No active meeting recording.")
         }
 
+        let hadSystemAudio = capturedSystemAudio
         isRecording = false
         startedAt = nil
 
@@ -189,31 +200,69 @@ final class MeetingRecorder {
             scOutput = nil
         }
 
-        let samples = mixer?.finalizeSamples() ?? []
-        mixer = nil
+        let micSamples = micMixer?.finalizeSamples() ?? []
+        let systemSamples = systemMixer?.finalizeSamples() ?? []
+        micMixer = nil
+        systemMixer = nil
 
-        guard samples.count >= 8_000 else {
+        let totalCount = max(micSamples.count, systemSamples.count)
+        guard totalCount >= 8_000 else {
             throw DictationError.recordingTooShort
         }
 
         let directory = Self.recordingsDirectoryURL()
         return try await Task.detached(priority: .userInitiated) {
-            let wavData = WAVEncoder.encode16BitMonoPCM(samples: samples, sampleRate: 16_000)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var dirURL = directory
-            var resourceValues = URLResourceValues()
-            resourceValues.isExcludedFromBackup = true
-            try? dirURL.setResourceValues(resourceValues)
-
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-            let suffix = String(UUID().uuidString.prefix(4)).lowercased()
-            let filename = "Meeting-\(formatter.string(from: Date()))-\(suffix).wav"
-            let fileURL = directory.appendingPathComponent(filename, isDirectory: false)
-            try wavData.write(to: fileURL, options: .atomic)
-            return fileURL
+            try Self.writeMeetingWAVs(
+                micSamples: micSamples,
+                systemSamples: systemSamples,
+                hadSystemAudio: hadSystemAudio,
+                directory: directory
+            )
         }.value
+    }
+
+    private nonisolated static func writeMeetingWAVs(
+        micSamples: [Float],
+        systemSamples: [Float],
+        hadSystemAudio: Bool,
+        directory: URL
+    ) throws -> MeetingRecordingResult {
+        let totalCount = max(micSamples.count, systemSamples.count)
+        var mixed = [Float](repeating: 0, count: totalCount)
+        for idx in 0..<micSamples.count { mixed[idx] += micSamples[idx] }
+        for idx in 0..<systemSamples.count {
+            mixed[idx] = min(1.0, max(-1.0, mixed[idx] + systemSamples[idx]))
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var dirURL = directory
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? dirURL.setResourceValues(resourceValues)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+        let stem = "Meeting-\(formatter.string(from: Date()))-\(suffix)"
+        let mixedURL = directory.appendingPathComponent("\(stem).wav", isDirectory: false)
+        try WAVEncoder.encode16BitMonoPCM(samples: mixed, sampleRate: 16_000)
+            .write(to: mixedURL, options: .atomic)
+
+        var micTrackURL: URL?
+        var systemTrackURL: URL?
+        if hadSystemAudio && micSamples.count >= 4_000 && systemSamples.count >= 4_000 {
+            let tmp = FileManager.default.temporaryDirectory
+            let micFile = tmp.appendingPathComponent("\(stem)-mic.wav", isDirectory: false)
+            let sysFile = tmp.appendingPathComponent("\(stem)-sys.wav", isDirectory: false)
+            try WAVEncoder.encode16BitMonoPCM(samples: micSamples, sampleRate: 16_000)
+                .write(to: micFile, options: .atomic)
+            try WAVEncoder.encode16BitMonoPCM(samples: systemSamples, sampleRate: 16_000)
+                .write(to: sysFile, options: .atomic)
+            micTrackURL = micFile
+            systemTrackURL = sysFile
+        }
+        return MeetingRecordingResult(mixedURL: mixedURL, micTrackURL: micTrackURL, systemTrackURL: systemTrackURL)
     }
 
     func cancel() {
@@ -224,7 +273,8 @@ final class MeetingRecorder {
         let stream = scStream
         scStream = nil
         scOutput = nil
-        mixer = nil
+        micMixer = nil
+        systemMixer = nil
         if let stream {
             Task { try? await stream.stopCapture() }
         }

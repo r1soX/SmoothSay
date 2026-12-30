@@ -324,3 +324,21 @@ extension LocalLlamaHelperAdapter {
         }
     }
 }
+
+public extension LocalLlamaHelperAdapter {
+    func editSelectedText(
+        _ selectedText: String,
+        instruction: String,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try await runWithHelper(rawText: selectedText) { client in
+            try await client.editSelectedText(
+                selectedText,
+                instruction: instruction,
+                context: context,
+                dictionary: dictionary
+            )
+        }
+    }
+}

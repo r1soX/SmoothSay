@@ -18,14 +18,17 @@ public protocol DirectAXInserter: Sendable {
     func insertSelectedText(_ text: String, into context: AppContext) -> Bool
 }
 
-/// Seam for capturing the active app context and inserting or replacing dictated text.
+/// Seam for capturing the active app context, reading selected text, and inserting or replacing text.
 public protocol TextInjectorAdapter: Sendable {
     func captureActiveAppContext() -> AppContext
+    func captureSelectedText() -> String?
     func insert(_ text: String, into context: AppContext) async throws
     func replaceLastInsertion(with text: String, into context: AppContext) async throws
 }
 
 public extension TextInjectorAdapter {
+    func captureSelectedText() -> String? { nil }
+
     func replaceLastInsertion(with text: String, into context: AppContext) async throws {
         try await insert(text, into: context)
     }
@@ -117,6 +120,33 @@ public struct SystemDirectAXInserter: DirectAXInserter {
             text as CFTypeRef
         )
         return setResult == .success
+    }
+
+    /// Reads the currently selected text from the focused macOS Accessibility element, if any.
+    public static func readSelectedText() -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            systemWide,
+            kAXFocusedUIElementAttribute as CFString,
+            &focusedRef
+        ) == .success, let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        // swiftlint:disable:next force_cast
+        let focusedElement = focusedRef as! AXUIElement
+        var selectedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            focusedElement,
+            kAXSelectedTextAttribute as CFString,
+            &selectedRef
+        ) == .success, let selected = selectedRef as? String else {
+            return nil
+        }
+        let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2, trimmed.count <= 12_000 else { return nil }
+        return trimmed
     }
 }
 
@@ -212,6 +242,10 @@ public final class SystemTextInjector: TextInjectorAdapter {
 
     public func captureActiveAppContext() -> AppContext {
         activeAppProvider()
+    }
+
+    public func captureSelectedText() -> String? {
+        SystemDirectAXInserter.readSelectedText()
     }
 
     public func insert(_ text: String, into context: AppContext) async throws {

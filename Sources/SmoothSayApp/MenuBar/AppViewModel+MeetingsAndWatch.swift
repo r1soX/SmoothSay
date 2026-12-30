@@ -44,10 +44,10 @@ extension AppViewModel {
         guard isRecordingMeeting else { return }
         meetingError = nil
         do {
-            let wavURL = try await meetingRecorder.stopAndSaveWAV()
+            let result = try await meetingRecorder.stopAndSaveMeeting()
             isRecordingMeeting = false
             meetingStartedAt = nil
-            enqueueFiles([wavURL])
+            enqueueMeetingRecording(result)
             selectedTab = .filesAndVideo
         } catch {
             isRecordingMeeting = false

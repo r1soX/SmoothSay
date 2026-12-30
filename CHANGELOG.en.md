@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0-beta.2] - 2026-12-31
+
+### Added
+- **⚡ Inline Voice Command Mode:** highlight any text in any app, hold your dictation hotkey, and speak an editing instruction (*"Make this shorter and more polite"*, *"Translate to English"*, *"Format as bullet points"*) — local AI transforms and replaces the selection in-place.
+- **🎙️ Speaker-Labeled Meeting Transcripts (`[You]` / `[Other]`):** Meeting Recorder now captures your mic and Mac system audio on separate tracks and merges them into a chronological speaker-labeled dialogue.
+- **1-Click Meeting AI Templates:** dedicated **Summary**, **Action Items**, and **Follow-up Email** buttons for file & meeting transcripts, with Copy and Clear actions.
+
+### Fixed
+- **macOS Quit & Reopen After Permissions:** fixed an issue where the open "macOS Permissions" sheet prevented macOS System Settings from restarting SmoothSay after granting permissions.
+
 ## [1.3.0-beta.1] - 2026-12-30
 
 ### Added

@@ -41,6 +41,7 @@ public actor DictationOrchestrator {
     var processingTask: Task<Void, Never>?
     var speculativeAITask: Task<String?, Never>?
     var activeTargetContext: AppContext?
+    var activeSelectedText: String?
     var pendingReview: PendingReview?
     var currentAudioLevel: Float = 0
     var currentLivePreview: String = ""
@@ -208,6 +209,7 @@ public actor DictationOrchestrator {
         pendingStopAfterStart = false
         isStoppingRecording = false
         activeTargetContext = nil
+        activeSelectedText = nil
         pendingReview = nil
         currentAudioLevel = 0
         currentLivePreview = ""

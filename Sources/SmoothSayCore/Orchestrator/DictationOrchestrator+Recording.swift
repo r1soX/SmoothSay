@@ -4,6 +4,13 @@ extension DictationOrchestrator {
     private static let livePreviewMinimumDuration: TimeInterval = 0.3
     private static let livePreviewMaxSamples = 15 * 16_000
 
+    private static func makeSampleForwarder(
+        for adapter: (any LiveCaptionAdapter)?
+    ) -> (@Sendable ([Float], Int) -> Void)? {
+        guard let adapter else { return nil }
+        return { samples, sampleRate in adapter.appendSamples(samples, sampleRate: sampleRate) }
+    }
+
     func beginRecording() async {
         guard !Task.isCancelled, !currentState.isActive, !isStartingRecording else { return }
 
@@ -22,15 +29,9 @@ extension DictationOrchestrator {
         }
 
         let targetContext = textInjector.captureActiveAppContext()
-        let captionAdapter = liveCaptionAdapter
-        let sampleForwarder: (@Sendable ([Float], Int) -> Void)?
-        if let captionAdapter {
-            sampleForwarder = { samples, sampleRate in
-                captionAdapter.appendSamples(samples, sampleRate: sampleRate)
-            }
-        } else {
-            sampleForwarder = nil
-        }
+        let selectedText = postProcessor != nil ? textInjector.captureSelectedText() : nil
+        activeSelectedText = selectedText
+        let sampleForwarder = Self.makeSampleForwarder(for: liveCaptionAdapter)
         let startTask = Task<AsyncStream<Float>, any Error> { [audioCapture] in
             try await audioCapture.startCapture(onSamples: sampleForwarder)
         }
@@ -74,10 +75,11 @@ extension DictationOrchestrator {
         resetStartFlags(for: sessionID)
         activeTargetContext = targetContext
         currentAudioLevel = 0
-        currentLivePreview = ""
-        setState(.recording(level: 0, livePreview: ""))
+        currentLivePreview = activeSelectedText != nil ? "⚡ Voice Edit" : ""
+        setState(.recording(level: 0, livePreview: currentLivePreview))
 
-        if mode != .autoRaw || translationMode != .off, let processor = postProcessor {
+        let shouldPrewarm = mode != .autoRaw || translationMode != .off || activeSelectedText != nil
+        if shouldPrewarm, let processor = postProcessor {
             Task(priority: .utility) {
                 await processor.prewarm()
             }
