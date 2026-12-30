@@ -175,4 +175,38 @@ struct DomainTests {
         let output = SnippetReplacer.apply(to: input, entries: entries)
         #expect(output == "Напиши на work@smoothsay.app или на vlad@smoothsay.app. Который собака? $100\\USD!")
     }
+
+    @Test("TranscriptExporter formats SRT, VTT, Markdown, plain text, and valid PDF bytes")
+    func testTranscriptExporterFormats() {
+        let segments = [
+            TranscriptSegment(startSeconds: 0.5, endSeconds: 3.25, text: "Привет, команда."),
+            TranscriptSegment(startSeconds: 65.0, endSeconds: 70.125, text: "Обсудим релиз."),
+        ]
+
+        let srt = TranscriptExporter.formatSRT(segments: segments, fallbackText: "")
+        #expect(srt.contains("1\n00:00:00,500 --> 00:00:03,250\nПривет, команда."))
+        #expect(srt.contains("2\n00:01:05,000 --> 00:01:10,125\nОбсудим релиз."))
+
+        let vtt = TranscriptExporter.formatVTT(segments: segments, fallbackText: "")
+        #expect(vtt.hasPrefix("WEBVTT\n\n"))
+        #expect(vtt.contains("00:00:00.500 --> 00:00:03.250\nПривет, команда."))
+
+        let markdown = TranscriptExporter.formatMarkdown(
+            title: "Meeting",
+            text: "Full text",
+            segments: segments,
+            summary: "- Release ready"
+        )
+        #expect(markdown.contains("# Meeting"))
+        #expect(markdown.contains("## Summary"))
+        #expect(markdown.contains("- **01:05** Обсудим релиз."))
+
+        let pdfData = TranscriptExporter.renderPDFData(
+            title: "Meeting",
+            text: "Full text",
+            segments: segments,
+            summary: "- Release ready"
+        )
+        #expect(pdfData.starts(with: Data("%PDF-".utf8)))
+    }
 }

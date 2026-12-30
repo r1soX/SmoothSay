@@ -1,19 +1,25 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Decodes common audio files (`.m4a`, `.mp3`, `.wav`, `.aac`, `.aiff`, `.caf`, `.flac`, `.ogg`)
-/// into a `16 kHz mono Float32` ``AudioBuffer`` ready for local Whisper transcription.
+/// Decodes audio and video files (`.m4a`, `.mp3`, `.wav`, `.aac`, `.aiff`, `.caf`, `.flac`,
+/// `.ogg`, `.mp4`, `.mov`, `.m4v`) into a `16 kHz mono Float32` ``AudioBuffer`` for Whisper.
 public enum AudioFileDecoder {
-    public static func decodeTo16kHzMono(url: URL) throws -> AudioBuffer {
-        let audioFile: AVAudioFile
-        do {
-            audioFile = try AVAudioFile(forReading: url)
-        } catch {
-            throw DictationError.audioCaptureFailed(
-                "Could not open audio file \(url.lastPathComponent): \(error.localizedDescription)"
-            )
-        }
+    private static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "mkv", "webm"]
 
+    public static func decodeTo16kHzMono(url: URL) async throws -> AudioBuffer {
+        let ext = url.pathExtension.lowercased()
+        if videoExtensions.contains(ext) {
+            return try await decodeViaAVAssetReader(url: url)
+        }
+        do {
+            return try decodeViaAVAudioFile(url: url)
+        } catch {
+            return try await decodeViaAVAssetReader(url: url)
+        }
+    }
+
+    private static func decodeViaAVAudioFile(url: URL) throws -> AudioBuffer {
+        let audioFile = try AVAudioFile(forReading: url)
         let inputFormat = audioFile.processingFormat
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
@@ -25,9 +31,7 @@ public enum AudioFileDecoder {
         }
 
         guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
-            throw DictationError.audioCaptureFailed(
-                "Unsupported audio format in \(url.lastPathComponent)."
-            )
+            throw DictationError.audioCaptureFailed("Unsupported audio format in \(url.lastPathComponent).")
         }
 
         var outputSamples: [Float] = []
@@ -51,8 +55,71 @@ public enum AudioFileDecoder {
         guard !outputSamples.isEmpty else {
             throw DictationError.audioCaptureFailed("Audio file contained no decodable audio frames.")
         }
-
         return AudioBuffer(samples: outputSamples, sampleRate: 16_000)
+    }
+
+    private static func decodeViaAVAssetReader(url: URL) async throws -> AudioBuffer {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard let audioTrack = tracks.first else {
+            throw DictationError.audioCaptureFailed("No audio track found in \(url.lastPathComponent).")
+        }
+
+        let reader = try AVAssetReader(asset: asset)
+        let outputSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 16_000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let trackOutput = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: outputSettings)
+        trackOutput.alwaysCopiesSampleData = false
+        guard reader.canAdd(trackOutput) else {
+            throw DictationError.audioCaptureFailed("Cannot read audio track from \(url.lastPathComponent).")
+        }
+        reader.add(trackOutput)
+        guard reader.startReading() else {
+            throw DictationError.audioCaptureFailed(
+                reader.error?.localizedDescription ?? "Failed to start reading \(url.lastPathComponent)."
+            )
+        }
+
+        var samples: [Float] = []
+        while reader.status == .reading, let sampleBuffer = trackOutput.copyNextSampleBuffer() {
+            appendFloatSamples(from: sampleBuffer, into: &samples)
+        }
+
+        if reader.status == .failed {
+            throw DictationError.audioCaptureFailed(
+                reader.error?.localizedDescription ?? "Failed while decoding \(url.lastPathComponent)."
+            )
+        }
+        guard !samples.isEmpty else {
+            throw DictationError.audioCaptureFailed("No decodable audio samples in \(url.lastPathComponent).")
+        }
+        return AudioBuffer(samples: samples, sampleRate: 16_000)
+    }
+
+    private static func appendFloatSamples(from sampleBuffer: CMSampleBuffer, into samples: inout [Float]) {
+        guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
+        var totalLength = 0
+        var dataPointer: UnsafeMutablePointer<Int8>?
+        let status = CMBlockBufferGetDataPointer(
+            blockBuffer,
+            atOffset: 0,
+            lengthAtOffsetOut: nil,
+            totalLengthOut: &totalLength,
+            dataPointerOut: &dataPointer
+        )
+        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= MemoryLayout<Float>.size else {
+            return
+        }
+        let floatCount = totalLength / MemoryLayout<Float>.size
+        let rawBuffer = UnsafeRawPointer(dataPointer).bindMemory(to: Float.self, capacity: floatCount)
+        samples.append(contentsOf: UnsafeBufferPointer(start: rawBuffer, count: floatCount))
     }
 
     private static func convertChunk(
