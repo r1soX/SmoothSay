@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import os
@@ -74,39 +75,40 @@ final class SparkleUpdaterController {
             self?.handleShouldPostponeRelaunch(untilInvoking: installHandler) ?? false
         }
 
-        if hasPublicKey {
+        if !hasPublicKey {
+            self.updaterController = nil
+            self.statusMessage =
+                "Auto-updates are inactive in this local build (no Sparkle SUPublicEDKey configured)."
+        } else if case .translocatedOrReadOnly = bundleInstallState {
+            self.updaterController = nil
+            self.statusMessage =
+                "Auto-updates are disabled while running from a read-only or translocated location. " +
+                "Move SmoothSay.app to /Applications first."
+        } else {
             let controller = SPUStandardUpdaterController(
-                startingUpdater: true,
+                startingUpdater: false,
                 updaterDelegate: bridge,
                 userDriverDelegate: nil
             )
             controller.updater.automaticallyChecksForUpdates = initialAutoCheck
+            controller.startUpdater()
             self.updaterController = controller
-
-            if case .translocatedOrReadOnly = bundleInstallState {
-                self.statusMessage =
-                    "Auto-updates are disabled while running from a read-only or translocated location. " +
-                    "Move SmoothSay.app to /Applications first."
-            }
-        } else {
-            self.updaterController = nil
-            self.statusMessage =
-                "Auto-updates are inactive in this local build (no Sparkle SUPublicEDKey configured)."
         }
     }
 
     /// Triggers a user-initiated Sparkle update check when configured and writable.
     func checkForUpdates() {
-        guard isConfiguredForUpdates, let updaterController else {
-            statusMessage =
-                "Auto-updates are inactive in this local build (no Sparkle SUPublicEDKey configured)."
-            return
-        }
         guard !isTranslocatedOrReadOnly else {
             statusMessage =
                 "Move SmoothSay.app to /Applications before checking for updates."
             return
         }
+        guard isConfiguredForUpdates, let updaterController else {
+            statusMessage =
+                "Auto-updates are inactive in this local build (no Sparkle SUPublicEDKey configured)."
+            return
+        }
+        NSApp.activate()
         updaterController.checkForUpdates(nil)
     }
 
