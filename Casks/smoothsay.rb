@@ -1,6 +1,6 @@
 cask "smoothsay" do
-  version "1.1.0"
-  sha256 "dd04412058c92399219dc021db5ac0115e9cbc90ec2d1481e1d7c0a0b006a109"
+  version "1.2.0"
+  sha256 "4e6a51de4f46a40ee42fc04df5d9ad6793d98d260cecf2f2d5500209013e5925"
   url "https://github.com/r1soX/SmoothSay/releases/download/v#{version}/SmoothSay-#{version}-arm64.dmg",
       verified: "github.com/r1soX/SmoothSay/"
   name "SmoothSay"

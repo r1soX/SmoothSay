@@ -7,9 +7,6 @@ on:
     paths:
       - "site/**"
       - "assets/screenshots/**"
-      - "CHANGELOG.md"
-      - "CHANGELOG.en.md"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
