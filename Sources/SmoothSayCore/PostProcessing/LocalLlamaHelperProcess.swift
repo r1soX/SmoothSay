@@ -93,6 +93,32 @@ final class HelperProcessBox: @unchecked Sendable {
 }
 
 extension LocalLlamaHelperAdapter {
+    /// Best-effort background warmup that spawns and health-checks the local LLM helper ahead of time
+    /// so post-processing can respond immediately once dictation finishes.
+    public func prewarm() async {
+        guard let helperURL = try? resolveExecutableHelperURL(),
+              let modelURL = try? await resolveExistingModelURL() else {
+            return
+        }
+
+        cancelIdleUnload()
+        _ = try? await ensureHelperRunning(helperURL: helperURL, modelURL: modelURL)
+        if !hasActiveRequests() {
+            scheduleIdleUnload()
+        }
+    }
+
+    public func translate(
+        _ rawText: String,
+        target: TranslationMode,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try await runWithHelper(rawText: rawText) { client in
+            try await client.translate(rawText, target: target, context: context, dictionary: dictionary)
+        }
+    }
+
     func spawnHelperBox(helperURL: URL, modelURL: URL) throws -> HelperProcessBox {
         let port = try allocateEphemeralLoopbackPort()
         let process = Process()

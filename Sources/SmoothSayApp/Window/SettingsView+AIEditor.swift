@@ -145,6 +145,19 @@ struct AIEditorSettingsCard: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(localized("Автоперевод диктовки (RU ↔ EN)", "Auto-Translate Dictation (RU ↔ EN)"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker(localized("Автоперевод", "Auto-Translate"), selection: $viewModel.translationMode) {
+                        Text(localized("Выкл (кнопка в HUD)", "Off (HUD button)")).tag(TranslationMode.off)
+                        Text(localized("→ English", "→ English")).tag(TranslationMode.toEnglish)
+                        Text(localized("→ Русский", "→ Russian")).tag(TranslationMode.toRussian)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                }
             }
 
             HStack {

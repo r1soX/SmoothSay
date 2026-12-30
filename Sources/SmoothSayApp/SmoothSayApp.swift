@@ -91,6 +91,12 @@ private struct MenuBarContentView: View {
         Text(localized("Модель: \(viewModel.activeModelSummary)", "Model: \(viewModel.activeModelSummary)"))
             .foregroundStyle(.secondary)
 
+        Picker(localized("Автоперевод", "Auto-Translate"), selection: $viewModel.translationMode) {
+            Text(localized("Выкл", "Off")).tag(TranslationMode.off)
+            Text(localized("→ Английский (RU→EN)", "→ English (RU→EN)")).tag(TranslationMode.toEnglish)
+            Text(localized("→ Русский (EN→RU)", "→ Russian (EN→RU)")).tag(TranslationMode.toRussian)
+        }
+
         Toggle(localized("Включено", "Enabled"), isOn: $viewModel.isEnabled)
 
         Divider()

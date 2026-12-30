@@ -75,6 +75,37 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         context: AppContext,
         dictionary: [DictionaryEntry]
     ) async throws -> String {
+        try await sendCompletion(
+            rawText: rawText,
+            systemPrompt: PromptProfiles.systemPrompt(
+                for: context.category,
+                dictionary: dictionary,
+                tone: toneProvider()
+            )
+        )
+    }
+
+    public func translate(
+        _ rawText: String,
+        target: TranslationMode,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        guard target != .off else {
+            return try await process(rawText, context: context, dictionary: dictionary)
+        }
+        return try await sendCompletion(
+            rawText: rawText,
+            systemPrompt: PromptProfiles.translationSystemPrompt(
+                target: target,
+                category: context.category,
+                dictionary: dictionary,
+                tone: toneProvider()
+            )
+        )
+    }
+
+    private func sendCompletion(rawText: String, systemPrompt: String) async throws -> String {
         try Task.checkCancellation()
 
         guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -86,11 +117,7 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         let promptInput = redaction?.sanitizedText ?? rawText
 
         let request = try buildRequest(
-            systemPrompt: PromptProfiles.systemPrompt(
-                for: context.category,
-                dictionary: dictionary,
-                tone: toneProvider()
-            ),
+            systemPrompt: systemPrompt,
             userPrompt: PromptProfiles.userPrompt(for: promptInput)
         )
 

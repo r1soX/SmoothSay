@@ -11,6 +11,7 @@ struct FloatingHUDView: View {
     var recordingStartedAt: Date?
     var onChooseRaw: () -> Void = {}
     var onChooseAI: () -> Void = {}
+    var onChooseTranslate: () -> Void = {}
     var onCancel: () -> Void = {}
 
     private func localized(_ ru: String, _ en: String) -> String {
@@ -60,6 +61,7 @@ struct FloatingHUDView: View {
                     uiLanguage: uiLanguage,
                     onChooseRaw: onChooseRaw,
                     onChooseAI: onChooseAI,
+                    onChooseTranslate: onChooseTranslate,
                     onCancel: onCancel
                 )
             case .inserting:
@@ -146,7 +148,17 @@ private struct AwaitingReviewContent: View {
     let uiLanguage: AppInterfaceLanguage
     let onChooseRaw: () -> Void
     let onChooseAI: () -> Void
+    let onChooseTranslate: () -> Void
     let onCancel: () -> Void
+
+    private var translateButtonLabel: String {
+        switch TranslationMode.suggestedTarget(for: rawText) {
+        case .toEnglish:
+            return "🌐 EN"
+        case .toRussian, .off:
+            return "🌐 RU"
+        }
+    }
 
     private func localized(_ ru: String, _ en: String) -> String {
         uiLanguage.localized(ru, en)
@@ -220,6 +232,21 @@ private struct AwaitingReviewContent: View {
                 .buttonStyle(.plain)
                 .disabled(isAIDisabled)
 
+                Button(action: onChooseTranslate) {
+                    Text(translateButtonLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Color.teal.opacity(isAIDisabled ? 0.25 : 0.78),
+                            in: Capsule()
+                        )
+                        .opacity(isAIDisabled ? 0.5 : 1.0)
+                }
+                .buttonStyle(.plain)
+                .disabled(isAIDisabled)
+                .help(localized("Перевести текст (RU ↔ EN)", "Translate text (RU ↔ EN)"))
+
                 Spacer(minLength: 4)
 
                 Button(action: onCancel) {
@@ -232,7 +259,7 @@ private struct AwaitingReviewContent: View {
                 .buttonStyle(.plain)
                 .help(localized("Отменить диктовку", "Cancel dictation"))
             }
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 400)
         }
     }
 

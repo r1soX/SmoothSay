@@ -33,6 +33,16 @@ extension DictationOrchestrator {
             return
         }
 
+        if translationMode != .off {
+            await processAutoTranslation(
+                rawText: rawText,
+                target: translationMode,
+                targetContext: targetContext,
+                sessionID: sessionID
+            )
+            return
+        }
+
         switch mode {
         case .autoRaw:
             let dictionary = await resolveDictionaryEntries()
@@ -218,11 +228,22 @@ extension DictationOrchestrator {
 
     func resolveSTTContext() async -> STTContext {
         let base = contextProvider()
+        let shouldWhisperTranslate = base.translateToEnglish || (translationMode == .toEnglish && postProcessor == nil)
         guard base.initialPrompt == nil, let historyStore else {
-            return base
+            return STTContext(
+                languageHint: base.languageHint,
+                initialPrompt: base.initialPrompt,
+                includeTimestamps: base.includeTimestamps,
+                translateToEnglish: shouldWhisperTranslate
+            )
         }
         let prompt = try? await historyStore.whisperInitialPrompt()
-        return STTContext(languageHint: base.languageHint, initialPrompt: prompt)
+        return STTContext(
+            languageHint: base.languageHint,
+            initialPrompt: prompt,
+            includeTimestamps: base.includeTimestamps,
+            translateToEnglish: shouldWhisperTranslate
+        )
     }
 
     func resolveDictionaryEntries() async -> [DictionaryEntry] {

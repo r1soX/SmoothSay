@@ -76,6 +76,54 @@ public enum PromptProfiles {
         return sections.joined(separator: "\n\n")
     }
 
+    /// Generates the system prompt for translating dictated text into English or Russian
+    /// while cleaning up disfluencies and honoring writing tone and dictionary terms.
+    public static func translationSystemPrompt(
+        target: TranslationMode,
+        category: AppCategory,
+        dictionary: [DictionaryEntry] = [],
+        tone: PostProcessingTone = .natural
+    ) -> String {
+        let targetLanguage: String
+        switch target {
+        case .toEnglish:
+            targetLanguage = "natural, idiomatic English"
+        case .toRussian:
+            targetLanguage = "natural, idiomatic Russian"
+        case .off:
+            return systemPrompt(for: category, dictionary: dictionary, tone: tone)
+        }
+
+        var sections = [
+            """
+            You are a dictation translator and editor. Translate the user's dictated transcript \
+            into \(targetLanguage), fixing punctuation, grammar, and speech disfluencies while \
+            preserving the exact meaning. Preserve any __SECRET_...__ placeholders verbatim. \
+            Return ONLY the translated text with no preamble, explanation, or surrounding quotes.
+            """,
+            categoryGuidance(for: category),
+        ]
+
+        if let toneInstruction = toneGuidance(for: tone) {
+            sections.append(toneInstruction)
+        }
+
+        if !dictionary.isEmpty {
+            let lines = dictionary.map { entry -> String in
+                if let replacement = entry.replacement {
+                    return "- \(entry.term) -> \(replacement)"
+                }
+                return "- \(entry.term)"
+            }
+            sections.append(
+                "Preferred vocabulary and spellings (preserve product/technical terms where appropriate):\n"
+                    + lines.joined(separator: "\n")
+            )
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+
     /// Wraps raw dictated text in explicit XML delimiters to isolate untrusted speech content.
     public static func userPrompt(for rawText: String) -> String {
         "<transcript>\n\(rawText)\n</transcript>"

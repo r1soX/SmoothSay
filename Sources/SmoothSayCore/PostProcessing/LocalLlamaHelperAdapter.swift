@@ -54,24 +54,6 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         processBox?.process.isRunning ?? false
     }
 
-    /// Best-effort background warmup that spawns and health-checks the local LLM helper ahead of time
-    /// so post-processing can respond immediately once dictation finishes.
-    public func prewarm() async {
-        guard let helperURL = try? resolveExecutableHelperURL(),
-              let modelURL = try? await resolveExistingModelURL() else {
-            return
-        }
-
-        idleUnloadGeneration &+= 1
-        idleUnloadTask?.cancel()
-        idleUnloadTask = nil
-
-        _ = try? await ensureHelperRunning(helperURL: helperURL, modelURL: modelURL)
-        if activeRequestCount == 0 {
-            scheduleIdleUnload()
-        }
-    }
-
     /// Terminates the running helper subprocess immediately and reclaims unified RAM.
     public func unload() {
         idleUnloadGeneration &+= 1
@@ -87,6 +69,15 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         _ rawText: String,
         context: AppContext,
         dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try await runWithHelper(rawText: rawText) { client in
+            try await client.process(rawText, context: context, dictionary: dictionary)
+        }
+    }
+
+    func runWithHelper(
+        rawText: String,
+        operation: (OpenAICompatibleLLMAdapter) async throws -> String
     ) async throws -> String {
         try Task.checkCancellation()
 
@@ -120,7 +111,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         )
 
         do {
-            let result = try await client.process(rawText, context: context, dictionary: dictionary)
+            let result = try await operation(client)
             try Task.checkCancellation()
             return result
         } catch is CancellationError {
@@ -154,7 +145,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         )
     }
 
-    private func resolveExecutableHelperURL() throws -> URL {
+    func resolveExecutableHelperURL() throws -> URL {
         guard let helperURL = helperURLProvider(),
               FileManager.default.isExecutableFile(atPath: helperURL.path) else {
             throw DictationError.postProcessingFailed(
@@ -164,7 +155,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         return helperURL
     }
 
-    private func resolveExistingModelURL() async throws -> URL {
+    func resolveExistingModelURL() async throws -> URL {
         guard let modelURL = await modelURLProvider() else {
             throw DictationError.postProcessingFailed("No local LLM GGUF model file is configured.")
         }
@@ -179,7 +170,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         return modelURL
     }
 
-    private func ensureHelperRunning(helperURL: URL, modelURL: URL) async throws -> HelperProcessBox {
+    func ensureHelperRunning(helperURL: URL, modelURL: URL) async throws -> HelperProcessBox {
         try Task.checkCancellation()
 
         if let existing = processBox,
@@ -257,7 +248,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         }
     }
 
-    private func scheduleIdleUnload() {
+    func scheduleIdleUnload() {
         idleUnloadTask?.cancel()
         idleUnloadGeneration &+= 1
         guard activeRequestCount == 0, idleUnloadInterval > 0, processBox != nil else {
@@ -275,6 +266,16 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
                 // Cancelled when a new request begins or adapter is unloaded.
             }
         }
+    }
+
+    func cancelIdleUnload() {
+        idleUnloadGeneration &+= 1
+        idleUnloadTask?.cancel()
+        idleUnloadTask = nil
+    }
+
+    func hasActiveRequests() -> Bool {
+        activeRequestCount > 0
     }
 
     private func unloadIfIdle(generation: UInt64) {
