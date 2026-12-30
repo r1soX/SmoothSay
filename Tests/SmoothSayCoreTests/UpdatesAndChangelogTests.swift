@@ -83,6 +83,15 @@ All notable changes to SmoothSay will be documented in this file.
 
 @Suite("ChangelogParser, ChangelogStore, Version & Location Helpers")
 struct UpdatesAndChangelogTests {
+    @Test("Identifies real beta prerelease builds while excluding stable and local dev placeholders")
+    func testIsBetaRelease() {
+        #expect(ChangelogParser.isBetaRelease("1.3.0-beta.1"))
+        #expect(ChangelogParser.isBetaRelease("v1.3.0-beta.2"))
+        #expect(!ChangelogParser.isBetaRelease("1.2.0"))
+        #expect(!ChangelogParser.isBetaRelease("0.0.0-dev"))
+        #expect(!ChangelogParser.isBetaRelease(""))
+    }
+
     @Test("Parses Keep a Changelog stable and beta entries while skipping empty Unreleased")
     func testParseKeepAChangelogMarkdown() {
         let releases = ChangelogParser.parseMarkdown(sampleKeepAChangelogMarkdown)

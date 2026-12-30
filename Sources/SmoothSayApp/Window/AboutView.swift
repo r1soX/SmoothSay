@@ -2,12 +2,13 @@ import AppKit
 import Foundation
 import SwiftUI
 
-/// About screen displaying branding, dynamic `Bundle.main` version metadata,
-/// creator attribution, GitHub repository link, MIT license, and local system info.
-struct AboutView: View {
+/// Compact About & System Info card embedded inside the Updates screen,
+/// with dynamic version metadata, GitHub/MIT links, and one-click "Copy System Info".
+struct AboutSectionCard: View {
     private static let repositoryURL = URL(string: "https://github.com/r1soX/SmoothSay")!
 
     let uiLanguage: AppInterfaceLanguage
+    @State private var copiedInfo = false
 
     private var shortVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -33,110 +34,80 @@ struct AboutView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                heroCard
-                projectInfoCard
-                systemInfoCard
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 44, height: 44)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("SmoothSay \(shortVersion)")
+                            .font(.headline.monospacedDigit())
+                        Text(
+                            localized(
+                                "Сборка \(buildVersion) · Автор: r1soX · MIT License",
+                                "Build \(buildVersion) · Created by r1soX · MIT License"
+                            )
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        copySystemInfo()
+                    } label: {
+                        Label(
+                            copiedInfo
+                                ? localized("Скопировано", "Copied")
+                                : localized("Копировать системную инфу", "Copy System Info"),
+                            systemImage: copiedInfo ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .controlSize(.small)
+                }
+
+                Divider()
+
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                    GridRow {
+                        Text("GitHub")
+                            .foregroundStyle(.secondary)
+                        Link("https://github.com/r1soX/SmoothSay", destination: Self.repositoryURL)
+                    }
+                    GridRow {
+                        Text("macOS")
+                            .foregroundStyle(.secondary)
+                        Text("\(macOSVersionText) · \(physicalMemoryText)")
+                    }
+                    GridRow {
+                        Text(localized("Движок", "Engine"))
+                            .foregroundStyle(.secondary)
+                        Text(localized("whisper.cpp + Qwen (100% офлайн)", "whisper.cpp + Qwen (100% offline)"))
+                    }
+                }
+                .font(.caption)
             }
-            .padding(24)
         }
     }
 
-    private var heroCard: some View {
-        HStack(spacing: 16) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 72, height: 72)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("SmoothSay")
-                    .font(.title.bold())
-                Text(
-                    localized(
-                        "Версия \(shortVersion) (сборка \(buildVersion))",
-                        "Version \(shortVersion) (Build \(buildVersion))"
-                    )
-                )
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-                Text(
-                    localized(
-                        "Быстрая офлайн-диктовка на русском и английском языках для Mac с Apple Silicon.",
-                        "Fast offline voice dictation in Russian and English for Apple Silicon Macs."
-                    )
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            }
+    private func copySystemInfo() {
+        let info = """
+        SmoothSay \(shortVersion) (Build \(buildVersion))
+        macOS: \(macOSVersionText)
+        Memory: \(physicalMemoryText)
+        Repo: https://github.com/r1soX/SmoothSay
+        """
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(info, forType: .string)
+        copiedInfo = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copiedInfo = false
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var projectInfoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Проект и автор", "Project & Author"))
-                .font(.headline)
-
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                GridRow {
-                    Text(localized("Автор", "Creator"))
-                        .foregroundStyle(.secondary)
-                    Text("r1soX")
-                        .fontWeight(.medium)
-                }
-                GridRow {
-                    Text("GitHub")
-                        .foregroundStyle(.secondary)
-                    Link("https://github.com/r1soX/SmoothSay", destination: Self.repositoryURL)
-                }
-                GridRow {
-                    Text(localized("Лицензия", "License"))
-                        .foregroundStyle(.secondary)
-                    Text("MIT License")
-                }
-            }
-            .font(.callout)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var systemInfoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Система и распознавание речи", "System & Speech Engine"))
-                .font(.headline)
-
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                GridRow {
-                    Text(localized("Архитектура", "Architecture"))
-                        .foregroundStyle(.secondary)
-                    Text("Apple Silicon (arm64)")
-                }
-                GridRow {
-                    Text("macOS")
-                        .foregroundStyle(.secondary)
-                    Text(macOSVersionText)
-                }
-                GridRow {
-                    Text(localized("Память", "Unified Memory"))
-                        .foregroundStyle(.secondary)
-                    Text(physicalMemoryText)
-                }
-                GridRow {
-                    Text(localized("Распознавание речи", "Speech Engine"))
-                        .foregroundStyle(.secondary)
-                    Text(localized("Whisper (100% офлайн)", "Whisper (100% offline)"))
-                }
-            }
-            .font(.callout)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 }

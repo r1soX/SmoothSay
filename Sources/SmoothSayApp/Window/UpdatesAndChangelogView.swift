@@ -1,19 +1,13 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Settings and release history screen for Sparkle 2 updates,
-/// release channels, and offline-capable changelog browsing.
+/// Updates, release channel management, beta rollback to Stable, Version History, and About info.
 struct UpdatesAndChangelogView: View {
     @Bindable var viewModel: AppViewModel
+    @State private var confirmRollbackToStable = false
 
     private var buildVersion: String {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-    }
-
-    private var isRunningNonDevBetaOnStable: Bool {
-        viewModel.sparkleUpdater.channel == .stable
-            && ChangelogParser.channel(forVersion: viewModel.currentShortVersion) == .beta
-            && viewModel.currentShortVersion.caseInsensitiveCompare("0.0.0-dev") != .orderedSame
     }
 
     private func localized(_ ru: String, _ en: String) -> String {
@@ -22,222 +16,214 @@ struct UpdatesAndChangelogView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: SmoothSayTheme.sectionSpacing) {
                 headerSection
                 updatesSettingsCard
+                if viewModel.isRunningBetaBuild {
+                    betaRollbackCard
+                }
                 changelogSection
+                AboutSectionCard(uiLanguage: viewModel.uiLanguage)
             }
-            .padding(24)
+            .padding(SmoothSayTheme.pagePadding)
         }
         .task {
             await viewModel.refreshChangelogIfNeeded()
         }
+        .confirmationDialog(
+            localized("Откатиться на стабильную версию?", "Rollback to Latest Stable?"),
+            isPresented: $confirmRollbackToStable,
+            titleVisibility: .visible
+        ) {
+            Button(localized("Переключить на Stable и открыть релиз", "Switch to Stable & Open Release")) {
+                viewModel.rollbackToLatestStable()
+            }
+            Button(localized("Отмена", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(
+                localized(
+                    "Канал обновлений переключится на «Стабильный» и откроется последний стабильный релиз " +
+                    "SmoothSay (.dmg) — перетащите его в /Applications с заменой. Настройки и история сохранятся.",
+                    "Your update channel will switch to Stable and open the latest stable SmoothSay release (.dmg) " +
+                    "— drag it into /Applications to replace the beta. Settings and history stay intact."
+                )
+            )
+        }
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(localized("Обновления и история версий", "Updates & Changelog"))
-                .font(.title2.bold())
-            Text(
-                localized(
-                    "Настройте автоматическую проверку обновлений, выберите канал выпуска и посмотрите, что нового.",
-                    "Manage automatic updates, choose Stable or Beta releases, and browse What's New."
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(localized("Обновления", "Updates"))
+                    .font(.title2.bold())
+                Text(
+                    localized(
+                        "Установлена версия \(viewModel.currentShortVersion) (сборка \(buildVersion))",
+                        "Installed version \(viewModel.currentShortVersion) (Build \(buildVersion))"
+                    )
                 )
-            )
-            .foregroundStyle(.secondary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                viewModel.sparkleUpdater.checkForUpdates()
+            } label: {
+                Label(
+                    localized("Проверить обновления…", "Check for Updates…"),
+                    systemImage: "arrow.triangle.2.circlepath"
+                )
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
         }
     }
 
     private var updatesSettingsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(localized("Обновления приложения", "Software Updates"))
-                        .font(.headline)
-                    Text(
-                        localized(
-                            "Установленная версия: \(viewModel.currentShortVersion) (сборка \(buildVersion))",
-                            "Installed version: \(viewModel.currentShortVersion) (Build \(buildVersion))"
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 14) {
+                Toggle(
+                    localized("Автоматически проверять обновления", "Automatically check for updates"),
+                    isOn: Bindable(viewModel.sparkleUpdater).automaticallyChecksForUpdates
+                )
+                .toggleStyle(.switch)
+
+                Divider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(localized("Канал обновлений", "Release Channel"))
+                            .font(.subheadline.weight(.medium))
+                        Text(
+                            localized(
+                                "Бета-канал получает новые функции и редизайны раньше релиза (-beta).",
+                                "Beta channel receives new features and redesign previews early (-beta)."
+                            )
                         )
-                    )
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker(
+                        localized("Канал обновлений", "Release Channel"),
+                        selection: Bindable(viewModel.sparkleUpdater).channel
+                    ) {
+                        Text(localized("Стабильный", "Stable")).tag(UpdateChannel.stable)
+                        Text(localized("Бета", "Beta")).tag(UpdateChannel.beta)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 190)
                 }
 
-                Spacer()
-
-                Button {
-                    viewModel.sparkleUpdater.checkForUpdates()
-                } label: {
+                if let statusMessage = viewModel.sparkleUpdater.statusMessage {
                     Label(
-                        localized("Проверить обновления…", "Check for Updates…"),
-                        systemImage: "arrow.triangle.2.circlepath"
+                        statusMessage,
+                        systemImage: viewModel.sparkleUpdater.hasDeferredRelaunch
+                            ? "clock.badge.checkmark"
+                            : "info.circle"
                     )
+                    .font(.caption)
+                    .foregroundStyle(viewModel.sparkleUpdater.hasDeferredRelaunch ? .orange : .secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
             }
+        }
+    }
 
-            Divider()
+    private var betaRollbackCard: some View {
+        SurfaceCard(borderTint: Color.purple.opacity(0.35)) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "flask.fill")
+                    .font(.title3)
+                    .foregroundStyle(.purple)
 
-            Toggle(
-                localized("Автоматически проверять обновления", "Automatically check for updates"),
-                isOn: Bindable(viewModel.sparkleUpdater).automaticallyChecksForUpdates
-            )
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(localized("Канал обновлений", "Release Channel"))
-                        .font(.subheadline.weight(.medium))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(localized("Установлена бета-версия", "Running Beta Build"))
+                            .font(.subheadline.weight(.semibold))
+                        StatusPill(viewModel.currentShortVersion, tint: .purple)
+                    }
                     Text(
                         localized(
-                            "Бета-канал включает тестовые сборки (-beta, -rc).",
-                            "Beta includes prerelease builds (-beta, -rc)."
+                            "Если что-то пойдёт не так, можно в любой момент вернуться на последний стабильный релиз.",
+                            "If anything feels off, you can roll back to the latest stable release anytime."
                         )
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Picker(
-                    localized("Канал обновлений", "Release Channel"),
-                    selection: Bindable(viewModel.sparkleUpdater).channel
-                ) {
-                    Text(localized("Стабильный", "Stable")).tag(UpdateChannel.stable)
-                    Text(localized("Бета", "Beta")).tag(UpdateChannel.beta)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 190)
-            }
-
-            if isRunningNonDevBetaOnStable {
-                betaOnStableNotice
-            }
-
-            if let statusMessage = viewModel.sparkleUpdater.statusMessage {
-                Label(
-                    statusMessage,
-                    systemImage: viewModel.sparkleUpdater.hasDeferredRelaunch
-                        ? "clock.badge.checkmark"
-                        : "info.circle"
-                )
-                .font(.caption)
-                .foregroundStyle(viewModel.sparkleUpdater.hasDeferredRelaunch ? .orange : .secondary)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var betaOnStableNotice: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.uturn.left.circle.fill")
-                .foregroundStyle(.blue)
-            Text(
-                localized(
-                    "Сейчас установлена бета-версия (\(viewModel.currentShortVersion)), а выбран стабильный " +
-                    "канал. Приложение не будет откатываться назад и перейдёт на стабильную ветку со " +
-                    "следующим обычным релизом.",
-                    "You are currently running a prerelease build (\(viewModel.currentShortVersion)) while the " +
-                    "Stable channel is selected. SmoothSay will return to Stable on the next stable release."
-                )
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var changelogSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(localized("Что нового · История версий", "What's New · Version History"))
-                        .font(.headline)
-                    sourceStatusRow
-                }
 
                 Spacer()
 
                 Button {
-                    Task {
-                        await viewModel.refreshChangelog()
-                    }
+                    confirmRollbackToStable = true
+                } label: {
+                    Label(
+                        localized("Откатиться на Stable…", "Rollback to Stable…"),
+                        systemImage: "arrow.uturn.backward"
+                    )
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var changelogSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(
+                localized("История версий", "Version History"),
+                subtitle: changelogStatusSubtitle
+            ) {
+                Button {
+                    Task { await viewModel.refreshChangelog() }
                 } label: {
                     if viewModel.isRefreshingChangelog {
-                        ProgressView()
-                            .controlSize(.small)
+                        ProgressView().controlSize(.small)
                     } else {
                         Label(localized("Обновить", "Refresh"), systemImage: "arrow.clockwise")
                     }
                 }
+                .controlSize(.small)
                 .disabled(viewModel.isRefreshingChangelog)
             }
 
             if viewModel.localizedChangelogReleases.isEmpty {
-                Text(localized("Записи об изменениях пока недоступны.", "No release notes available yet."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
+                SurfaceCard {
+                    Text(localized("Записи об изменениях пока недоступны.", "No release notes available yet."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(viewModel.localizedChangelogReleases) { release in
+                let releases = viewModel.localizedChangelogReleases
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(releases.enumerated()), id: \.element.id) { index, release in
                         ReleaseNoteCard(
                             release: release,
                             uiLanguage: viewModel.uiLanguage,
-                            isCurrentVersion: isMatchingCurrentVersion(release.version)
+                            isCurrentVersion: isMatchingCurrentVersion(release.version),
+                            initiallyExpanded: index < 2
                         )
                     }
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder
-    private var sourceStatusRow: some View {
+    private var changelogStatusSubtitle: String {
         let snapshot = viewModel.activeChangelogSnapshot
-        HStack(spacing: 8) {
-            switch snapshot.source {
-            case .remoteFresh:
-                Label(
-                    localized("Онлайн · Свежие заметки о выпуске", "Online · Latest release notes"),
-                    systemImage: "checkmark.circle.fill"
-                )
-                .foregroundStyle(.green)
-            case .remoteNotModifiedCache:
-                Label(
-                    localized("Онлайн · Актуальный кэш", "Online · Cached (Not Modified)"),
-                    systemImage: "checkmark.circle"
-                )
-                .foregroundStyle(.green)
-            case .localCacheOffline:
-                Label(
-                    localized("Офлайн · Локальный кэш", "Offline · Showing local cache"),
-                    systemImage: "wifi.slash"
-                )
-                .foregroundStyle(.orange)
-            case .bundledFallback:
-                Label(
-                    localized("Офлайн · Встроенный список изменений", "Offline · Showing bundled changelog"),
-                    systemImage: "doc.text"
-                )
-                .foregroundStyle(.orange)
-            }
-
-            if let lastUpdated = snapshot.lastUpdated {
-                let formattedDate = lastUpdated.formatted(date: .abbreviated, time: .shortened)
-                Text("· \(localized("Обновлено", "Updated")) \(formattedDate)")
-                    .foregroundStyle(.secondary)
-            }
+        let prefix: String = switch snapshot.source {
+        case .remoteFresh, .remoteNotModifiedCache:
+            localized("Актуальный список изменений", "Up to date")
+        case .localCacheOffline:
+            localized("Офлайн · локальная копия", "Offline · saved copy")
+        case .bundledFallback:
+            localized("Встроенная история версий", "Bundled version history")
         }
-        .font(.caption)
+        if let lastUpdated = snapshot.lastUpdated {
+            let formatted = lastUpdated.formatted(date: .abbreviated, time: .shortened)
+            return "\(prefix) · \(formatted)"
+        }
+        return prefix
     }
 
     private func isMatchingCurrentVersion(_ releaseVersion: String) -> Bool {
@@ -259,103 +245,90 @@ private struct ReleaseNoteCard: View {
     let release: ReleaseNote
     let uiLanguage: AppInterfaceLanguage
     let isCurrentVersion: Bool
+    @State private var isExpanded: Bool
+
+    init(
+        release: ReleaseNote,
+        uiLanguage: AppInterfaceLanguage,
+        isCurrentVersion: Bool,
+        initiallyExpanded: Bool
+    ) {
+        self.release = release
+        self.uiLanguage = uiLanguage
+        self.isCurrentVersion = isCurrentVersion
+        _isExpanded = State(initialValue: initiallyExpanded || isCurrentVersion)
+    }
 
     private func localized(_ ru: String, _ en: String) -> String {
         uiLanguage.localized(ru, en)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(release.version)
-                    .font(.subheadline.bold().monospacedDigit())
-
-                if isCurrentVersion {
-                    badge(localized("Текущая", "Current"), tint: .green)
-                }
-
-                badge(
-                    release.channel == .beta
-                        ? localized("Бета", "Beta")
-                        : localized("Стабильная", "Stable"),
-                    tint: release.channel == .beta ? .purple : .blue
-                )
-
-                Spacer()
-
-                if let date = release.date {
-                    Text(date)
-                        .font(.caption.monospacedDigit())
+        SurfaceCard(padding: 14, borderTint: isCurrentVersion ? SmoothSayTheme.brandEmerald.opacity(0.45) : nil) {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                if release.sections.isEmpty {
+                    Text(localized("Подробности не указаны.", "No details recorded."))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-            }
-
-            if release.sections.isEmpty {
-                Text(localized("Подробности для этой версии не указаны.", "No details recorded for this entry."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(release.sections.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(localizedSectionTitle(section.title))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-
-                        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .top, spacing: 6) {
-                                Text("•")
+                        .padding(.top, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(release.sections.enumerated()), id: \.offset) { _, section in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(localizedSectionTitle(section.title))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
-                                markdownText(item)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Text("•").foregroundStyle(.secondary)
+                                        markdownText(item)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .font(.callout)
+                                }
                             }
-                            .font(.callout)
                         }
+                    }
+                    .padding(.top, 8)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(release.version)
+                        .font(.subheadline.bold().monospacedDigit())
+                    if isCurrentVersion {
+                        StatusPill(localized("Текущая", "Current"), tint: SmoothSayTheme.brandEmerald)
+                    }
+                    StatusPill(
+                        release.channel == .beta ? localized("Бета", "Beta") : localized("Стабильная", "Stable"),
+                        tint: release.channel == .beta ? .purple : .blue
+                    )
+                    Spacer()
+                    if let date = release.date {
+                        Text(date)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }
     }
 
     private func localizedSectionTitle(_ rawTitle: String) -> String {
         switch rawTitle.lowercased() {
-        case "added":
-            return localized("Новое", "Added")
-        case "changed":
-            return localized("Улучшения", "Changed")
-        case "fixed":
-            return localized("Исправления", "Fixed")
-        case "security":
-            return localized("Безопасность", "Security")
-        case "breaking":
-            return localized("Важные изменения", "Breaking")
-        default:
-            return rawTitle
+        case "added": localized("Новое", "Added")
+        case "changed": localized("Улучшения", "Changed")
+        case "fixed": localized("Исправления", "Fixed")
+        case "security": localized("Безопасность", "Security")
+        case "breaking": localized("Важные изменения", "Breaking")
+        default: rawTitle
         }
     }
 
     private func markdownText(_ raw: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace
-        )
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         if let attributed = try? AttributedString(markdown: raw, options: options) {
             return Text(attributed)
         }
         return Text(raw)
-    }
-
-    private func badge(_ text: String, tint: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(tint.opacity(0.14), in: Capsule())
     }
 }
