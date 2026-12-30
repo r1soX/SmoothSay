@@ -119,8 +119,10 @@ private struct RecordingWaveformContent: View {
 
                 if showRecordingTimer, let startedAt = recordingStartedAt {
                     RecordingTimerLabel(startedAt: startedAt)
+                        .frame(minWidth: 36, alignment: .trailing)
                 }
             }
+            .fixedSize()
         }
     }
 }
@@ -136,6 +138,8 @@ private struct RecordingTimerLabel: View {
             Text(String(format: "%d:%02d", minutes, seconds))
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 }
