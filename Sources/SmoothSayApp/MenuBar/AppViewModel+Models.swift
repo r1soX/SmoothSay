@@ -8,7 +8,7 @@ extension AppViewModel {
         let downloaded = await modelManager.downloadedModels()
         downloadedModelIDs = Set(downloaded.map(\.id))
         if activeModelDescriptor != nil {
-            let adapter = whisperAdapter
+            let adapter = localSTTAdapter
             Task.detached(priority: .utility) {
                 await adapter.prewarm()
             }
@@ -30,7 +30,7 @@ extension AppViewModel {
         guard isModelDownloaded(model) else { return }
         modelActionError = nil
         selectedModelID = model.id
-        let adapter = whisperAdapter
+        let adapter = localSTTAdapter
         Task.detached(priority: .utility) {
             await adapter.prewarm()
         }
@@ -109,7 +109,7 @@ extension AppViewModel {
         modelActionError = nil
         let wasActiveModel = activeModelDescriptor?.id == model.id
         if wasActiveModel {
-            await whisperAdapter.unload()
+            await localSTTAdapter.unload()
         }
 
         do {

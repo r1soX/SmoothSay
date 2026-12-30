@@ -54,7 +54,7 @@ final class AppViewModel {
             let updatedModelID = selectedModelID
             AppSettingsStore.saveSelectedModelID(updatedModelID, to: userDefaults)
             selectedModelLock.withLock { $0 = updatedModelID }
-            Task { [whisperAdapter] in await whisperAdapter.unload() }
+            Task { [localSTTAdapter] in await localSTTAdapter.unload() }
         }
     }
 
@@ -196,7 +196,7 @@ final class AppViewModel {
     let llmRuntimeManager: LLMRuntimeManager
     let secretStore: any SecretStoreAdapter
     let historyStore: DictionaryAndHistoryStore?
-    let whisperAdapter: WhisperCppAdapter
+    let localSTTAdapter: LocalSTTRouter
     let localLlamaAdapter: LocalLlamaHelperAdapter
     let hotkeyMonitor: HotkeyMonitor
     let orchestrator: DictationOrchestrator
@@ -276,13 +276,13 @@ final class AppViewModel {
             userDefaults: userDefaults, bundleInstallState: launchContext.bundleInstallState,
             isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
         )
-        let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
+        let localSTT = Self.makeLocalSTTRouter(modelLock: modelLock, modelManager: modelManager)
         let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, toneLock: toneLock, llmModelStore: llmModelStore)
-        self.whisperAdapter = whisper; self.localLlamaAdapter = localLlama
+        self.localSTTAdapter = localSTT; self.localLlamaAdapter = localLlama
         self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
         let proc = Self.buildPostProcessor(settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock)
         self.orchestrator = Self.makeOrchestrator(config: OrchestratorWiringConfig(
-            whisper: whisper, languageLock: langLock, microphoneUIDLock: micLock,
+            localSTT: localSTT, languageLock: langLock, microphoneUIDLock: micLock,
             postProcessor: proc, mode: startup.ai.mode,
             translationMode: startup.translationMode, historyStore: storeResult.store
         ))

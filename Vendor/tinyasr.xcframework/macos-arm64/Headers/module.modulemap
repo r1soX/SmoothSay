@@ -1,0 +1,5 @@
+module tinyasr {
+    header "tinyasr.h"
+    header "tinylid.h"
+    export *
+}

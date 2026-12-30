@@ -151,7 +151,7 @@ extension AppViewModel {
                     try await AudioFileDecoder.decodeTo16kHzMono(url: url)
                 }.value
                 try Task.checkCancellation()
-                transcript = try await whisperAdapter.transcribe(buffer, context: sttContext)
+                transcript = try await localSTTAdapter.transcribe(buffer, context: sttContext)
                 try Task.checkCancellation()
             }
 
@@ -183,9 +183,9 @@ extension AppViewModel {
         }.value
         try Task.checkCancellation()
 
-        let micResult = try await whisperAdapter.transcribe(micBuffer, context: context)
+        let micResult = try await localSTTAdapter.transcribe(micBuffer, context: context)
         try Task.checkCancellation()
-        let sysResult = try await whisperAdapter.transcribe(sysBuffer, context: context)
+        let sysResult = try await localSTTAdapter.transcribe(sysBuffer, context: context)
         try Task.checkCancellation()
 
         let merged = MeetingTranscriptMerger.merge(
