@@ -108,6 +108,94 @@ final class FakeTextInjector: TextInjectorAdapter, @unchecked Sendable {
     }
 }
 
+final class FakePostProcessor: PostProcessorAdapter, @unchecked Sendable {
+    struct Call: Sendable {
+        let rawText: String
+        let context: AppContext
+        let dictionary: [DictionaryEntry]
+    }
+
+    typealias Handler = @Sendable (String, AppContext, [DictionaryEntry]) async throws -> String
+
+    private struct State {
+        var handler: Handler?
+        var calls: [Call] = []
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    var calls: [Call] { state.withLock { $0.calls } }
+
+    func setHandler(_ handler: @escaping Handler) {
+        state.withLock { $0.handler = handler }
+    }
+
+    func process(_ rawText: String, context: AppContext, dictionary: [DictionaryEntry]) async throws -> String {
+        let handler = state.withLock {
+            $0.calls.append(Call(rawText: rawText, context: context, dictionary: dictionary))
+            return $0.handler
+        }
+        guard let handler else { return rawText }
+        return try await handler(rawText, context, dictionary)
+    }
+}
+
+final class FakeLiveCaptionAdapter: LiveCaptionAdapter, @unchecked Sendable {
+    private struct State {
+        var startLanguageHints: [String?] = []
+        var appendedChunks: [([Float], Int)] = []
+        var stopCount = 0
+        var onPartialText: (@Sendable (String) -> Void)?
+        var onStart: (@Sendable () -> Void)?
+        var onAppend: (@Sendable () -> Void)?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    var startLanguageHints: [String?] { state.withLock { $0.startLanguageHints } }
+    var appendedChunks: [([Float], Int)] { state.withLock { $0.appendedChunks } }
+    var stopCount: Int { state.withLock { $0.stopCount } }
+
+    func setHooks(
+        onStart: (@Sendable () -> Void)? = nil,
+        onAppend: (@Sendable () -> Void)? = nil
+    ) {
+        state.withLock {
+            $0.onStart = onStart
+            $0.onAppend = onAppend
+        }
+    }
+
+    func start(languageHint: String?, onPartialText: @escaping @Sendable (String) -> Void) {
+        let hook = state.withLock { state -> (@Sendable () -> Void)? in
+            state.startLanguageHints.append(languageHint)
+            state.onPartialText = onPartialText
+            return state.onStart
+        }
+        hook?()
+    }
+
+    func appendSamples(_ samples: [Float], sampleRate: Int) {
+        let hook = state.withLock { state -> (@Sendable () -> Void)? in
+            state.appendedChunks.append((samples, sampleRate))
+            return state.onAppend
+        }
+        hook?()
+    }
+
+    func stop() {
+        state.withLock {
+            $0.stopCount += 1
+            $0.onPartialText = nil
+        }
+    }
+
+    func emitPartial(_ text: String) {
+        let handler = state.withLock { $0.onPartialText }
+        handler?(text)
+    }
+}
+
 actor AsyncGate {
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []

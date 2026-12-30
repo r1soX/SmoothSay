@@ -9,6 +9,7 @@ public actor AudioCapture {
         var generation: UInt64 = 0
         var samples: [Float] = []
         var continuation: AsyncStream<Float>.Continuation?
+        var onSamples: (@Sendable ([Float], Int) -> Void)?
     }
 
     private struct StopSnapshot: Sendable {
@@ -38,6 +39,7 @@ public actor AudioCapture {
             state.samples.removeAll(keepingCapacity: false)
             let continuation = state.continuation
             state.continuation = nil
+            state.onSamples = nil
             return StopSnapshot(wasCapturing: wasCapturing, samples: [], continuation: continuation)
         }
         if snapshot.wasCapturing {
@@ -47,7 +49,9 @@ public actor AudioCapture {
     }
 
     /// Starts audio capture and returns a live stream of normalized RMS values in `0.0...1.0`.
-    public func startCapture() throws -> AsyncStream<Float> {
+    public func startCapture(
+        onSamples: (@Sendable ([Float], Int) -> Void)? = nil
+    ) throws -> AsyncStream<Float> {
         let pair = AsyncStream.makeStream(of: Float.self)
         let generation = state.withLock { state -> UInt64? in
             guard !state.isCapturing else {
@@ -57,6 +61,7 @@ public actor AudioCapture {
             state.generation &+= 1
             state.samples.removeAll(keepingCapacity: true)
             state.continuation = pair.continuation
+            state.onSamples = onSamples
             return state.generation
         }
 
@@ -79,6 +84,7 @@ public actor AudioCapture {
                 state.samples.removeAll(keepingCapacity: false)
                 let continuation = state.continuation
                 state.continuation = nil
+                state.onSamples = nil
                 return continuation
             }
             continuation?.finish()
@@ -103,6 +109,7 @@ public actor AudioCapture {
             state.samples.removeAll(keepingCapacity: false)
             let continuation = state.continuation
             state.continuation = nil
+            state.onSamples = nil
             return StopSnapshot(wasCapturing: true, samples: collected, continuation: continuation)
         }
 
@@ -128,6 +135,7 @@ public actor AudioCapture {
             state.samples.removeAll(keepingCapacity: false)
             let continuation = state.continuation
             state.continuation = nil
+            state.onSamples = nil
             return StopSnapshot(wasCapturing: wasCapturing, samples: [], continuation: continuation)
         }
 
@@ -155,13 +163,17 @@ public actor AudioCapture {
         }
 
         let rms = AudioProcessor.normalizedRMS(of: chunk)
-        let continuation = state.withLock { state -> AsyncStream<Float>.Continuation? in
+        let delivery = state.withLock { state -> (
+            continuation: AsyncStream<Float>.Continuation?,
+            onSamples: (@Sendable ([Float], Int) -> Void)?
+        ) in
             guard state.isCapturing, state.generation == expectedGeneration else {
-                return nil
+                return (nil, nil)
             }
             state.samples.append(contentsOf: chunk)
-            return state.continuation
+            return (state.continuation, state.onSamples)
         }
-        continuation?.yield(rms)
+        delivery.continuation?.yield(rms)
+        delivery.onSamples?(chunk, sampleRate)
     }
 }

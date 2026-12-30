@@ -27,6 +27,7 @@ public actor DictationOrchestrator {
     let dictionaryProvider: (@Sendable () async -> [DictionaryEntry])?
     let historyStore: DictionaryAndHistoryStore?
     let livePreviewInterval: TimeInterval?
+    let liveCaptionAdapter: (any LiveCaptionAdapter)?
 
     private let stateContinuation: AsyncStream<DictationState>.Continuation
     var activeSessionID: UInt64 = 0
@@ -53,7 +54,8 @@ public actor DictationOrchestrator {
         mode: PostProcessingMode = .autoRaw,
         dictionaryProvider: (@Sendable () async -> [DictionaryEntry])? = nil,
         historyStore: DictionaryAndHistoryStore? = nil,
-        livePreviewInterval: TimeInterval? = nil
+        livePreviewInterval: TimeInterval? = nil,
+        liveCaptionAdapter: (any LiveCaptionAdapter)? = nil
     ) {
         self.audioCapture = audioCapture
         self.primarySTT = primarySTT
@@ -65,6 +67,7 @@ public actor DictationOrchestrator {
         self.dictionaryProvider = dictionaryProvider
         self.historyStore = historyStore
         self.livePreviewInterval = livePreviewInterval
+        self.liveCaptionAdapter = liveCaptionAdapter
 
         let pair = AsyncStream.makeStream(of: DictationState.self)
         self.stateStream = pair.stream
@@ -72,6 +75,7 @@ public actor DictationOrchestrator {
     }
 
     deinit {
+        liveCaptionAdapter?.stop()
         rmsTask?.cancel()
         livePreviewTask?.cancel()
         processingTask?.cancel()
@@ -192,6 +196,7 @@ public actor DictationOrchestrator {
         currentAudioLevel = 0
         currentLivePreview = ""
 
+        liveCaptionAdapter?.stop()
         rmsTask?.cancel()
         rmsTask = nil
         livePreviewTask?.cancel()

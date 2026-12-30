@@ -47,9 +47,11 @@ private final class WhisperContextBox: @unchecked Sendable {
 public actor WhisperCppAdapter: STTEngineAdapter {
     private let modelURLProvider: @Sendable () async -> URL?
     private let idleUnloadInterval: TimeInterval
+    private let contextLock = NSLock()
+    private let contextStorage = OSAllocatedUnfairLock<(box: WhisperContextBox?, url: URL?)>(
+        initialState: (nil, nil)
+    )
 
-    private var contextBox: WhisperContextBox?
-    private var loadedModelURL: URL?
     private var idleUnloadTask: Task<Void, Never>?
     private var idleUnloadGeneration: UInt64 = 0
 
@@ -63,6 +65,18 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
     deinit {
         idleUnloadTask?.cancel()
+        unloadImmediately()
+    }
+
+    /// Synchronously frees the active `whisper_context` before process exit so
+    /// `ggml_metal`'s C++ static destructors never abort on live Metal resource sets.
+    public nonisolated func unloadImmediately() {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        contextStorage.withLock { state in
+            state.box = nil
+            state.url = nil
+        }
     }
 
     /// Unloads the active `whisper_context` from Metal/system memory immediately.
@@ -70,8 +84,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         idleUnloadGeneration &+= 1
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
-        contextBox = nil
-        loadedModelURL = nil
+        unloadImmediately()
     }
 
     /// Pre-loads the active Whisper model and initializes Metal shaders in the background
@@ -89,10 +102,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
     public func transcribe(_ audio: AudioBuffer, context: STTContext) async throws -> TranscriptResult {
         try Task.checkCancellation()
 
-        guard !audio.isEmpty, audio.sampleRate > 0 else {
-            throw DictationError.transcriptionFailed("Audio buffer is empty or has an invalid sample rate.")
-        }
-
+        let pcm16k = try Self.validateAndPrepareSamples(from: audio)
         guard let modelURL = await modelURLProvider(),
               FileManager.default.fileExists(atPath: modelURL.path) else {
             throw DictationError.transcriptionFailed("No local Whisper model file is available.")
@@ -104,25 +114,18 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
         let activeContext = try loadContextIfNeeded(from: modelURL)
         defer { scheduleIdleUnload() }
-
         try Task.checkCancellation()
 
-        let pcm16k = Self.prepare16kSamples(from: audio)
-        guard !pcm16k.isEmpty else {
-            throw DictationError.transcriptionFailed("Resampled audio buffer is empty.")
-        }
-
         let normalizedLanguage = Self.normalizeLanguageHint(context.languageHint)
-        let normalizedPrompt = Self.normalizePrompt(context.initialPrompt)
         let configuration = WhisperRunConfiguration(
             audioDuration: audio.duration,
             language: normalizedLanguage,
-            initialPrompt: normalizedPrompt
+            initialPrompt: Self.normalizePrompt(context.initialPrompt)
         )
         let abortFlag = WhisperAbortFlag()
-
         let status = await withTaskCancellationHandler {
-            Self.runWhisperFull(
+            Self.runWhisperFullSerialized(
+                lock: contextLock,
                 on: activeContext,
                 samples: pcm16k,
                 configuration: configuration,
@@ -132,15 +135,19 @@ public actor WhisperCppAdapter: STTEngineAdapter {
             abortFlag.cancel()
         }
 
+        if abortFlag.isAborted || status != 0 {
+            unload()
+        }
         try Task.checkCancellation()
-
         guard status == 0 else {
             throw DictationError.transcriptionFailed("whisper_full failed with status code \(status).")
         }
 
-        let transcriptText = Self.extractTranscriptText(from: activeContext.pointer)
-        let detectedLanguage = Self.extractDetectedLanguage(from: activeContext.pointer) ?? normalizedLanguage
-
+        let (transcriptText, detectedLanguage) = Self.extractResultsSerialized(
+            lock: contextLock,
+            from: activeContext,
+            fallbackLanguage: normalizedLanguage
+        )
         return TranscriptResult(
             text: transcriptText,
             language: detectedLanguage,
@@ -149,68 +156,23 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         )
     }
 
-    private static func runWhisperFull(
-        on contextBox: WhisperContextBox,
-        samples: [Float],
-        configuration: WhisperRunConfiguration,
-        abortFlag: WhisperAbortFlag
-    ) -> Int32 {
-        let baseParams = makeFullParams(audioDuration: configuration.audioDuration)
-        return withOptionalCString(configuration.language) { languagePointer in
-            withOptionalCString(configuration.initialPrompt) { promptPointer in
-                withExtendedLifetime(abortFlag) {
-                    var params = baseParams
-                    params.language = languagePointer
-                    params.initial_prompt = promptPointer
-                    params.abort_callback = whisperAbortCallback
-                    params.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
-
-                    return samples.withUnsafeBufferPointer { samplesBuffer in
-                        whisper_full(
-                            contextBox.pointer,
-                            params,
-                            samplesBuffer.baseAddress,
-                            Int32(samplesBuffer.count)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private static func prepare16kSamples(from audio: AudioBuffer) -> [Float] {
-        if audio.sampleRate == 16_000 {
-            return audio.samples.map { $0.isFinite ? $0 : 0 }
-        }
-        return AudioProcessor.resampleLinear(audio.samples, from: Double(audio.sampleRate), to: 16_000)
-    }
-
-    private static func extractTranscriptText(from context: OpaquePointer) -> String {
-        let segmentCount = whisper_full_n_segments(context)
-        var segments: [String] = []
-        segments.reserveCapacity(Int(max(0, segmentCount)))
-
-        for index in 0..<segmentCount {
-            if let textPointer = whisper_full_get_segment_text(context, index) {
-                segments.append(String(cString: textPointer))
-            }
-        }
-
-        return segments
-            .joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private func loadContextIfNeeded(from modelURL: URL) throws -> WhisperContextBox {
-        if let contextBox, loadedModelURL == modelURL {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+
+        let existing = contextStorage.withLock { $0 }
+        if let contextBox = existing.box, existing.url == modelURL {
             return contextBox
         }
 
-        unload()
+        contextStorage.withLock { state in
+            state.box = nil
+            state.url = nil
+        }
 
         var contextParams = whisper_context_default_params()
         contextParams.use_gpu = true
-        contextParams.flash_attn = true
+        contextParams.flash_attn = false
 
         guard let rawPointer = modelURL.path.withCString({ pathPointer in
             whisper_init_from_file_with_params(pathPointer, contextParams)
@@ -221,8 +183,10 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         }
 
         let box = WhisperContextBox(rawPointer)
-        contextBox = box
-        loadedModelURL = modelURL
+        contextStorage.withLock { state in
+            state.box = box
+            state.url = modelURL
+        }
         return box
     }
 
@@ -252,8 +216,102 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         }
         unload()
     }
+}
 
-    private static func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
+private extension WhisperCppAdapter {
+    static func validateAndPrepareSamples(from audio: AudioBuffer) throws -> [Float] {
+        guard !audio.isEmpty, audio.sampleRate > 0 else {
+            throw DictationError.transcriptionFailed("Audio buffer is empty or has an invalid sample rate.")
+        }
+        let pcm16k = prepare16kSamples(from: audio)
+        guard !pcm16k.isEmpty else {
+            throw DictationError.transcriptionFailed("Resampled audio buffer is empty.")
+        }
+        return pcm16k
+    }
+
+    static func runWhisperFullSerialized(
+        lock: NSLock,
+        on contextBox: WhisperContextBox,
+        samples: [Float],
+        configuration: WhisperRunConfiguration,
+        abortFlag: WhisperAbortFlag
+    ) -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return runWhisperFull(
+            on: contextBox,
+            samples: samples,
+            configuration: configuration,
+            abortFlag: abortFlag
+        )
+    }
+
+    static func extractResultsSerialized(
+        lock: NSLock,
+        from contextBox: WhisperContextBox,
+        fallbackLanguage: String?
+    ) -> (String, String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        let text = extractTranscriptText(from: contextBox.pointer)
+        let language = extractDetectedLanguage(from: contextBox.pointer) ?? fallbackLanguage
+        return (text, language)
+    }
+
+    static func runWhisperFull(
+        on contextBox: WhisperContextBox,
+        samples: [Float],
+        configuration: WhisperRunConfiguration,
+        abortFlag: WhisperAbortFlag
+    ) -> Int32 {
+        let baseParams = makeFullParams(audioDuration: configuration.audioDuration)
+        return withOptionalCString(configuration.language) { languagePointer in
+            withOptionalCString(configuration.initialPrompt) { promptPointer in
+                withExtendedLifetime(abortFlag) {
+                    var params = baseParams
+                    params.language = languagePointer
+                    params.initial_prompt = promptPointer
+                    params.abort_callback = whisperAbortCallback
+                    params.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
+
+                    return samples.withUnsafeBufferPointer { samplesBuffer in
+                        whisper_full(
+                            contextBox.pointer,
+                            params,
+                            samplesBuffer.baseAddress,
+                            Int32(samplesBuffer.count)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    static func prepare16kSamples(from audio: AudioBuffer) -> [Float] {
+        if audio.sampleRate == 16_000 {
+            return audio.samples.map { $0.isFinite ? $0 : 0 }
+        }
+        return AudioProcessor.resampleLinear(audio.samples, from: Double(audio.sampleRate), to: 16_000)
+    }
+
+    static func extractTranscriptText(from context: OpaquePointer) -> String {
+        let segmentCount = whisper_full_n_segments(context)
+        var segments: [String] = []
+        segments.reserveCapacity(Int(max(0, segmentCount)))
+
+        for index in 0..<segmentCount {
+            if let textPointer = whisper_full_get_segment_text(context, index) {
+                segments.append(String(cString: textPointer))
+            }
+        }
+
+        return segments
+            .joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         let activeCores = ProcessInfo.processInfo.activeProcessorCount
         // Keep helper threads on Performance cores alongside Metal GPU.
@@ -275,7 +333,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         return params
     }
 
-    private static func normalizeLanguageHint(_ hint: String?) -> String? {
+    static func normalizeLanguageHint(_ hint: String?) -> String? {
         guard let trimmed = hint?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else {
             return "auto"
@@ -283,7 +341,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         return trimmed
     }
 
-    private static func normalizePrompt(_ prompt: String?) -> String? {
+    static func normalizePrompt(_ prompt: String?) -> String? {
         guard let trimmed = prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else {
             return nil
@@ -291,7 +349,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         return trimmed
     }
 
-    private static func extractDetectedLanguage(from context: OpaquePointer) -> String? {
+    static func extractDetectedLanguage(from context: OpaquePointer) -> String? {
         let langId = whisper_full_lang_id(context)
         guard langId >= 0, let langPtr = whisper_lang_str(langId) else {
             return nil
@@ -299,7 +357,7 @@ public actor WhisperCppAdapter: STTEngineAdapter {
         return String(cString: langPtr)
     }
 
-    private static func withOptionalCString<Result>(
+    static func withOptionalCString<Result>(
         _ value: String?,
         body: (UnsafePointer<CChar>?) throws -> Result
     ) rethrows -> Result {

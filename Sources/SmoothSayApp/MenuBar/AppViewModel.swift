@@ -225,8 +225,14 @@ final class AppViewModel {
                 await viewModel?.refreshDownloadedLLMModels()
             }
         }
-        appTerminationObserver = observeNotification(NSApplication.willTerminateNotification) { viewModel in
-            viewModel.shutdown()
+        appTerminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.shutdown()
+            }
         }
 
         refreshPermissionsAndSyncMonitor()
@@ -268,8 +274,8 @@ final class AppViewModel {
         permissionWatchTask?.cancel()
         permissionWatchTask = nil
 
-        Task { [whisperAdapter, localLlamaAdapter] in
-            await whisperAdapter.unload()
+        whisperAdapter.unloadImmediately()
+        Task { [localLlamaAdapter] in
             await localLlamaAdapter.unload()
         }
     }

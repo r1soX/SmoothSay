@@ -24,46 +24,6 @@ func collectStatesUntilTerminal(from stream: AsyncStream<DictationState>) async 
     return collected
 }
 
-final class FakePostProcessor: PostProcessorAdapter, @unchecked Sendable {
-    struct Call: Sendable {
-        let rawText: String
-        let context: AppContext
-        let dictionary: [DictionaryEntry]
-    }
-
-    typealias Handler = @Sendable (String, AppContext, [DictionaryEntry]) async throws -> String
-
-    private struct State {
-        var handler: Handler?
-        var calls: [Call] = []
-    }
-
-    private let state = OSAllocatedUnfairLock(initialState: State())
-
-    var calls: [Call] {
-        state.withLock { $0.calls }
-    }
-
-    func setHandler(_ handler: @escaping Handler) {
-        state.withLock { $0.handler = handler }
-    }
-
-    func process(
-        _ rawText: String,
-        context: AppContext,
-        dictionary: [DictionaryEntry]
-    ) async throws -> String {
-        let handler = state.withLock {
-            $0.calls.append(Call(rawText: rawText, context: context, dictionary: dictionary))
-            return $0.handler
-        }
-        guard let handler else {
-            return rawText
-        }
-        return try await handler(rawText, context, dictionary)
-    }
-}
-
 @Suite("SQLite Dictionary and History Store")
 struct DictionaryAndHistoryStoreTests {
     @Test("DictionaryEntry CRUD, persistence, and whisperInitialPrompt formatting")
@@ -334,5 +294,59 @@ struct Phase3OrchestratorAndStorageTests {
         let states = await collector.value
         #expect(states.last == .done(preview: "Updated AI output"))
         #expect(injector.insertedEntries.map(\.text) == ["Updated AI output"])
+    }
+
+    @Test("Orchestrator streams LiveCaptionAdapter partials, forwards samples, and stops on holdEnd and cancel")
+    func testLiveCaptionAdapterStreamingAndLifecycle() async {
+        let audio = FakeAudioInputAdapter()
+        let primary = FakeSTTAdapter()
+        primary.setHandler { buf, _ in
+            TranscriptResult(text: "Final whisper text", language: "en", duration: buf.duration, engineName: "p")
+        }
+        let liveCaptions = FakeLiveCaptionAdapter()
+        let sut = DictationOrchestrator(
+            audioCapture: AudioCapture(adapter: audio, minimumDuration: 0.3),
+            primarySTT: primary, textInjector: FakeTextInjector(),
+            contextProvider: { STTContext(languageHint: "en") },
+            mode: .autoRaw, liveCaptionAdapter: liveCaptions
+        )
+
+        let startedRun1 = AsyncGate(), appendedRun1 = AsyncGate(), sawSecondPartial = AsyncGate()
+        liveCaptions.setHooks(
+            onStart: { Task { await startedRun1.open() } },
+            onAppend: { Task { await appendedRun1.open() } }
+        )
+        let run1Collector = Task { () -> [DictationState] in
+            var seen: [DictationState] = []
+            for await state in sut.stateStream {
+                seen.append(state)
+                if case let .recording(_, preview) = state, preview == "Hello world" { await sawSecondPartial.open() }
+                if case .done = state { break }
+            }
+            return seen
+        }
+
+        await sut.handle(.holdStart); await startedRun1.wait()
+        let samples = makePhase3SpeechSamples()
+        audio.emit(samples); await appendedRun1.wait()
+        liveCaptions.emitPartial("Hello"); liveCaptions.emitPartial("Hello world")
+        await sawSecondPartial.wait()
+        await sut.handle(.holdEnd)
+
+        let run1States = await run1Collector.value
+        #expect(liveCaptions.startLanguageHints == ["en"])
+        #expect(liveCaptions.appendedChunks.count == 1 && liveCaptions.appendedChunks.first?.0 == samples)
+        #expect(liveCaptions.appendedChunks.first?.1 == 16_000 && liveCaptions.stopCount == 1)
+        #expect(run1States.contains {
+            if case let .recording(_, txt) = $0 { return txt == "Hello world" }
+            return false
+        })
+        #expect(run1States.last == .done(preview: "Final whisper text"))
+
+        let startedRun2 = AsyncGate()
+        liveCaptions.setHooks(onStart: { Task { await startedRun2.open() } })
+        await sut.handle(.holdStart); await startedRun2.wait()
+        await sut.handle(.cancel)
+        #expect(liveCaptions.stopCount == 2)
     }
 }
