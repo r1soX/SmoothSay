@@ -54,6 +54,24 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         processBox?.process.isRunning ?? false
     }
 
+    /// Best-effort background warmup that spawns and health-checks the local LLM helper ahead of time
+    /// so post-processing can respond immediately once dictation finishes.
+    public func prewarm() async {
+        guard let helperURL = try? resolveExecutableHelperURL(),
+              let modelURL = try? await resolveExistingModelURL() else {
+            return
+        }
+
+        idleUnloadGeneration &+= 1
+        idleUnloadTask?.cancel()
+        idleUnloadTask = nil
+
+        _ = try? await ensureHelperRunning(helperURL: helperURL, modelURL: modelURL)
+        if activeRequestCount == 0 {
+            scheduleIdleUnload()
+        }
+    }
+
     /// Terminates the running helper subprocess immediately and reclaims unified RAM.
     public func unload() {
         idleUnloadGeneration &+= 1

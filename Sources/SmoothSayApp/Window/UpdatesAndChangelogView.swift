@@ -305,7 +305,7 @@ private struct ReleaseNoteCard: View {
                             HStack(alignment: .top, spacing: 6) {
                                 Text("•")
                                     .foregroundStyle(.secondary)
-                                Text(item)
+                                markdownText(item)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .font(.callout)
@@ -338,6 +338,16 @@ private struct ReleaseNoteCard: View {
         default:
             return rawTitle
         }
+    }
+
+    private func markdownText(_ raw: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        if let attributed = try? AttributedString(markdown: raw, options: options) {
+            return Text(attributed)
+        }
+        return Text(raw)
     }
 
     private func badge(_ text: String, tint: Color) -> some View {
