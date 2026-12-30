@@ -1,11 +1,12 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Compact dictation statistics card shown on the Overview tab (words today, total words,
-/// total dictations, and estimated time saved compared to typing).
+/// Interactive dictation statistics card shown on the Overview tab with a motivating empty state.
 struct OverviewStatsCard: View {
     let historyEntries: [DictationHistoryEntry]
+    let hotkeyDisplayName: String
     let uiLanguage: AppInterfaceLanguage
+    var onOpenHistory: () -> Void = {}
 
     private func localized(_ ru: String, _ en: String) -> String {
         uiLanguage.localized(ru, en)
@@ -16,40 +17,76 @@ struct OverviewStatsCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(localized("Статистика диктовки", "Dictation Stats"))
-                .font(.headline)
+        SurfaceCard {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(localized("Статистика диктовки", "Dictation Stats")) {
+                    if stats.totalDictations > 0 {
+                        Button(localized("Открыть историю →", "Open History →"), action: onOpenHistory)
+                            .buttonStyle(.borderless)
+                            .font(.caption.weight(.medium))
+                    }
+                }
 
-            HStack(spacing: 12) {
-                StatTile(
-                    value: "\(stats.wordsToday)",
-                    label: localized("Слов сегодня", "Words Today"),
-                    icon: "text.bubble.fill",
-                    tint: .blue
-                )
-                StatTile(
-                    value: "\(stats.totalWords)",
-                    label: localized("Всего слов", "Total Words"),
-                    icon: "character.textbox",
-                    tint: .purple
-                )
-                StatTile(
-                    value: "\(stats.totalDictations)",
-                    label: localized("Диктовок", "Dictations"),
-                    icon: "waveform",
-                    tint: .teal
-                )
-                StatTile(
-                    value: stats.formattedTimeSaved(in: uiLanguage),
-                    label: localized("Сэкономлено", "Time Saved"),
-                    icon: "clock.badge.checkmark",
-                    tint: .green
-                )
+                if stats.totalDictations == 0 {
+                    HStack(spacing: 12) {
+                        Image(systemName: "waveform.and.mic")
+                            .font(.title2)
+                            .foregroundStyle(SmoothSayTheme.brandEmerald)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(localized("Попробуйте первую диктовку", "Try your first dictation"))
+                                .font(.subheadline.weight(.semibold))
+                            Text(
+                                localized(
+                                    "Зажмите \(hotkeyDisplayName) в любом приложении и скажите фразу — " +
+                                    "здесь появятся слова и сэкономленное время.",
+                                    "Hold \(hotkeyDisplayName) in any app and speak — " +
+                                    "your words and time saved will appear here."
+                                )
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        SmoothSayTheme.insetSurface,
+                        in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                    )
+                } else {
+                    HStack(spacing: 12) {
+                        StatTile(
+                            value: "\(stats.wordsToday)",
+                            label: localized("Слов сегодня", "Words Today"),
+                            icon: "text.bubble.fill",
+                            tint: .blue,
+                            action: onOpenHistory
+                        )
+                        StatTile(
+                            value: "\(stats.totalWords)",
+                            label: localized("Всего слов", "Total Words"),
+                            icon: "character.textbox",
+                            tint: .purple,
+                            action: onOpenHistory
+                        )
+                        StatTile(
+                            value: "\(stats.totalDictations)",
+                            label: localized("Диктовок", "Dictations"),
+                            icon: "waveform",
+                            tint: .teal,
+                            action: onOpenHistory
+                        )
+                        StatTile(
+                            value: stats.formattedTimeSaved(in: uiLanguage),
+                            label: localized("Сэкономлено", "Time Saved"),
+                            icon: "clock.badge.checkmark",
+                            tint: SmoothSayTheme.brandEmerald,
+                            action: onOpenHistory
+                        )
+                    }
+                }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -58,27 +95,43 @@ private struct StatTile: View {
     let label: String
     let icon: String
     let tint: Color
+    let action: () -> Void
+
+    @State private var isHovered = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(tint)
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(tint)
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
 
-            Text(value)
-                .font(.title3.bold().monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                Text(value)
+                    .font(.title3.bold().monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                SmoothSayTheme.insetSurface.opacity(isHovered ? 1.6 : 1.0),
+                in: RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SmoothSayTheme.innerRadius, style: .continuous)
+                    .strokeBorder(isHovered ? tint.opacity(0.35) : .clear, lineWidth: 1)
+            }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -105,7 +158,6 @@ private struct DictationUsageStats {
     }
 
     func formattedTimeSaved(in uiLanguage: AppInterfaceLanguage) -> String {
-        // Average typing (~40 WPM) vs speaking (~130 WPM) saves ~1.04 seconds per word.
         let secondsSaved = Int((Double(totalWords) * 1.04).rounded())
         if secondsSaved < 60 {
             return totalWords == 0
