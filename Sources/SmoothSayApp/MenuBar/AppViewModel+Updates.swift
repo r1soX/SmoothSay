@@ -39,6 +39,34 @@ extension AppViewModel {
         )
     }
 
+    /// Returns release notes localized to the currently selected `uiLanguage` (`Russian` or `English`),
+    /// merging any newer remote versions if they are not yet present in the bundled English file.
+    var localizedChangelogReleases: [ReleaseNote] {
+        guard uiLanguage == .english else {
+            return changelogSnapshot.releases
+        }
+        guard let url = Bundle.main.url(forResource: "CHANGELOG.en", withExtension: "md"),
+              let markdown = try? String(contentsOf: url, encoding: .utf8) else {
+            return changelogSnapshot.releases
+        }
+        let englishReleases = ChangelogParser.parseMarkdown(markdown)
+        guard !englishReleases.isEmpty else {
+            return changelogSnapshot.releases
+        }
+
+        let englishByVersion = Dictionary(
+            englishReleases.map { ($0.version.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let remoteReleases = changelogSnapshot.releases
+        guard !remoteReleases.isEmpty else {
+            return englishReleases
+        }
+        return remoteReleases.map { release in
+            englishByVersion[release.version.lowercased()] ?? release
+        }
+    }
+
     /// Loads cached `releases.json` or falls back to the bundled `CHANGELOG.md`.
     func loadCachedChangelog() async {
         changelogSnapshot = await changelogStore.loadCachedOrBundled()

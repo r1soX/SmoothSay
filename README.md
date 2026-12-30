@@ -4,6 +4,8 @@
 
 # SmoothSay
 
+**English** · [Русский](README.ru.md)
+
 **100% offline voice dictation, meeting recorder, and local AI text editor for Apple Silicon Macs.**
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)

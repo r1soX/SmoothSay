@@ -178,14 +178,14 @@ struct UpdatesAndChangelogView: View {
                 .disabled(viewModel.isRefreshingChangelog)
             }
 
-            if viewModel.changelogSnapshot.releases.isEmpty {
+            if viewModel.localizedChangelogReleases.isEmpty {
                 Text(localized("Записи об изменениях пока недоступны.", "No release notes available yet."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(viewModel.changelogSnapshot.releases) { release in
+                    ForEach(viewModel.localizedChangelogReleases) { release in
                         ReleaseNoteCard(
                             release: release,
                             uiLanguage: viewModel.uiLanguage,
