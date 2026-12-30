@@ -238,14 +238,19 @@ extension AppViewModel {
         pasteboard.setString(text, forType: .string)
     }
 
-    private func playRecordingCueIfNeeded(from oldState: DictationState, to newState: DictationState) {
-        guard recordingSoundsEnabled else { return }
+    private func handleRecordingTransition(from oldState: DictationState, to newState: DictationState) {
         let wasRecording: Bool = if case .recording = oldState { true } else { false }
         let isRecording: Bool = if case .recording = newState { true } else { false }
         if !wasRecording && isRecording {
-            RecordingSoundPlayer.playStart()
+            hudPanel.recordingStartedAt = Date()
+            if recordingSoundsEnabled {
+                RecordingSoundPlayer.playStart()
+            }
         } else if wasRecording && !isRecording {
-            RecordingSoundPlayer.playStop()
+            hudPanel.recordingStartedAt = nil
+            if recordingSoundsEnabled {
+                RecordingSoundPlayer.playStop()
+            }
         }
     }
 
@@ -253,7 +258,7 @@ extension AppViewModel {
         hudDismissTask?.cancel()
         hudDismissTask = nil
 
-        playRecordingCueIfNeeded(from: state, to: newState)
+        handleRecordingTransition(from: state, to: newState)
 
         state = newState
         switch newState {

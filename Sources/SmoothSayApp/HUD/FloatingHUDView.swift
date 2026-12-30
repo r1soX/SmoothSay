@@ -6,6 +6,9 @@ import SwiftUI
 struct FloatingHUDView: View {
     let state: DictationState
     var uiLanguage: AppInterfaceLanguage = .systemDefault
+    var animationStyle: HUDAnimationStyle = .classicBars
+    var showRecordingTimer: Bool = true
+    var recordingStartedAt: Date?
     var onChooseRaw: () -> Void = {}
     var onChooseAI: () -> Void = {}
     var onCancel: () -> Void = {}
@@ -37,7 +40,13 @@ struct FloatingHUDView: View {
             case .idle:
                 EmptyView()
             case let .recording(level, livePreview):
-                RecordingWaveformContent(level: level, livePreview: livePreview)
+                RecordingWaveformContent(
+                    level: level,
+                    livePreview: livePreview,
+                    animationStyle: animationStyle,
+                    showRecordingTimer: showRecordingTimer,
+                    recordingStartedAt: recordingStartedAt
+                )
             case .transcribing:
                 ProgressStatusContent(title: localized("Распознавание…", "Transcribing…"))
             case .polishing:
@@ -77,17 +86,17 @@ struct FloatingHUDView: View {
 }
 
 private struct RecordingWaveformContent: View {
-    private static let barWeights: [CGFloat] = [0.42, 0.68, 0.92, 1.0, 0.78, 1.0, 0.88, 0.64, 0.45]
-
     let level: Float
     let livePreview: String
+    let animationStyle: HUDAnimationStyle
+    let showRecordingTimer: Bool
+    let recordingStartedAt: Date?
 
     private var trimmedPreview: String {
         livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        let clampedLevel = level.isFinite ? CGFloat(min(max(level, 0), 1)) : 0
         VStack(spacing: 8) {
             if !trimmedPreview.isEmpty {
                 Text(trimmedPreview)
@@ -104,27 +113,28 @@ private struct RecordingWaveformContent: View {
                     .fill(Color.red)
                     .frame(width: 8, height: 8)
 
-                HStack(spacing: 3) {
-                    ForEach(Array(Self.barWeights.enumerated()), id: \.offset) { index, weight in
-                        let height = barHeight(level: clampedLevel, weight: weight, index: index)
-                        Capsule()
-                            .fill(Color.white.opacity(0.92))
-                            .frame(width: 3, height: height)
-                    }
+                HUDRecordingAnimationView(style: animationStyle, level: level)
+
+                if showRecordingTimer, let startedAt = recordingStartedAt {
+                    RecordingTimerLabel(startedAt: startedAt)
                 }
-                .frame(height: 22)
-                .animation(.easeOut(duration: 0.08), value: clampedLevel)
             }
         }
     }
+}
 
-    private func barHeight(level: CGFloat, weight: CGFloat, index: Int) -> CGFloat {
-        let minHeight: CGFloat = 4
-        let maxHeight: CGFloat = 22
-        let shaped = pow(level, 0.65)
-        let phaseBoost = index.isMultiple(of: 2) ? 1.0 : 0.88
-        let dynamic = (maxHeight - minHeight) * shaped * weight * phaseBoost
-        return min(maxHeight, max(minHeight, minHeight + dynamic))
+private struct RecordingTimerLabel: View {
+    let startedAt: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: startedAt, by: 1.0)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(startedAt)))
+            let minutes = elapsed / 60
+            let seconds = elapsed % 60
+            Text(String(format: "%d:%02d", minutes, seconds))
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+        }
     }
 }
 

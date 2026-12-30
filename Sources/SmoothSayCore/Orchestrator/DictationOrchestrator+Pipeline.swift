@@ -35,8 +35,11 @@ extension DictationOrchestrator {
 
         switch mode {
         case .autoRaw:
+            let dictionary = await resolveDictionaryEntries()
+            guard isSessionActive(sessionID) else { return }
+            let expandedText = SnippetReplacer.apply(to: rawText, entries: dictionary)
             await insertAndRecordHistory(
-                DictationOutcome(finalText: rawText, rawText: rawText, usedAI: false),
+                DictationOutcome(finalText: expandedText, rawText: rawText, usedAI: false),
                 into: targetContext,
                 sessionID: sessionID
             )
@@ -72,10 +75,11 @@ extension DictationOrchestrator {
         setState(.polishing)
         let dictionary = await resolveDictionaryEntries()
         guard isSessionActive(sessionID) else { return }
+        let expandedRaw = SnippetReplacer.apply(to: rawText, entries: dictionary)
 
         let aiResult = await Self.executePostProcessor(
             processor,
-            rawText: rawText,
+            rawText: expandedRaw,
             context: targetContext,
             dictionary: dictionary
         )
@@ -83,7 +87,7 @@ extension DictationOrchestrator {
 
         await insertAndRecordHistory(
             DictationOutcome(
-                finalText: aiResult ?? rawText,
+                finalText: aiResult ?? expandedRaw,
                 rawText: rawText,
                 usedAI: aiResult != nil,
                 aiFallbackUsed: aiResult == nil
@@ -135,9 +139,10 @@ extension DictationOrchestrator {
             guard !Task.isCancelled, await self.isSessionActive(sessionID) else {
                 return nil
             }
+            let expandedRaw = SnippetReplacer.apply(to: rawText, entries: dictionary)
             let aiText = await Self.executePostProcessor(
                 processor,
-                rawText: rawText,
+                rawText: expandedRaw,
                 context: targetContext,
                 dictionary: dictionary
             )

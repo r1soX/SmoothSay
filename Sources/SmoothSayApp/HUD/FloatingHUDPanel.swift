@@ -37,6 +37,17 @@ final class FloatingHUDPanel: NSPanel {
         }
     }
 
+    var animationStyle: HUDAnimationStyle = .classicBars {
+        didSet {
+            guard animationStyle != oldValue, currentState != .idle else { return }
+            hostingController.rootView = makeHUDView(for: currentState)
+        }
+    }
+
+    var hudPosition: HUDPosition = .bottomCenter
+    var showRecordingTimer: Bool = true
+    var recordingStartedAt: Date?
+
     var onChooseRaw: (@MainActor () -> Void)?
     var onChooseAI: (@MainActor () -> Void)?
     var onCancel: (@MainActor () -> Void)?
@@ -117,6 +128,9 @@ final class FloatingHUDPanel: NSPanel {
         FloatingHUDView(
             state: state,
             uiLanguage: uiLanguage,
+            animationStyle: animationStyle,
+            showRecordingTimer: showRecordingTimer,
+            recordingStartedAt: recordingStartedAt,
             onChooseRaw: { [weak self] in self?.onChooseRaw?() },
             onChooseAI: { [weak self] in self?.onChooseAI?() },
             onCancel: { [weak self] in self?.onCancel?() }
@@ -133,7 +147,12 @@ final class FloatingHUDPanel: NSPanel {
         }
         let visible = screen.visibleFrame
         let posX = visible.midX - (size.width / 2)
-        let posY = visible.minY + 18
+        let posY: CGFloat = switch hudPosition {
+        case .bottomCenter:
+            visible.minY + 18
+        case .topCenter:
+            visible.maxY - size.height - 14
+        }
         return NSPoint(x: posX.rounded(), y: posY.rounded())
     }
 
