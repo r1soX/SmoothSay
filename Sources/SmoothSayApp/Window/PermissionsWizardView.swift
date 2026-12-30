@@ -100,6 +100,7 @@ struct PermissionsWizardView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 Button(localized("Настройки Микрофона", "Microphone Settings")) {
+                    dismiss()
                     viewModel.permissions.openMicrophoneSettings()
                 }
             }
@@ -124,10 +125,12 @@ struct PermissionsWizardView: View {
                 HStack(spacing: 10) {
                     if granted {
                         Button(localized("Настройки Универсального доступа", "Accessibility Settings")) {
+                            dismiss()
                             viewModel.permissions.openAccessibilitySettings()
                         }
                     } else {
                         Button(localized("Открыть Универсальный доступ", "Open Accessibility Settings")) {
+                            dismiss()
                             viewModel.permissions.openAccessibilitySettings()
                         }
                         .buttonStyle(.borderedProminent)
@@ -167,6 +170,7 @@ struct PermissionsWizardView: View {
             isOptional: true
         ) {
             Button(localized("Открыть Запись экрана", "Open Screen Recording Settings")) {
+                dismiss()
                 viewModel.permissions.openScreenRecordingSettings()
             }
         }

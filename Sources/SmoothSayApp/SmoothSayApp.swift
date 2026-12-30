@@ -2,9 +2,28 @@ import AppKit
 import SmoothSayCore
 import SwiftUI
 
+/// Ensures macOS System Settings "Quit & Reopen" (after granting Microphone, Screen Recording,
+/// or Accessibility permissions) is never blocked by an open SwiftUI modal sheet or dialog.
+@MainActor
+final class SmoothSayAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for window in sender.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet, returnCode: .cancel)
+                sheet.orderOut(nil)
+            }
+        }
+        if sender.modalWindow != nil {
+            sender.abortModal()
+        }
+        return .terminateNow
+    }
+}
+
 /// Entry point for the SmoothSay macOS menu-bar and settings application.
 @main
 struct SmoothSayApp: App {
+    @NSApplicationDelegateAdaptor(SmoothSayAppDelegate.self) private var appDelegate
     @State private var viewModel = AppViewModel()
     @Environment(\.openWindow) private var openWindow
 
