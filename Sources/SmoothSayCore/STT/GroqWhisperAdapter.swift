@@ -4,10 +4,17 @@ import Foundation
 public struct HTTPResponse: Sendable, Equatable {
     public let statusCode: Int
     public let data: Data
+    public let headers: [String: String]
 
-    public init(statusCode: Int, data: Data) {
+    public init(statusCode: Int, data: Data, headers: [String: String] = [:]) {
         self.statusCode = statusCode
         self.data = data
+        self.headers = headers
+    }
+
+    /// Performs a case-insensitive lookup for an HTTP response header value.
+    public func headerValue(for name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
     }
 }
 
@@ -29,7 +36,13 @@ public struct URLSessionHTTPTransport: HTTPTransport {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw DictationError.transcriptionFailed("Received a non-HTTP response.")
         }
-        return HTTPResponse(statusCode: httpResponse.statusCode, data: data)
+        var headers: [String: String] = [:]
+        for (key, value) in httpResponse.allHeaderFields {
+            if let keyString = key as? String, let valueString = value as? String {
+                headers[keyString] = valueString
+            }
+        }
+        return HTTPResponse(statusCode: httpResponse.statusCode, data: data, headers: headers)
     }
 }
 
