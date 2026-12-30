@@ -164,7 +164,8 @@ def update_appcast(
 
     root, token_map, raw_xml = _load_or_init_appcast(appcast_path)
     channel_el = root.find("channel")
-    assert channel_el is not None
+    if channel_el is None:
+        raise AppcastError("Missing <channel> element in appcast XML.")
 
     notes_token = _allocate_token(raw_xml + notes_html, token_map, len(token_map))
     token_map[notes_token] = wrap_cdata(notes_html)
