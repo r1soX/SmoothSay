@@ -44,8 +44,21 @@ final class FloatingHUDPanel: NSPanel {
         }
     }
 
-    var hudPosition: HUDPosition = .bottomCenter
-    var showRecordingTimer: Bool = true
+    var hudPosition: HUDPosition = .bottomCenter {
+        didSet {
+            guard isVisible else { return }
+            if let origin = targetOrigin(for: frame.size) {
+                setFrameOrigin(origin)
+            }
+        }
+    }
+    var showRecordingTimer: Bool = true {
+        didSet {
+            if isVisible {
+                hostingController.rootView = makeHUDView(for: currentState)
+            }
+        }
+    }
     var recordingStartedAt: Date?
 
     var onChooseRaw: (@MainActor () -> Void)?
@@ -54,6 +67,7 @@ final class FloatingHUDPanel: NSPanel {
     var onCancel: (@MainActor () -> Void)?
 
     private var currentState: DictationState = .idle
+    private var lastLevelRenderUptime: TimeInterval = 0
     private let hostingController: NSHostingController<FloatingHUDView>
 
     override var canBecomeKey: Bool { false }
@@ -94,11 +108,22 @@ final class FloatingHUDPanel: NSPanel {
         let previousKind = StateKind(currentState)
         let newKind = StateKind(state)
         let textChanged = Self.displayKey(for: currentState) != Self.displayKey(for: state)
+        let needsLayout = !isVisible || previousKind != newKind || textChanged
+
+        // Coalesce high-frequency (~47 Hz) audio-level ticks to ~20 Hz to save CPU/GPU on MacBook Air.
+        if !needsLayout, newKind == .recording {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastLevelRenderUptime < 0.05 {
+                currentState = state
+                return
+            }
+            lastLevelRenderUptime = now
+        }
+
         currentState = state
         ignoresMouseEvents = newKind != .awaitingReview
         hostingController.rootView = makeHUDView(for: state)
 
-        let needsLayout = !isVisible || previousKind != newKind || textChanged
         if needsLayout {
             let measured = hostingController.sizeThatFits(in: CGSize(width: 420, height: 240))
             let size = NSSize(

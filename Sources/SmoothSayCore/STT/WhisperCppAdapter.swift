@@ -5,20 +5,13 @@ import whisper
 /// Thread-safe cancellation flag bridged into `whisper_full`'s C `abort_callback`.
 private final class WhisperAbortFlag: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: false)
-
-    var isAborted: Bool {
-        state.withLock { $0 }
-    }
-
-    func cancel() {
-        state.withLock { $0 = true }
-    }
+    var isAborted: Bool { state.withLock { $0 } }
+    func cancel() { state.withLock { $0 = true } }
 }
 
 private let whisperAbortCallback: @convention(c) (UnsafeMutableRawPointer?) -> Bool = { userData in
     guard let userData else { return false }
-    let flag = Unmanaged<WhisperAbortFlag>.fromOpaque(userData).takeUnretainedValue()
-    return flag.isAborted
+    return Unmanaged<WhisperAbortFlag>.fromOpaque(userData).takeUnretainedValue().isAborted
 }
 
 private struct ExtractedTranscript: Sendable {
@@ -38,14 +31,8 @@ private struct WhisperRunConfiguration: Sendable {
 /// Owns a `whisper_context` pointer and guarantees deterministic C-heap deallocation.
 private final class WhisperContextBox: @unchecked Sendable {
     let pointer: OpaquePointer
-
-    init(_ pointer: OpaquePointer) {
-        self.pointer = pointer
-    }
-
-    deinit {
-        whisper_free(pointer)
-    }
+    init(_ pointer: OpaquePointer) { self.pointer = pointer }
+    deinit { whisper_free(pointer) }
 }
 
 /// Local Apple Silicon Metal + Accelerate STT engine backed by `whisper.cpp` (`v1.9.2`).
@@ -131,11 +118,17 @@ public actor WhisperCppAdapter: STTEngineAdapter {
             includeTimestamps: context.includeTimestamps, translateToEnglish: context.translateToEnglish
         )
         let abortFlag = WhisperAbortFlag()
+        let lock = contextLock
         let status = await withTaskCancellationHandler {
-            Self.runWhisperFullSerialized(
-                lock: contextLock, on: activeContext, samples: pcm16k,
-                configuration: configuration, abortFlag: abortFlag
-            )
+            await withCheckedContinuation { continuation in
+                Self.inferenceQueue.async {
+                    let result = Self.runWhisperFullSerialized(
+                        lock: lock, on: activeContext, samples: pcm16k,
+                        configuration: configuration, abortFlag: abortFlag
+                    )
+                    continuation.resume(returning: result)
+                }
+            }
         } onCancel: { abortFlag.cancel() }
 
         if abortFlag.isAborted || status != 0 { unload() }
@@ -170,11 +163,14 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
         var contextParams = whisper_context_default_params()
         contextParams.use_gpu = true
-        contextParams.flash_attn = false
+        contextParams.flash_attn = true
 
-        guard let rawPointer = modelURL.path.withCString({ pathPointer in
-            whisper_init_from_file_with_params(pathPointer, contextParams)
-        }) else {
+        var rawPointer = modelURL.path.withCString { whisper_init_from_file_with_params($0, contextParams) }
+        if rawPointer == nil {
+            contextParams.flash_attn = false
+            rawPointer = modelURL.path.withCString { whisper_init_from_file_with_params($0, contextParams) }
+        }
+        guard let rawPointer else {
             throw DictationError.transcriptionFailed(
                 "Failed to initialize whisper.cpp context from \(modelURL.lastPathComponent)."
             )
@@ -290,8 +286,16 @@ private extension WhisperCppAdapter {
         }
     }
 
+    private static let inferenceQueue = DispatchQueue(
+        label: "com.smoothsay.whisper-inference",
+        qos: .userInitiated
+    )
+
     static func prepare16kSamples(from audio: AudioBuffer) -> [Float] {
         if audio.sampleRate == 16_000 {
+            if audio.samples.allSatisfy(\.isFinite) {
+                return audio.samples
+            }
             return audio.samples.map { $0.isFinite ? $0 : 0 }
         }
         return AudioProcessor.resampleLinear(audio.samples, from: Double(audio.sampleRate), to: 16_000)
@@ -340,6 +344,11 @@ private extension WhisperCppAdapter {
         params.temperature = 0.0
         params.temperature_inc = 0.0
         params.single_segment = !configuration.includeTimestamps && configuration.audioDuration < 25.0
+        if !configuration.includeTimestamps && configuration.audioDuration < 25.0 {
+            let rawFrames = Int32(ceil(configuration.audioDuration * 50.0)) + 64
+            let aligned = ((rawFrames + 63) / 64) * 64
+            params.audio_ctx = min(1500, max(256, aligned))
+        }
         params.translate = configuration.translateToEnglish
         params.no_context = !configuration.includeTimestamps
         params.no_timestamps = !configuration.includeTimestamps

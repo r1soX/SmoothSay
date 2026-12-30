@@ -62,10 +62,11 @@ public enum PromptProfiles {
 
         if !dictionary.isEmpty {
             let lines = dictionary.map { entry -> String in
+                let term = sanitizeDictionaryToken(entry.term)
                 if let replacement = entry.replacement {
-                    return "- \(entry.term) -> \(replacement)"
+                    return "- \(term) -> \(sanitizeDictionaryToken(replacement))"
                 }
-                return "- \(entry.term)"
+                return "- \(term)"
             }
             sections.append(
                 "Preferred vocabulary and spellings (preserve or normalize as specified):\n"
@@ -110,10 +111,11 @@ public enum PromptProfiles {
 
         if !dictionary.isEmpty {
             let lines = dictionary.map { entry -> String in
+                let term = sanitizeDictionaryToken(entry.term)
                 if let replacement = entry.replacement {
-                    return "- \(entry.term) -> \(replacement)"
+                    return "- \(term) -> \(sanitizeDictionaryToken(replacement))"
                 }
-                return "- \(entry.term)"
+                return "- \(term)"
             }
             sections.append(
                 "Preferred vocabulary and spellings (preserve product/technical terms where appropriate):\n"
@@ -126,7 +128,17 @@ public enum PromptProfiles {
 
     /// Wraps raw dictated text in explicit XML delimiters to isolate untrusted speech content.
     public static func userPrompt(for rawText: String) -> String {
-        "<transcript>\n\(rawText)\n</transcript>"
+        let escaped = rawText
+            .replacingOccurrences(of: "</transcript>", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "<transcript>", with: "", options: .caseInsensitive)
+        return "<transcript>\n\(escaped)\n</transcript>"
+    }
+
+    private static func sanitizeDictionaryToken(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Strips chat preambles, echoed tags, and wrapping quotes, falling back to `rawFallback`

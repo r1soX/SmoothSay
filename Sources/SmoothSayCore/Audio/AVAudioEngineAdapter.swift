@@ -192,12 +192,20 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
         engine.reset()
 
         do {
-            try configureAndStart(engine: engine, onSamples: onSamples)
+            try configureAndStart(engine: engine, onSamples: onSamples, usePreferredDevice: true)
         } catch {
-            // Device may be mid-transition (e.g. Bluetooth disconnect); keep observer alive
-            // if input is temporarily unavailable so a follow-up configuration change can recover.
+            // Preferred device may have disconnected (e.g. AirPods); fall back to system default input.
             tapActiveFlag?.withLock { $0 = false }
             tapActiveFlag = nil
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            engine.reset()
+            do {
+                try configureAndStart(engine: engine, onSamples: onSamples, usePreferredDevice: false)
+            } catch {
+                tapActiveFlag?.withLock { $0 = false }
+                tapActiveFlag = nil
+            }
         }
     }
 

@@ -232,7 +232,19 @@ extension AppViewModel {
             )
         }
 
-        try? data.write(to: destination, options: .atomic)
+        do {
+            try data.write(to: destination, options: .atomic)
+        } catch {
+            if let idx = fileQueue.firstIndex(where: { $0.id == item.id }) {
+                fileQueue[idx].aiError = error.localizedDescription
+            }
+        }
+    }
+
+    private func boundedTranscriptForLocalAI(_ text: String, maxChars: Int = 4_800) -> String {
+        guard text.count > maxChars else { return text }
+        let prefix = text.prefix(maxChars)
+        return "\(prefix)\n\n[… truncated to fit local AI context …]"
     }
 
     func summarizeFileItem(id: UUID) {
@@ -242,7 +254,7 @@ extension AppViewModel {
             return
         }
 
-        let transcript = fileQueue[idx].text
+        let transcript = boundedTranscriptForLocalAI(fileQueue[idx].text)
         let prompt = uiLanguage == .russian
             ? "Сделай краткую структурированную выжимку (3–5 пунктов) и список задач (Action Items) "
                 + "по следующей расшифровке. Отвечай на языке текста:\n\n\(transcript)"
@@ -290,7 +302,7 @@ extension AppViewModel {
             return
         }
 
-        let transcript = fileQueue[idx].text
+        let transcript = boundedTranscriptForLocalAI(fileQueue[idx].text)
         let prompt = uiLanguage == .russian
             ? "Ответь кратко и точно на вопрос, опираясь только на расшифровку ниже.\n"
                 + "Вопрос: \(trimmed)\n\nРасшифровка:\n\(transcript)"
