@@ -1,8 +1,8 @@
 import SmoothSayCore
 import SwiftUI
 
-/// Compact dark glass HUD displaying live dictation progress, live transcript preview,
-/// interactive Variant A review choices, completion preview, or error status inside ``FloatingHUDPanel``.
+/// Compact frosted-glass HUD displaying live dictation progress, live transcript preview,
+/// interactive review choices, completion preview, or error status inside ``FloatingHUDPanel``.
 struct FloatingHUDView: View {
     let state: DictationState
     var uiLanguage: AppInterfaceLanguage = .systemDefault
@@ -33,6 +33,13 @@ struct FloatingHUDView: View {
 
     private var cornerRadius: CGFloat {
         usesExpandedCard ? 16 : 22
+    }
+
+    private var borderTint: Color {
+        if case .error = state {
+            return Color.red.opacity(0.55)
+        }
+        return Color.white.opacity(0.20)
     }
 
     var body: some View {
@@ -75,13 +82,7 @@ struct FloatingHUDView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, usesExpandedCard ? 12 : 10)
         .background {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.black.opacity(0.80))
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            HUDGlassBackground(cornerRadius: cornerRadius, borderTint: borderTint)
         }
         .environment(\.colorScheme, .dark)
     }
@@ -114,6 +115,7 @@ private struct RecordingWaveformContent: View {
                 Circle()
                     .fill(Color.red)
                     .frame(width: 8, height: 8)
+                    .shadow(color: Color.red.opacity(0.7), radius: 3)
 
                 HUDRecordingAnimationView(style: animationStyle, level: level)
 
@@ -137,7 +139,7 @@ private struct RecordingTimerLabel: View {
             let seconds = elapsed % 60
             Text(String(format: "%d:%02d", minutes, seconds))
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(.white.opacity(0.78))
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -155,12 +157,10 @@ private struct AwaitingReviewContent: View {
     let onChooseTranslate: () -> Void
     let onCancel: () -> Void
 
-    private var translateButtonLabel: String {
+    private var translateShortCode: String {
         switch TranslationMode.suggestedTarget(for: rawText) {
-        case .toEnglish:
-            return "🌐 EN"
-        case .toRussian, .off:
-            return "🌐 RU"
+        case .toEnglish: "EN"
+        case .toRussian, .off: "RU"
         }
     }
 
@@ -180,21 +180,7 @@ private struct AwaitingReviewContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                if let aiText = trimmedAI, aiText != rawText {
-                    previewBlock(label: localized("ИИ", "AI"), text: aiText, tint: .purple)
-                    previewBlock(label: localized("Текст", "Raw"), text: rawText, tint: .secondary)
-                } else {
-                    Text(trimmedAI ?? rawText)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(3)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: 360, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
+            previewSection
             if let reason = aiUnavailableReason, !reason.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -204,102 +190,143 @@ private struct AwaitingReviewContent: View {
                 }
                 .foregroundStyle(.orange)
             }
-
-            HStack(spacing: 8) {
-                Button(action: onChooseRaw) {
-                    HStack(spacing: 4) {
-                        Text(localized("Как есть", "As is"))
-                            .font(.system(size: 12, weight: .semibold))
-                        keyHint("1")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.14), in: Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Button(action: onChooseAI) {
-                    HStack(spacing: 5) {
-                        if isAIPreparing {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .tint(.white)
-                        }
-                        Text(localized("✨ Улучшить ИИ", "✨ Improve with AI"))
-                            .font(.system(size: 12, weight: .semibold))
-                        keyHint("2")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Color.accentColor.opacity(isAIDisabled ? 0.35 : 0.85),
-                        in: Capsule()
-                    )
-                    .opacity(isAIDisabled ? 0.5 : 1.0)
-                }
-                .buttonStyle(.plain)
-                .disabled(isAIDisabled)
-
-                Button(action: onChooseTranslate) {
-                    HStack(spacing: 4) {
-                        Text(translateButtonLabel)
-                            .font(.system(size: 12, weight: .semibold))
-                        keyHint("3")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Color.teal.opacity(isAIDisabled ? 0.25 : 0.78),
-                        in: Capsule()
-                    )
-                    .opacity(isAIDisabled ? 0.5 : 1.0)
-                }
-                .buttonStyle(.plain)
-                .disabled(isAIDisabled)
-                .help(localized("Перевести текст (RU ↔ EN)", "Translate text (RU ↔ EN)"))
-
-                Spacer(minLength: 4)
-
-                Button(action: onCancel) {
-                    Text("✕")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 24, height: 24)
-                        .background(Color.white.opacity(0.12), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(localized("Отменить диктовку", "Cancel dictation"))
-            }
-            .frame(maxWidth: 400)
+            actionBar
         }
     }
 
-    private func keyHint(_ key: String) -> some View {
-        Text(key)
-            .font(.system(size: 10, weight: .bold).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.75))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 4))
+    @ViewBuilder
+    private var previewSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let aiText = trimmedAI, aiText != rawText {
+                previewBlock(
+                    label: localized("ИИ", "AI"),
+                    text: aiText,
+                    tint: SmoothSayTheme.brandEmerald,
+                    isPrimary: true
+                )
+                previewBlock(
+                    label: localized("Текст", "Raw"),
+                    text: rawText,
+                    tint: .secondary,
+                    isPrimary: false
+                )
+            } else {
+                Text(trimmedAI ?? rawText)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 380, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
-    private func previewBlock(label: String, text: String, tint: Color) -> some View {
+    private var actionBar: some View {
+        HStack(spacing: 7) {
+            HUDActionPillButton(
+                title: localized("Как есть", "As is"),
+                systemImage: "checkmark",
+                keyHint: "1",
+                tint: .white.opacity(0.15),
+                action: onChooseRaw
+            )
+
+            HUDActionPillButton(
+                title: localized("Улучшить", "Improve"),
+                systemImage: isAIPreparing ? nil : "sparkles",
+                keyHint: "2",
+                tint: SmoothSayTheme.brandEmerald.opacity(isAIDisabled ? 0.30 : 0.85),
+                isLoading: isAIPreparing,
+                isDisabled: isAIDisabled,
+                action: onChooseAI
+            )
+
+            HUDActionPillButton(
+                title: translateShortCode,
+                systemImage: "globe",
+                keyHint: "3",
+                tint: Color.teal.opacity(isAIDisabled ? 0.25 : 0.78),
+                isDisabled: isAIDisabled,
+                action: onChooseTranslate
+            )
+            .help(localized("Перевести текст (RU ↔ EN)", "Translate text (RU ↔ EN)"))
+
+            Spacer(minLength: 4)
+
+            HUDActionPillButton(
+                title: nil,
+                systemImage: "xmark",
+                keyHint: "Esc",
+                tint: .white.opacity(0.12),
+                action: onCancel
+            )
+            .help(localized("Отменить диктовку (Esc)", "Cancel dictation (Esc)"))
+        }
+        .frame(maxWidth: 410)
+    }
+
+    private func previewBlock(label: String, text: String, tint: Color, isPrimary: Bool) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(label)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(tint.opacity(0.55), in: Capsule())
+                .background(tint.opacity(0.60), in: Capsule())
 
             Text(text)
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.white.opacity(label == "AI" ? 1.0 : 0.72))
+                .foregroundStyle(.white.opacity(isPrimary ? 1.0 : 0.70))
                 .lineLimit(2)
                 .truncationMode(.tail)
-                .frame(maxWidth: 320, alignment: .leading)
+                .frame(maxWidth: 330, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private struct HUDActionPillButton: View {
+    let title: String?
+    let systemImage: String?
+    let keyHint: String
+    let tint: Color
+    var isLoading: Bool = false
+    var isDisabled: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                } else if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                if let title {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                KeycapBadge(keyHint, style: .hud)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(tint.opacity(isHovered && !isDisabled ? 1.0 : 0.88), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color.white.opacity(isHovered && !isDisabled ? 0.32 : 0.12), lineWidth: 0.75)
+            }
+            .opacity(isDisabled ? 0.45 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -329,7 +356,7 @@ private struct DoneStatusContent: View {
             HStack(spacing: 8) {
                 Image(systemName: aiFallbackUsed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(aiFallbackUsed ? .orange : .green)
+                    .foregroundStyle(aiFallbackUsed ? .orange : SmoothSayTheme.brandEmerald)
 
                 Text(preview)
                     .font(.system(size: 13, weight: .medium))
@@ -365,7 +392,7 @@ private struct ErrorStatusContent: View {
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .truncationMode(.tail)
-                .frame(maxWidth: 280, alignment: .leading)
+                .frame(maxWidth: 300, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
