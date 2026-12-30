@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- **⚡ Ultra-Fast Local TinyASR Engine (EN / RU / UK, ~38 MB):** new on-device speech recognition option powered by Telegram's open-source INT4 Zipformer (Apache-2.0) directly inside **Models & AI**. Runs purely on Apple Silicon CPU (~60× real-time, ~120 ms per dictation, 3× lower RAM than Whisper Large v3 Turbo) — ideal for 8 GB Macs running alongside local Qwen AI.
+- **Auto Language Detection (`TinyLID`), Dictionary Biasing & Timestamps:** supports automatic `EN`/`RU`/`UK` detection, SmoothSay custom dictionary context biasing, 150 ms VAD pre-roll to preserve sharp-onset first words, and timestamped segments across dictation, files/video, and speaker-labeled meetings (`[You]` / `[Other]`).
+- **Automatic Local STT Engine Routing (`LocalSTTRouter`):** one-click switching between Whisper and TinyASR with automatic unloading of the inactive engine from memory.
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

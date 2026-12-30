@@ -46,7 +46,7 @@ struct ModelsSettingsView: View {
             await viewModel.refreshDownloadedLLMModels()
         }
         .confirmationDialog(
-            localized("Удалить модель Whisper?", "Delete Whisper Model?"),
+            localized("Удалить речевую модель?", "Delete Speech Model?"),
             isPresented: Binding(
                 get: { pendingWhisperDelete != nil },
                 set: { if !$0 { pendingWhisperDelete = nil } }
@@ -127,7 +127,7 @@ struct ModelsSettingsView: View {
     private var whisperSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(
-                localized("Распознавание речи (Whisper)", "Speech Recognition (Whisper)"),
+                localized("Распознавание речи (STT)", "Speech Recognition (STT)"),
                 subtitle: localized(
                     "Выберите баланс между скоростью и точностью русской/английской речи.",
                     "Choose your balance between speed and multilingual accuracy."
@@ -231,6 +231,12 @@ private struct WhisperModelRow: View {
     }
 
     private var guidanceHint: String {
+        if model.engineKind == .tinyASR {
+            return localized(
+                "Молниеносная на CPU (60× RT) · минимум RAM · EN/RU/UK",
+                "Blazing fast on CPU (60× RT) · low RAM · EN/RU/UK"
+            )
+        }
         if model.approximateSizeMB < 300 {
             return localized("Молниеносная · для простых фраз", "Ultra-fast · best for short notes")
         }
@@ -248,6 +254,9 @@ private struct WhisperModelRow: View {
                         HStack(spacing: 6) {
                             Text(model.displayName)
                                 .font(.headline)
+                            if model.engineKind == .tinyASR {
+                                StatusPill("TinyASR · CPU", tint: .purple)
+                            }
                             if model.isRecommended {
                                 StatusPill(localized("Рекомендуется", "Recommended"), tint: .blue)
                             }

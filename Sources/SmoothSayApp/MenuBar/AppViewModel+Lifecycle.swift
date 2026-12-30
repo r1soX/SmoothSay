@@ -113,7 +113,7 @@ extension AppViewModel {
         stopActiveWork(hideHUD: true)
         permissionWatchTask?.cancel(); permissionWatchTask = nil
 
-        whisperAdapter.unloadImmediately()
+        localSTTAdapter.unloadImmediately()
         Task { [localLlamaAdapter] in
             await localLlamaAdapter.unload()
         }

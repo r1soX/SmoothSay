@@ -116,7 +116,7 @@ extension AppViewModel {
         transcribingFileName = url.lastPathComponent
 
         let languageHint = selectedLanguage.sttLanguageHint
-        let adapter = whisperAdapter
+        let adapter = localSTTAdapter
         let store = historyStore
 
         fileTranscriptionTask?.cancel()

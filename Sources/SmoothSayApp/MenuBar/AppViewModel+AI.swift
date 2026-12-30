@@ -3,7 +3,7 @@ import os
 import SmoothSayCore
 
 struct OrchestratorWiringConfig {
-    let whisper: WhisperCppAdapter
+    let localSTT: LocalSTTRouter
     let languageLock: OSAllocatedUnfairLock<DictationLanguage>
     let microphoneUIDLock: OSAllocatedUnfairLock<String?>
     let postProcessor: (any PostProcessorAdapter)?
@@ -30,7 +30,7 @@ extension AppViewModel {
                     inputDeviceUIDProvider: { microphoneUIDLock.withLock { $0 } }
                 )
             ),
-            primarySTT: config.whisper,
+            primarySTT: config.localSTT,
             textInjector: SystemTextInjector(),
             contextProvider: { STTContext(languageHint: languageLock.withLock { $0.sttLanguageHint }) },
             postProcessor: config.postProcessor,
@@ -61,6 +61,30 @@ extension AppViewModel {
         ProcessInfo.processInfo.physicalMemory <= 9_000_000_000 ? 90 : 300
     }
 
+    static func makeLocalSTTRouter(
+        modelLock: OSAllocatedUnfairLock<String>,
+        modelManager: ModelManager
+    ) -> LocalSTTRouter {
+        let whisper = makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
+        let tinyASR = makeTinyASRAdapter(modelLock: modelLock, modelManager: modelManager)
+        return LocalSTTRouter(
+            whisper: whisper,
+            tinyASR: tinyASR,
+            activeEngineProvider: {
+                let preferredID = modelLock.withLock { $0 }
+                if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
+                   await modelManager.isDownloaded(preferred) {
+                    return preferred.engineKind
+                }
+                if let fallback = await modelManager.downloadedModels().first {
+                    return fallback.engineKind
+                }
+                return WhisperModelDescriptor.catalog
+                    .first(where: { $0.id == preferredID })?.engineKind ?? .whisper
+            }
+        )
+    }
+
     static func makeWhisperAdapter(
         modelLock: OSAllocatedUnfairLock<String>,
         modelManager: ModelManager
@@ -68,12 +92,36 @@ extension AppViewModel {
         WhisperCppAdapter(
             modelURLProvider: {
                 let preferredID = modelLock.withLock { $0 }
-                if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
-                   await modelManager.isDownloaded(preferred) {
+                if let preferred = WhisperModelDescriptor.catalog.first(where: {
+                    $0.id == preferredID && $0.engineKind == .whisper
+                }), await modelManager.isDownloaded(preferred) {
                     return await modelManager.localURL(for: preferred)
                 }
-                if let fallback = await modelManager.downloadedModels().first {
+                if let fallback = await modelManager.downloadedModels().first(where: { $0.engineKind == .whisper }) {
                     return await modelManager.localURL(for: fallback)
+                }
+                return nil
+            },
+            idleUnloadInterval: adaptiveIdleUnloadInterval
+        )
+    }
+
+    static func makeTinyASRAdapter(
+        modelLock: OSAllocatedUnfairLock<String>,
+        modelManager: ModelManager
+    ) -> TinyASRAdapter {
+        TinyASRAdapter(
+            bundlePathsProvider: {
+                let preferredID = modelLock.withLock { $0 }
+                if let preferred = WhisperModelDescriptor.catalog.first(where: {
+                    $0.id == preferredID && $0.engineKind == .tinyASR
+                }), await modelManager.isDownloaded(preferred) {
+                    let dir = await modelManager.localURL(for: preferred)
+                    return TinyASRBundlePaths.enRuUk(in: dir)
+                }
+                if let fallback = await modelManager.downloadedModels().first(where: { $0.engineKind == .tinyASR }) {
+                    let dir = await modelManager.localURL(for: fallback)
+                    return TinyASRBundlePaths.enRuUk(in: dir)
                 }
                 return nil
             },

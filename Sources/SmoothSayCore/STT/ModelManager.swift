@@ -196,16 +196,36 @@ public actor ModelManager {
         self.transport = transport
     }
 
-    /// Returns the expected on-disk URL for `descriptor`.
+    /// Returns the expected on-disk URL for `descriptor` (file for single-file models, directory for bundles).
     public func localURL(for descriptor: WhisperModelDescriptor) -> URL {
-        modelsDirectory.appendingPathComponent(descriptor.filename, isDirectory: false)
+        modelsDirectory.appendingPathComponent(descriptor.filename, isDirectory: descriptor.isBundle)
     }
 
-    /// Returns `true` when the model file exists on disk as a regular file.
+    /// Returns `true` when the model file (or all files in a multi-file bundle) exist on disk.
     public func isDownloaded(_ descriptor: WhisperModelDescriptor) -> Bool {
+        let fileManager = FileManager.default
+        let baseURL = localURL(for: descriptor)
+        if descriptor.isBundle {
+            var isDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: baseURL.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else {
+                return false
+            }
+            return descriptor.bundleAssets.allSatisfy { asset in
+                let assetURL = baseURL.appendingPathComponent(asset.filename, isDirectory: false)
+                var assetIsDir: ObjCBool = false
+                guard fileManager.fileExists(atPath: assetURL.path, isDirectory: &assetIsDir),
+                      !assetIsDir.boolValue else {
+                    return false
+                }
+                let attrs = try? fileManager.attributesOfItem(atPath: assetURL.path)
+                return ((attrs?[.size] as? NSNumber)?.int64Value ?? 0) > 0
+            }
+        }
+
         var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(
-            atPath: localURL(for: descriptor).path,
+        let exists = fileManager.fileExists(
+            atPath: baseURL.path,
             isDirectory: &isDirectory
         )
         return exists && !isDirectory.boolValue
@@ -216,8 +236,8 @@ public actor ModelManager {
         WhisperModelDescriptor.catalog.filter { isDownloaded($0) }
     }
 
-    /// Downloads `descriptor` to a temp file, verifies `SHA-256` if provided, moves atomically,
-    /// and excludes the stored weights from Time Machine backups.
+    /// Downloads `descriptor` (single file or multi-file bundle), verifies `SHA-256` if provided,
+    /// moves atomically, and excludes the stored weights from Time Machine backups.
     public func download(
         _ descriptor: WhisperModelDescriptor,
         onProgress: @escaping @Sendable (Double) -> Void = { _ in }
@@ -225,6 +245,17 @@ public actor ModelManager {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
 
+        if descriptor.isBundle {
+            return try await downloadBundle(descriptor, fileManager: fileManager, onProgress: onProgress)
+        }
+        return try await downloadSingleFile(descriptor, fileManager: fileManager, onProgress: onProgress)
+    }
+
+    private func downloadSingleFile(
+        _ descriptor: WhisperModelDescriptor,
+        fileManager: FileManager,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
         let tempFileURL = try await transport.download(from: descriptor.downloadURL, onProgress: onProgress)
         let partialURL = modelsDirectory.appendingPathComponent(
             ".\(descriptor.filename).\(UUID().uuidString).partial",
@@ -237,17 +268,7 @@ public actor ModelManager {
         }
 
         try Task.checkCancellation()
-
-        if let expectedSHA256 = descriptor.expectedSHA256?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !expectedSHA256.isEmpty {
-            let actualSHA256 = try Self.computeSHA256Hex(of: tempFileURL)
-            guard actualSHA256.caseInsensitiveCompare(expectedSHA256) == .orderedSame else {
-                throw DictationError.transcriptionFailed(
-                    "SHA-256 verification failed for \(descriptor.filename)."
-                )
-            }
-        }
+        try Self.verifySHA256IfPresent(descriptor.expectedSHA256, fileURL: tempFileURL, label: descriptor.filename)
 
         var destinationURL = localURL(for: descriptor)
         try Self.moveToPartial(from: tempFileURL, to: partialURL, fileManager: fileManager)
@@ -258,19 +279,88 @@ public actor ModelManager {
             try fileManager.moveItem(at: partialURL, to: destinationURL)
         }
 
-        var resourceValues = URLResourceValues()
-        resourceValues.isExcludedFromBackup = true
-        try destinationURL.setResourceValues(resourceValues)
-
+        try Self.excludeFromBackup(&destinationURL)
         return destinationURL
     }
 
-    /// Deletes the locally stored file for `descriptor` if present.
+    private func downloadBundle(
+        _ descriptor: WhisperModelDescriptor,
+        fileManager: FileManager,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        let stagingDir = modelsDirectory.appendingPathComponent(
+            ".\(descriptor.filename).\(UUID().uuidString).partial",
+            isDirectory: true
+        )
+        try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: stagingDir) }
+
+        let totalWeight = Double(max(1, descriptor.bundleAssets.reduce(0) { $0 + max(1, $1.approximateSizeMB) }))
+        var completedWeight = 0.0
+
+        for asset in descriptor.bundleAssets {
+            try Task.checkCancellation()
+            let assetWeight = Double(max(1, asset.approximateSizeMB))
+            let baseFraction = completedWeight / totalWeight
+            let weightFraction = assetWeight / totalWeight
+
+            let tempFileURL = try await transport.download(from: asset.downloadURL) { fraction in
+                let combined = min(0.99, baseFraction + min(max(fraction, 0), 1) * weightFraction)
+                onProgress(combined)
+            }
+            defer { try? fileManager.removeItem(at: tempFileURL) }
+
+            try Task.checkCancellation()
+            try Self.verifySHA256IfPresent(asset.expectedSHA256, fileURL: tempFileURL, label: asset.filename)
+
+            var assetDest = stagingDir.appendingPathComponent(asset.filename, isDirectory: false)
+            if asset.isGzipped {
+                try GzipDecompressor.decompress(from: tempFileURL, to: assetDest)
+            } else {
+                try Self.moveToPartial(from: tempFileURL, to: assetDest, fileManager: fileManager)
+            }
+            try Self.excludeFromBackup(&assetDest)
+            completedWeight += assetWeight
+        }
+
+        var destinationURL = localURL(for: descriptor)
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            _ = try fileManager.replaceItemAt(destinationURL, withItemAt: stagingDir)
+        } else {
+            try fileManager.moveItem(at: stagingDir, to: destinationURL)
+        }
+        try Self.excludeFromBackup(&destinationURL)
+        onProgress(1.0)
+        return destinationURL
+    }
+
+    /// Deletes the locally stored file or bundle directory for `descriptor` if present.
     public func delete(_ descriptor: WhisperModelDescriptor) throws {
         let url = localURL(for: descriptor)
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
+    }
+
+    private static func verifySHA256IfPresent(
+        _ expectedSHA256: String?,
+        fileURL: URL,
+        label: String
+    ) throws {
+        guard let expected = expectedSHA256?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !expected.isEmpty else {
+            return
+        }
+        let actual = try computeSHA256Hex(of: fileURL)
+        guard actual.caseInsensitiveCompare(expected) == .orderedSame else {
+            throw DictationError.transcriptionFailed("SHA-256 verification failed for \(label).")
+        }
+    }
+
+    private static func excludeFromBackup(_ url: inout URL) throws {
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try url.setResourceValues(resourceValues)
     }
 
     private static func moveToPartial(
