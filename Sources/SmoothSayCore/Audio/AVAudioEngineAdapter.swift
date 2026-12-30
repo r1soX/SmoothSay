@@ -7,6 +7,38 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
     let value: Value
 }
 
+private final class LazyAudioConverter: @unchecked Sendable {
+    private let targetFormat: AVAudioFormat
+    private var cachedSourceSampleRate: Double = 0
+    private var cachedSourceChannels: AVAudioChannelCount = 0
+    private var cachedCommonFormat: AVAudioCommonFormat = .otherFormat
+    private var cachedInterleaved = false
+    private var converter: AVAudioConverter?
+
+    init(targetFormat: AVAudioFormat) {
+        self.targetFormat = targetFormat
+    }
+
+    func converter(for sourceFormat: AVAudioFormat) -> AVAudioConverter? {
+        if let converter,
+           cachedSourceSampleRate == sourceFormat.sampleRate,
+           cachedSourceChannels == sourceFormat.channelCount,
+           cachedCommonFormat == sourceFormat.commonFormat,
+           cachedInterleaved == sourceFormat.isInterleaved {
+            return converter
+        }
+        guard let created = AVAudioConverter(from: sourceFormat, to: targetFormat) else {
+            return nil
+        }
+        cachedSourceSampleRate = sourceFormat.sampleRate
+        cachedSourceChannels = sourceFormat.channelCount
+        cachedCommonFormat = sourceFormat.commonFormat
+        cachedInterleaved = sourceFormat.isInterleaved
+        converter = created
+        return created
+    }
+}
+
 /// Captures microphone audio via `AVAudioEngine`, resamples to `16 kHz mono Float32` using
 /// `AVAudioConverter`, and recovers across audio route configuration changes.
 public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable {
@@ -125,34 +157,37 @@ public final class AVAudioEngineAdapter: AudioInputAdapter, @unchecked Sendable 
         if usePreferredDevice {
             applyPreferredInputDevice(to: inputNode)
         }
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+        let hwFormat = inputNode.inputFormat(forBus: 0)
+        let outFormat = inputNode.outputFormat(forBus: 0)
+        guard (hwFormat.sampleRate > 0 && hwFormat.channelCount > 0)
+                || (outFormat.sampleRate > 0 && outFormat.channelCount > 0) else {
             throw DictationError.audioCaptureFailed("No audio input device is available.")
-        }
-
-        guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
-            throw DictationError.audioCaptureFailed(
-                "Unable to create audio format converter for \(inputFormat.sampleRate) Hz."
-            )
         }
 
         let activeFlag = OSAllocatedUnfairLock(initialState: true)
         self.tapActiveFlag = activeFlag
 
-        let converterBox = UncheckedSendableBox(value: converter)
+        let lazyConverter = LazyAudioConverter(targetFormat: targetFormat)
         let targetFormatBox = UncheckedSendableBox(value: targetFormat)
-        let inputSampleRate = inputFormat.sampleRate
         let bufferSize: AVAudioFrameCount = 1_024
 
-        inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: inputFormat) { inputBuffer, _ in
+        // Pass `format: nil` so AVAudioEngine always uses the live hardware format and never
+        // throws an uncatchable ObjC NSException when background video/Bluetooth changes sample rate.
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { inputBuffer, _ in
             guard activeFlag.withLock({ $0 }), inputBuffer.frameLength > 0 else {
+                return
+            }
+            let liveFormat = inputBuffer.format
+            guard liveFormat.sampleRate > 0, liveFormat.channelCount > 0,
+                  let converter = lazyConverter.converter(for: liveFormat) else {
                 return
             }
 
             let samples = Self.convertBuffer(
                 inputBuffer,
-                inputSampleRate: inputSampleRate,
-                converter: converterBox.value,
+                inputSampleRate: liveFormat.sampleRate,
+                converter: converter,
                 targetFormat: targetFormatBox.value
             )
             if !samples.isEmpty, activeFlag.withLock({ $0 }) {

@@ -23,6 +23,7 @@ final class AppViewModel {
 
     var selectedTab: MainWindowTab = .overview
     var shouldAutoOpenMainWindow = false
+    var isShowingPermissionsSheet = false
 
     let launchContext: VersionLaunchContext
 

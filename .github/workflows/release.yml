@@ -28,12 +28,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Enforce main-branch guard
+      - name: Enforce release branch guard
         run: |
-          git fetch origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Release tag $GITHUB_REF_NAME ($GITHUB_SHA) is not an ancestor of origin/main. Merge dev into main before tagging."
-            exit 1
+          git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/dev:refs/remotes/origin/dev
+          if [[ "$GITHUB_REF_NAME" == *"-beta."* ]]; then
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/dev && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Beta tag $GITHUB_REF_NAME ($GITHUB_SHA) must be an ancestor of origin/dev or origin/main."
+              exit 1
+            fi
+          else
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Stable release tag $GITHUB_REF_NAME ($GITHUB_SHA) is not an ancestor of origin/main. Merge dev into main before tagging."
+              exit 1
+            fi
           fi
 
       - name: Validate release tag and compute metadata

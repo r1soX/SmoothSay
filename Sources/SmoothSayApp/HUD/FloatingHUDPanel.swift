@@ -2,19 +2,14 @@ import AppKit
 import SmoothSayCore
 import SwiftUI
 
+private let hudReviewKeyCodes: Set<UInt16> = [18, 19, 20, 53]
+
 /// Non-activating floating HUD panel that displays live dictation state without
 /// ever becoming key or stealing window focus from the active target application.
 @MainActor
 final class FloatingHUDPanel: NSPanel {
     private enum StateKind: Equatable {
-        case idle
-        case recording
-        case transcribing
-        case polishing
-        case awaitingReview
-        case inserting
-        case done
-        case error
+        case idle, recording, transcribing, polishing, awaitingReview, inserting, done, error
 
         init(_ state: DictationState) {
             switch state {
@@ -52,6 +47,7 @@ final class FloatingHUDPanel: NSPanel {
             }
         }
     }
+
     var showRecordingTimer: Bool = true {
         didSet {
             if isVisible {
@@ -68,7 +64,9 @@ final class FloatingHUDPanel: NSPanel {
 
     private var currentState: DictationState = .idle
     private var lastLevelRenderUptime: TimeInterval = 0
-    private var reviewKeyMonitor: Any?
+    private let reviewTapBox = ReviewTapBox()
+    private var localReviewKeyMonitor: Any?
+    private var previewDismissTask: Task<Void, Never>?
     private let hostingController: NSHostingController<FloatingHUDView>
 
     override var canBecomeKey: Bool { false }
@@ -90,7 +88,7 @@ final class FloatingHUDPanel: NSPanel {
         level = .floating
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = true
         hidesOnDeactivate = false
         isMovableByWindowBackground = false
         ignoresMouseEvents = true
@@ -98,9 +96,11 @@ final class FloatingHUDPanel: NSPanel {
         contentView = hostingController.view
     }
 
-    /// Updates the HUD state and displays the panel bottom-center above the Dock
-    /// on the screen containing the mouse cursor without stealing focus.
+    /// Updates the HUD state and displays the panel on the cursor's screen without stealing focus.
     func show(with state: DictationState) {
+        previewDismissTask?.cancel()
+        previewDismissTask = nil
+
         if case .idle = state {
             hide()
             return
@@ -111,7 +111,6 @@ final class FloatingHUDPanel: NSPanel {
         let textChanged = Self.displayKey(for: currentState) != Self.displayKey(for: state)
         let needsLayout = !isVisible || previousKind != newKind || textChanged
 
-        // Coalesce high-frequency (~47 Hz) audio-level ticks to ~20 Hz to save CPU/GPU on MacBook Air.
         if !needsLayout, newKind == .recording {
             let now = ProcessInfo.processInfo.systemUptime
             if now - lastLevelRenderUptime < 0.05 {
@@ -124,23 +123,14 @@ final class FloatingHUDPanel: NSPanel {
         currentState = state
         ignoresMouseEvents = newKind != .awaitingReview
         if newKind == .awaitingReview {
-            installReviewKeyMonitorIfNeeded()
+            installReviewKeyInterceptorsIfNeeded()
         } else {
-            removeReviewKeyMonitor()
+            removeReviewKeyInterceptors()
         }
         hostingController.rootView = makeHUDView(for: state)
 
         if needsLayout {
-            let measured = hostingController.sizeThatFits(in: CGSize(width: 420, height: 240))
-            let size = NSSize(
-                width: min(420, max(120, ceil(measured.width))),
-                height: max(38, ceil(measured.height))
-            )
-            if let origin = targetOrigin(for: size) {
-                setFrame(NSRect(origin: origin, size: size), display: true)
-            } else {
-                setContentSize(size)
-            }
+            applyLayout(animated: isVisible)
         }
 
         if !isVisible || needsLayout {
@@ -148,41 +138,164 @@ final class FloatingHUDPanel: NSPanel {
         }
     }
 
+    /// Shows a temporary live preview on screen so users can test HUD placement and animation style.
+    func showPreviewOnScreen(duration: TimeInterval = 2.6) {
+        guard currentState == .idle else { return }
+        previewDismissTask?.cancel()
+        recordingStartedAt = Date()
+        hostingController.rootView = makeHUDView(for: .recording(level: 0.62, livePreview: ""))
+        ignoresMouseEvents = true
+        applyLayout(animated: isVisible)
+        orderFrontRegardless()
+
+        previewDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled, let self, self.currentState == .idle else { return }
+            self.orderOut(nil)
+        }
+    }
+
     /// Hides the floating HUD panel without affecting application focus.
     func hide() {
-        removeReviewKeyMonitor()
+        previewDismissTask?.cancel()
+        previewDismissTask = nil
+        removeReviewKeyInterceptors()
         ignoresMouseEvents = true
         currentState = .idle
         hostingController.rootView = makeHUDView(for: .idle)
         orderOut(nil)
     }
 
-    private func installReviewKeyMonitorIfNeeded() {
-        guard reviewKeyMonitor == nil else { return }
-        reviewKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard mods.isEmpty else { return }
-            Task { @MainActor [weak self] in
-                guard let self, case .awaitingReview = self.currentState else { return }
-                switch event.keyCode {
-                case 18: self.onChooseRaw?()       // 1
-                case 19: self.onChooseAI?()        // 2
-                case 20: self.onChooseTranslate?() // 3
-                case 53: self.onCancel?()          // Esc
-                default: break
+    private func applyLayout(animated: Bool) {
+        let measured = hostingController.sizeThatFits(in: CGSize(width: 440, height: 240))
+        let size = NSSize(
+            width: min(440, max(124, ceil(measured.width))),
+            height: max(40, ceil(measured.height))
+        )
+        guard let origin = targetOrigin(for: size) else {
+            setContentSize(size)
+            invalidateShadow()
+            return
+        }
+        let targetRect = NSRect(origin: origin, size: size)
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                self.animator().setFrame(targetRect, display: true)
+            } completionHandler: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.invalidateShadow()
                 }
             }
+        } else {
+            setFrame(targetRect, display: true)
+            invalidateShadow()
         }
     }
 
-    private func removeReviewKeyMonitor() {
-        if let monitor = reviewKeyMonitor {
+    private func installReviewKeyInterceptorsIfNeeded() {
+        installReviewEventTapIfNeeded()
+        installLocalReviewMonitorIfNeeded()
+    }
+
+    private func installReviewEventTapIfNeeded() {
+        guard reviewTapBox.tap == nil else { return }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let userInfo = Unmanaged.passUnretained(self).toOpaque()
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let panel = Unmanaged<FloatingHUDPanel>.fromOpaque(refcon).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = panel.reviewTapBox.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            guard type == .keyDown,
+                  event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl, .maskShift]) else {
+                return Unmanaged.passUnretained(event)
+            }
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            guard hudReviewKeyCodes.contains(keyCode) else { return Unmanaged.passUnretained(event) }
+            Task { @MainActor in panel.handleReviewKeyCode(keyCode) }
+            return nil
+        }
+
+        if let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: userInfo
+        ) {
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            reviewTapBox.install(tap: tap, source: source)
+        }
+    }
+
+    private func installLocalReviewMonitorIfNeeded() {
+        guard localReviewKeyMonitor == nil else { return }
+        localReviewKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty, hudReviewKeyCodes.contains(event.keyCode) else { return event }
+            guard let self, case .awaitingReview = self.currentState else { return event }
+            self.handleReviewKeyCode(event.keyCode)
+            return nil
+        }
+    }
+
+    private func handleReviewKeyCode(_ keyCode: UInt16) {
+        guard case let .awaitingReview(_, _, _, aiUnavailableReason) = currentState else { return }
+        let aiEnabled = aiUnavailableReason == nil
+        switch keyCode {
+        case 18: onChooseRaw?()                              // 1
+        case 19: if aiEnabled { onChooseAI?() }              // 2
+        case 20: if aiEnabled { onChooseTranslate?() }       // 3
+        case 53: onCancel?()                                 // Esc
+        default: break
+        }
+    }
+}
+
+private final class ReviewTapBox: @unchecked Sendable {
+    var tap: CFMachPort?
+    var source: CFRunLoopSource?
+
+    func install(tap: CFMachPort, source: CFRunLoopSource?) {
+        teardown()
+        self.tap = tap
+        self.source = source
+    }
+
+    func teardown() {
+        if let source {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            self.source = nil
+        }
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            self.tap = nil
+        }
+    }
+
+    deinit {
+        teardown()
+    }
+}
+
+private extension FloatingHUDPanel {
+    func removeReviewKeyInterceptors() {
+        reviewTapBox.teardown()
+        if let monitor = localReviewKeyMonitor {
             NSEvent.removeMonitor(monitor)
-            reviewKeyMonitor = nil
+            localReviewKeyMonitor = nil
         }
     }
 
-    private func makeHUDView(for state: DictationState) -> FloatingHUDView {
+    func makeHUDView(for state: DictationState) -> FloatingHUDView {
         FloatingHUDView(
             state: state,
             uiLanguage: uiLanguage,
@@ -196,14 +309,12 @@ final class FloatingHUDPanel: NSPanel {
         )
     }
 
-    private func targetOrigin(for size: NSSize) -> NSPoint? {
+    func targetOrigin(for size: NSSize) -> NSPoint? {
         let mouseLocation = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) }
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        guard let screen else {
-            return nil
-        }
+        guard let screen else { return nil }
         let visible = screen.visibleFrame
         let posX = visible.midX - (size.width / 2)
         let posY: CGFloat = switch hudPosition {
@@ -215,7 +326,7 @@ final class FloatingHUDPanel: NSPanel {
         return NSPoint(x: posX.rounded(), y: posY.rounded())
     }
 
-    private static func displayKey(for state: DictationState) -> String? {
+    static func displayKey(for state: DictationState) -> String? {
         switch state {
         case .idle, .transcribing, .polishing, .inserting:
             return nil

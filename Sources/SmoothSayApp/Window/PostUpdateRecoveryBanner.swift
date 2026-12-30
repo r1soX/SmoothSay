@@ -36,7 +36,7 @@ struct PostUpdateRecoveryBanner: View {
                     readOnlyDowngradeBanner
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, SmoothSayTheme.pagePadding)
             .padding(.top, 14)
         }
     }
@@ -78,19 +78,10 @@ struct PostUpdateRecoveryBanner: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
-                if !viewModel.permissions.accessibilityTrusted {
-                    Button(localized("Открыть настройки Универсального доступа", "Open Accessibility Settings")) {
-                        viewModel.permissions.openAccessibilitySettings()
-                    }
-                    .buttonStyle(.borderedProminent)
+                Button(localized("Настроить разрешения…", "Fix Permissions…")) {
+                    viewModel.openPermissionsSheet()
                 }
-
-                if !viewModel.permissions.microphoneAuthorized {
-                    Button(localized("Открыть настройки Микрофона", "Open Microphone Settings")) {
-                        viewModel.permissions.openMicrophoneSettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
+                .buttonStyle(.borderedProminent)
 
                 Button(localized("Обновить статус", "Refresh Status")) {
                     viewModel.refreshPermissionsAndSyncMonitor()

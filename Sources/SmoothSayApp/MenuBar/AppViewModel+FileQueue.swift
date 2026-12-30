@@ -14,12 +14,15 @@ struct FileTranscriptionItem: Identifiable, Sendable {
 
     let id: UUID
     let url: URL
+    let micTrackURL: URL?
+    let systemTrackURL: URL?
     let autoExportFormat: TranscriptExportFormat?
     var status: Status = .queued
     var text: String = ""
     var segments: [TranscriptSegment] = []
     var duration: TimeInterval = 0
     var aiSummary: String?
+    var aiSummaryTemplate: MeetingAITemplate = .summary
     var isSummarizing = false
     var aiAnswer: String?
     var isAnswering = false
@@ -27,9 +30,17 @@ struct FileTranscriptionItem: Identifiable, Sendable {
 
     var fileName: String { url.lastPathComponent }
 
-    init(id: UUID = UUID(), url: URL, autoExportFormat: TranscriptExportFormat? = nil) {
+    init(
+        id: UUID = UUID(),
+        url: URL,
+        micTrackURL: URL? = nil,
+        systemTrackURL: URL? = nil,
+        autoExportFormat: TranscriptExportFormat? = nil
+    ) {
         self.id = id
         self.url = url
+        self.micTrackURL = micTrackURL
+        self.systemTrackURL = systemTrackURL
         self.autoExportFormat = autoExportFormat
     }
 }
@@ -50,6 +61,23 @@ extension AppViewModel {
             selectedFileItemID = newItems.first?.id
         }
         startFileQueueIfNeeded()
+    }
+
+    func enqueueMeetingRecording(_ result: MeetingRecordingResult) {
+        let item = FileTranscriptionItem(
+            url: result.mixedURL,
+            micTrackURL: result.micTrackURL,
+            systemTrackURL: result.systemTrackURL
+        )
+        fileQueue.append(item)
+        selectedFileItemID = item.id
+        startFileQueueIfNeeded()
+    }
+
+    func clearFileAIOutput(id: UUID, clearSummary: Bool, clearAnswer: Bool) {
+        guard let idx = fileQueue.firstIndex(where: { $0.id == id }) else { return }
+        if clearSummary { fileQueue[idx].aiSummary = nil }
+        if clearAnswer { fileQueue[idx].aiAnswer = nil }
     }
 
     func removeFileItem(id: UUID) {
@@ -102,28 +130,30 @@ extension AppViewModel {
     }
 
     private func transcribeQueuedItem(id: UUID, url: URL) async {
-        let languageHint = selectedLanguage.sttLanguageHint
-        let translate = translateFilesToEnglish
-        let adapter = whisperAdapter
         let store = historyStore
+        let item = fileQueue.first(where: { $0.id == id })
 
         do {
-            let buffer = try await Task.detached(priority: .userInitiated) {
-                try await AudioFileDecoder.decodeTo16kHzMono(url: url)
-            }.value
-            try Task.checkCancellation()
-
             let prompt = try? await store?.whisperInitialPrompt()
-            let transcript = try await adapter.transcribe(
-                buffer,
-                context: STTContext(
-                    languageHint: languageHint,
-                    initialPrompt: prompt,
-                    includeTimestamps: true,
-                    translateToEnglish: translate
-                )
+            let sttContext = STTContext(
+                languageHint: selectedLanguage.sttLanguageHint,
+                initialPrompt: prompt,
+                includeTimestamps: true,
+                translateToEnglish: translateFilesToEnglish
             )
-            try Task.checkCancellation()
+            let transcript: TranscriptResult
+            if let micURL = item?.micTrackURL, let sysURL = item?.systemTrackURL,
+               FileManager.default.fileExists(atPath: micURL.path),
+               FileManager.default.fileExists(atPath: sysURL.path) {
+                transcript = try await transcribeDualTrackMeeting(micURL: micURL, sysURL: sysURL, context: sttContext)
+            } else {
+                let buffer = try await Task.detached(priority: .userInitiated) {
+                    try await AudioFileDecoder.decodeTo16kHzMono(url: url)
+                }.value
+                try Task.checkCancellation()
+                transcript = try await whisperAdapter.transcribe(buffer, context: sttContext)
+                try Task.checkCancellation()
+            }
 
             let entries = (try? await store?.listDictionaryEntries()) ?? []
             applyCompletedTranscript(transcript, entries: entries, toItemID: id)
@@ -134,6 +164,42 @@ extension AppViewModel {
                 fileQueue[idx].status = .failed(error.localizedDescription)
             }
         }
+    }
+
+    private func transcribeDualTrackMeeting(
+        micURL: URL,
+        sysURL: URL,
+        context: STTContext
+    ) async throws -> TranscriptResult {
+        defer {
+            try? FileManager.default.removeItem(at: micURL)
+            try? FileManager.default.removeItem(at: sysURL)
+        }
+        let micBuffer = try await Task.detached(priority: .userInitiated) {
+            try await AudioFileDecoder.decodeTo16kHzMono(url: micURL)
+        }.value
+        let sysBuffer = try await Task.detached(priority: .userInitiated) {
+            try await AudioFileDecoder.decodeTo16kHzMono(url: sysURL)
+        }.value
+        try Task.checkCancellation()
+
+        let micResult = try await whisperAdapter.transcribe(micBuffer, context: context)
+        try Task.checkCancellation()
+        let sysResult = try await whisperAdapter.transcribe(sysBuffer, context: context)
+        try Task.checkCancellation()
+
+        let merged = MeetingTranscriptMerger.merge(
+            micSegments: micResult.segments,
+            systemSegments: sysResult.segments,
+            micLabel: uiLanguage.localized("Вы", "You"),
+            systemLabel: uiLanguage.localized("Собеседник", "Other")
+        )
+        return TranscriptResult(
+            text: MeetingTranscriptMerger.plainText(from: merged),
+            duration: max(micResult.duration, sysResult.duration),
+            engineName: micResult.engineName,
+            segments: merged
+        )
     }
 
     private func applyCompletedTranscript(
@@ -244,106 +310,6 @@ extension AppViewModel {
         } catch {
             if let idx = fileQueue.firstIndex(where: { $0.id == item.id }) {
                 fileQueue[idx].aiError = error.localizedDescription
-            }
-        }
-    }
-
-    private func boundedTranscriptForLocalAI(_ text: String, maxChars: Int = 4_800) -> String {
-        guard text.count > maxChars else { return text }
-        let prefix = text.prefix(maxChars)
-        return "\(prefix)\n\n[… truncated to fit local AI context …]"
-    }
-
-    func summarizeFileItem(id: UUID) {
-        guard let idx = fileQueue.firstIndex(where: { $0.id == id }),
-              !fileQueue[idx].text.isEmpty,
-              isLocalAIReady else {
-            return
-        }
-
-        let transcript = boundedTranscriptForLocalAI(fileQueue[idx].text)
-        let prompt = uiLanguage == .russian
-            ? "Сделай краткую структурированную выжимку (3–5 пунктов) и список задач (Action Items) "
-                + "по следующей расшифровке. Отвечай на языке текста:\n\n\(transcript)"
-            : "Write a concise executive summary (3–5 bullet points) and list of Action Items "
-                + "for the following transcript. Respond in the same language:\n\n\(transcript)"
-
-        fileQueue[idx].isSummarizing = true
-        fileQueue[idx].aiError = nil
-        let adapter = localLlamaAdapter
-
-        fileAITask?.cancel()
-        fileAITask = Task { @MainActor [weak self] in
-            defer {
-                if let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) {
-                    self?.fileQueue[currentIdx].isSummarizing = false
-                }
-            }
-            do {
-                let summary = try await adapter.process(
-                    prompt,
-                    context: AppContext(bundleIdentifier: nil, appName: "SmoothSay", category: .notes),
-                    dictionary: []
-                )
-                guard !Task.isCancelled,
-                      let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) else {
-                    return
-                }
-                self?.fileQueue[currentIdx].aiSummary = summary
-            } catch is CancellationError {
-                return
-            } catch {
-                if let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) {
-                    self?.fileQueue[currentIdx].aiError = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    func askAI(question: String, forFileItemID id: UUID) {
-        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let idx = fileQueue.firstIndex(where: { $0.id == id }),
-              !fileQueue[idx].text.isEmpty,
-              isLocalAIReady else {
-            return
-        }
-
-        let transcript = boundedTranscriptForLocalAI(fileQueue[idx].text)
-        let prompt = uiLanguage == .russian
-            ? "Ответь кратко и точно на вопрос, опираясь только на расшифровку ниже.\n"
-                + "Вопрос: \(trimmed)\n\nРасшифровка:\n\(transcript)"
-            : "Answer the question concisely using only the transcript below.\n"
-                + "Question: \(trimmed)\n\nTranscript:\n\(transcript)"
-
-        fileQueue[idx].isAnswering = true
-        fileQueue[idx].aiError = nil
-        let adapter = localLlamaAdapter
-
-        fileAITask?.cancel()
-        fileAITask = Task { @MainActor [weak self] in
-            defer {
-                if let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) {
-                    self?.fileQueue[currentIdx].isAnswering = false
-                }
-            }
-            do {
-                let answer = try await adapter.process(
-                    prompt,
-                    context: AppContext(bundleIdentifier: nil, appName: "SmoothSay", category: .notes),
-                    dictionary: []
-                )
-                guard !Task.isCancelled,
-                      let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) else {
-                    return
-                }
-                self?.fileQueue[currentIdx].aiAnswer = answer
-            } catch is CancellationError {
-                return
-            } catch {
-                if let currentIdx = self?.fileQueue.firstIndex(where: { $0.id == id }) {
-                    self?.fileQueue[currentIdx].aiError = error.localizedDescription
-                }
             }
         }
     }

@@ -5,31 +5,42 @@ import os
 @preconcurrency import ScreenCaptureKit
 import SmoothSayCore
 
-/// Thread-safe timeline mixer that aligns microphone and system-audio `16 kHz mono Float32`
-/// chunks by elapsed wall-clock time so silence gaps never drift out of sync.
+/// Output of a completed meeting recording, including optional separate mic and system tracks
+/// for speaker-labeled (`[You]` / `[Other]`) transcription.
+struct MeetingRecordingResult: Sendable {
+    let mixedURL: URL
+    let micTrackURL: URL?
+    let systemTrackURL: URL?
+}
+
+/// Thread-safe contiguous track buffer for a single `16 kHz mono Float32` audio source.
+/// Appends chunks contiguously to avoid wall-clock jitter clicks/stuttering, inserting silence
+/// only when a real pause gap (> 150 ms) occurs on sparse streams like ScreenCaptureKit.
 private final class MeetingAudioMixer: @unchecked Sendable {
     private let sampleRate: Double = 16_000
+    private let maxContiguousDriftSamples = 2_400 // 150 ms
     private let lock = OSAllocatedUnfairLock(initialState: [Float]())
     private let startUptime: TimeInterval
 
-    init() {
-        self.startUptime = ProcessInfo.processInfo.systemUptime
+    init(startUptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.startUptime = startUptime
     }
 
     func append(_ samples: [Float], gain: Float = 1.0) {
         guard !samples.isEmpty else { return }
         let elapsed = max(0, ProcessInfo.processInfo.systemUptime - startUptime)
-        let startIndex = max(0, Int(elapsed * sampleRate) - samples.count)
+        let wallClockStart = max(0, Int(elapsed * sampleRate) - samples.count)
 
         lock.withLock { buffer in
-            let requiredCount = startIndex + samples.count
-            if buffer.count < requiredCount {
-                buffer.append(contentsOf: repeatElement(0, count: requiredCount - buffer.count))
+            // Only pad silence if the stream genuinely paused (> 150 ms behind wall clock).
+            // Never overwrite already-written samples due to callback jitter.
+            if wallClockStart - buffer.count > maxContiguousDriftSamples {
+                buffer.append(contentsOf: repeatElement(0, count: wallClockStart - buffer.count))
             }
-            for offset in 0..<samples.count {
-                let sample = samples[offset].isFinite ? samples[offset] * gain : 0
-                let mixed = buffer[startIndex + offset] + sample
-                buffer[startIndex + offset] = min(1.0, max(-1.0, mixed))
+            buffer.reserveCapacity(buffer.count + samples.count)
+            for sample in samples {
+                let scaled = sample.isFinite ? sample * gain : 0
+                buffer.append(min(1.0, max(-1.0, scaled)))
             }
         }
     }
@@ -39,8 +50,8 @@ private final class MeetingAudioMixer: @unchecked Sendable {
     }
 }
 
-/// Receives `ScreenCaptureKit` system audio buffers and forwards `16 kHz mono Float32` PCM
-/// into ``MeetingAudioMixer``.
+/// Receives `ScreenCaptureKit` system audio buffers (`48 kHz stereo Float32`) via `AudioBufferList`
+/// and forwards clean `16 kHz mono Float32` PCM into ``MeetingAudioMixer``.
 private final class SystemAudioStreamOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private let mixer: MeetingAudioMixer
 
@@ -61,64 +72,85 @@ private final class SystemAudioStreamOutput: NSObject, SCStreamOutput, @unchecke
         }
 
         let asbd = asbdPtr.pointee
-        let channels = max(1, Int(asbd.mChannelsPerFrame))
         let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
-        guard isFloat, let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else {
-            return
-        }
+        guard isFloat, asbd.mSampleRate > 0 else { return }
 
-        let totalLength = CMBlockBufferGetDataLength(blockBuffer)
-        let totalFloats = totalLength / MemoryLayout<Float>.size
-        let frameCount = totalFloats / channels
-        guard frameCount > 0 else { return }
+        let mono = Self.extractMonoFloat32(from: sampleBuffer, asbd: asbd)
+        guard !mono.isEmpty else { return }
 
-        var floatSamples = [Float](repeating: 0, count: totalFloats)
-        let status = floatSamples.withUnsafeMutableBytes { destination in
-            guard let baseAddress = destination.baseAddress else {
-                return kCMBlockBufferBadLengthParameterErr
-            }
-            return CMBlockBufferCopyDataBytes(
-                blockBuffer,
-                atOffset: 0,
-                dataLength: totalFloats * MemoryLayout<Float>.size,
-                destination: baseAddress
-            )
-        }
-        guard status == kCMBlockBufferNoErr else { return }
-
-        let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
-        let mono = floatSamples.withUnsafeBufferPointer { buffer -> [Float] in
-            guard let baseAddress = buffer.baseAddress else { return [] }
-            return Self.downmixToMono(
-                floatPtr: baseAddress,
-                frameCount: frameCount,
-                channels: channels,
-                isNonInterleaved: isNonInterleaved
-            )
-        }
         let resampled: [Float] = abs(asbd.mSampleRate - 16_000) > 10
             ? AudioProcessor.resampleLinear(mono, from: asbd.mSampleRate, to: 16_000)
             : mono
-        mixer.append(resampled, gain: 0.9)
+        mixer.append(resampled, gain: 1.0)
     }
 
-    private static func downmixToMono(
-        floatPtr: UnsafePointer<Float>,
-        frameCount: Int,
-        channels: Int,
-        isNonInterleaved: Bool
+    private static func extractMonoFloat32(
+        from sampleBuffer: CMSampleBuffer,
+        asbd: AudioStreamBasicDescription
     ) -> [Float] {
-        var mono = [Float](repeating: 0, count: frameCount)
-        if channels == 1 {
-            for index in 0..<frameCount { mono[index] = floatPtr[index] }
-        } else if isNonInterleaved {
-            for index in 0..<frameCount { mono[index] = (floatPtr[index] + floatPtr[frameCount + index]) * 0.5 }
-        } else {
-            for index in 0..<frameCount {
-                var sum: Float = 0
-                for channel in 0..<channels { sum += floatPtr[index * channels + channel] }
-                mono[index] = sum / Float(channels)
+        var blockBuffer: CMBlockBuffer?
+        var listSizeNeeded = 0
+        let sizeStatus = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: &listSizeNeeded,
+            bufferListOut: nil,
+            bufferListSize: 0,
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: 0,
+            blockBufferOut: nil
+        )
+        guard sizeStatus == noErr, listSizeNeeded > 0 else { return [] }
+
+        let rawPtr = UnsafeMutableRawPointer.allocate(
+            byteCount: listSizeNeeded,
+            alignment: MemoryLayout<AudioBufferList>.alignment
+        )
+        defer { rawPtr.deallocate() }
+        let listPtr = rawPtr.bindMemory(to: AudioBufferList.self, capacity: 1)
+
+        let fetchStatus = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: nil,
+            bufferListOut: listPtr,
+            bufferListSize: listSizeNeeded,
+            blockBufferAllocator: kCFAllocatorDefault,
+            blockBufferMemoryAllocator: kCFAllocatorDefault,
+            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
+            blockBufferOut: &blockBuffer
+        )
+        guard fetchStatus == noErr else { return [] }
+
+        let buffers = UnsafeMutableAudioBufferListPointer(listPtr)
+        return downmixAudioBufferList(buffers)
+    }
+
+    private static func downmixAudioBufferList(_ buffers: UnsafeMutableAudioBufferListPointer) -> [Float] {
+        guard !buffers.isEmpty else { return [] }
+        if buffers.count > 1 {
+            let firstCount = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size
+            guard firstCount > 0 else { return [] }
+            var mono = [Float](repeating: 0, count: firstCount)
+            let channelScale = 1.0 / Float(buffers.count)
+            for audioBuf in buffers {
+                guard let data = audioBuf.mData else { continue }
+                let count = min(firstCount, Int(audioBuf.mDataByteSize) / MemoryLayout<Float>.size)
+                let floats = data.assumingMemoryBound(to: Float.self)
+                for idx in 0..<count { mono[idx] += floats[idx] * channelScale }
             }
+            return mono
+        }
+        guard let data = buffers[0].mData else { return [] }
+        let channels = max(1, Int(buffers[0].mNumberChannels))
+        let frameCount = (Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size) / channels
+        guard frameCount > 0 else { return [] }
+        let floats = data.assumingMemoryBound(to: Float.self)
+        var mono = [Float](repeating: 0, count: frameCount)
+        let scale = 1.0 / Float(channels)
+        for idx in 0..<frameCount {
+            var sum: Float = 0
+            for ch in 0..<channels { sum += floats[idx * channels + ch] }
+            mono[idx] = sum * scale
         }
         return mono
     }
@@ -134,7 +166,8 @@ final class MeetingRecorder {
     private var micAdapter: AVAudioEngineAdapter?
     private var scStream: SCStream?
     private var scOutput: SystemAudioStreamOutput?
-    private var mixer: MeetingAudioMixer?
+    private var micMixer: MeetingAudioMixer?
+    private var systemMixer: MeetingAudioMixer?
 
     private(set) var isRecording = false
     private(set) var startedAt: Date?
@@ -146,24 +179,25 @@ final class MeetingRecorder {
 
     func start(includeSystemAudio: Bool) async throws {
         guard !isRecording else { return }
-        let newMixer = MeetingAudioMixer()
+        let startUptime = ProcessInfo.processInfo.systemUptime
+        let newMicMixer = MeetingAudioMixer(startUptime: startUptime)
+        let newSystemMixer = MeetingAudioMixer(startUptime: startUptime)
         let mic = AVAudioEngineAdapter(inputDeviceUIDProvider: inputDeviceUIDProvider)
 
         try mic.start { samples in
-            newMixer.append(samples, gain: 1.0)
+            newMicMixer.append(samples, gain: 1.0)
         }
 
-        self.mixer = newMixer
+        self.micMixer = newMicMixer
+        self.systemMixer = newSystemMixer
         self.micAdapter = mic
         self.capturedSystemAudio = false
 
         if includeSystemAudio {
             do {
-                try await startSystemAudioStream(mixer: newMixer)
+                try await startSystemAudioStream(mixer: newSystemMixer)
                 self.capturedSystemAudio = true
             } catch {
-                // Gracefully continue with microphone-only recording if Screen Recording
-                // permission is not yet granted; caller can inspect `capturedSystemAudio`.
                 self.capturedSystemAudio = false
             }
         }
@@ -172,11 +206,12 @@ final class MeetingRecorder {
         self.isRecording = true
     }
 
-    func stopAndSaveWAV() async throws -> URL {
+    func stopAndSaveMeeting() async throws -> MeetingRecordingResult {
         guard isRecording else {
             throw DictationError.audioCaptureFailed("No active meeting recording.")
         }
 
+        let hadSystemAudio = capturedSystemAudio
         isRecording = false
         startedAt = nil
 
@@ -189,31 +224,69 @@ final class MeetingRecorder {
             scOutput = nil
         }
 
-        let samples = mixer?.finalizeSamples() ?? []
-        mixer = nil
+        let micSamples = micMixer?.finalizeSamples() ?? []
+        let systemSamples = systemMixer?.finalizeSamples() ?? []
+        micMixer = nil
+        systemMixer = nil
 
-        guard samples.count >= 8_000 else {
+        let totalCount = max(micSamples.count, systemSamples.count)
+        guard totalCount >= 8_000 else {
             throw DictationError.recordingTooShort
         }
 
         let directory = Self.recordingsDirectoryURL()
         return try await Task.detached(priority: .userInitiated) {
-            let wavData = WAVEncoder.encode16BitMonoPCM(samples: samples, sampleRate: 16_000)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var dirURL = directory
-            var resourceValues = URLResourceValues()
-            resourceValues.isExcludedFromBackup = true
-            try? dirURL.setResourceValues(resourceValues)
-
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-            let suffix = String(UUID().uuidString.prefix(4)).lowercased()
-            let filename = "Meeting-\(formatter.string(from: Date()))-\(suffix).wav"
-            let fileURL = directory.appendingPathComponent(filename, isDirectory: false)
-            try wavData.write(to: fileURL, options: .atomic)
-            return fileURL
+            try Self.writeMeetingWAVs(
+                micSamples: micSamples,
+                systemSamples: systemSamples,
+                hadSystemAudio: hadSystemAudio,
+                directory: directory
+            )
         }.value
+    }
+
+    private nonisolated static func writeMeetingWAVs(
+        micSamples: [Float],
+        systemSamples: [Float],
+        hadSystemAudio: Bool,
+        directory: URL
+    ) throws -> MeetingRecordingResult {
+        let totalCount = max(micSamples.count, systemSamples.count)
+        var mixed = [Float](repeating: 0, count: totalCount)
+        for idx in 0..<micSamples.count { mixed[idx] += micSamples[idx] }
+        for idx in 0..<systemSamples.count {
+            mixed[idx] = min(1.0, max(-1.0, mixed[idx] + systemSamples[idx]))
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var dirURL = directory
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? dirURL.setResourceValues(resourceValues)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+        let stem = "Meeting-\(formatter.string(from: Date()))-\(suffix)"
+        let mixedURL = directory.appendingPathComponent("\(stem).wav", isDirectory: false)
+        try WAVEncoder.encode16BitMonoPCM(samples: mixed, sampleRate: 16_000)
+            .write(to: mixedURL, options: .atomic)
+
+        var micTrackURL: URL?
+        var systemTrackURL: URL?
+        if hadSystemAudio && micSamples.count >= 4_000 && systemSamples.count >= 4_000 {
+            let tmp = FileManager.default.temporaryDirectory
+            let micFile = tmp.appendingPathComponent("\(stem)-mic.wav", isDirectory: false)
+            let sysFile = tmp.appendingPathComponent("\(stem)-sys.wav", isDirectory: false)
+            try WAVEncoder.encode16BitMonoPCM(samples: micSamples, sampleRate: 16_000)
+                .write(to: micFile, options: .atomic)
+            try WAVEncoder.encode16BitMonoPCM(samples: systemSamples, sampleRate: 16_000)
+                .write(to: sysFile, options: .atomic)
+            micTrackURL = micFile
+            systemTrackURL = sysFile
+        }
+        return MeetingRecordingResult(mixedURL: mixedURL, micTrackURL: micTrackURL, systemTrackURL: systemTrackURL)
     }
 
     func cancel() {
@@ -224,7 +297,8 @@ final class MeetingRecorder {
         let stream = scStream
         scStream = nil
         scOutput = nil
-        mixer = nil
+        micMixer = nil
+        systemMixer = nil
         if let stream {
             Task { try? await stream.stopCapture() }
         }
@@ -250,8 +324,8 @@ final class MeetingRecorder {
         let config = SCStreamConfiguration()
         config.capturesAudio = true
         config.excludesCurrentProcessAudio = true
-        config.sampleRate = 16_000
-        config.channelCount = 1
+        config.sampleRate = 48_000
+        config.channelCount = 2
         config.width = 2
         config.height = 2
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)

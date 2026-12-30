@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 import SmoothSayCore
@@ -110,5 +111,18 @@ extension AppViewModel {
     func refreshChangelogIfNeeded() async {
         guard !hasRefreshedChangelogOnce else { return }
         await refreshChangelog()
+    }
+
+    /// Whether the running app bundle is a published beta prerelease (e.g. `1.3.0-beta.1`).
+    var isRunningBetaBuild: Bool {
+        ChangelogParser.isBetaRelease(currentShortVersion)
+    }
+
+    /// Switches update channel back to Stable and opens the latest stable GitHub Release for manual downgrade.
+    func rollbackToLatestStable() {
+        sparkleUpdater.channel = .stable
+        if let url = URL(string: "https://github.com/r1soX/SmoothSay/releases/latest") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

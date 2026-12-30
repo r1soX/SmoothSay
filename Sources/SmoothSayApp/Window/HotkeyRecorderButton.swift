@@ -41,14 +41,18 @@ enum HotkeyDisplayFormatter {
     }
 }
 
-/// Interactive shortcut recorder button capturing any key + modifier combination via `NSEvent`.
+/// Interactive shortcut recorder capturing any key + modifier or F1–F12 key via `NSEvent`,
+/// automatically cancelling on focus loss / outside clicks and surfacing inline validation hints.
 struct HotkeyRecorderButton: View {
     let uiLanguage: AppInterfaceLanguage
     let currentTrigger: HotkeyTrigger
     let onCapture: (HotkeyTrigger) -> Void
 
     @State private var isRecording = false
-    @State private var eventMonitor: Any?
+    @State private var validationHint: String?
+    @State private var keyMonitor: Any?
+    @State private var clickMonitor: Any?
+    @State private var stoppedByMouseUptime: TimeInterval = 0
 
     private func localized(_ ru: String, _ en: String) -> String {
         uiLanguage.localized(ru, en)
@@ -62,41 +66,54 @@ struct HotkeyRecorderButton: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                if isRecording {
-                    stopRecording()
-                } else {
-                    startRecording()
-                }
-            } label: {
-                if isRecording {
-                    Label(
-                        localized("Нажмите комбинацию… (Esc — отмена)", "Press shortcut… (Esc to cancel)"),
-                        systemImage: "record.circle"
-                    )
-                } else if let customLabel {
-                    Label(
-                        localized("Своя комбинация: \(customLabel)", "Custom shortcut: \(customLabel)"),
-                        systemImage: "keyboard"
-                    )
-                } else {
-                    Label(
-                        localized("Задать свою комбинацию…", "Record Custom Shortcut…"),
-                        systemImage: "keyboard"
-                    )
-                }
-            }
-            .buttonStyle(.bordered)
-            .tint(isRecording ? .red : .accentColor)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    if isRecording {
+                        stopRecording()
+                    } else if ProcessInfo.processInfo.systemUptime - stoppedByMouseUptime > 0.25 {
+                        startRecording()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isRecording ? "record.circle.fill" : "keyboard")
+                            .foregroundStyle(isRecording ? .red : .secondary)
 
-            if customLabel != nil && !isRecording {
-                Button(localized("Сбросить", "Reset")) {
-                    onCapture(.rightOption)
+                        if isRecording {
+                            Text(localized("Нажмите комбинацию… (Esc — отмена)", "Press shortcut… (Esc to cancel)"))
+                        } else if let customLabel {
+                            Text(localized("Своя комбинация:", "Custom shortcut:"))
+                            KeycapBadge(customLabel)
+                        } else {
+                            Text(localized("Задать свою комбинацию…", "Record Custom Shortcut…"))
+                        }
+                    }
                 }
-                .buttonStyle(.borderless)
-                .font(.caption)
+                .buttonStyle(.bordered)
+                .tint(isRecording ? .red : .accentColor)
+                .accessibilityLabel(
+                    isRecording
+                        ? localized("Идёт запись клавиши диктовки", "Recording dictation shortcut")
+                        : localized("Задать свою комбинацию диктовки", "Record custom dictation shortcut")
+                )
+
+                if customLabel != nil && !isRecording {
+                    Button(localized("Сбросить", "Reset")) {
+                        onCapture(.rightOption)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
             }
+
+            if let validationHint {
+                Text(validationHint)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            stopRecording()
         }
         .onDisappear {
             stopRecording()
@@ -105,21 +122,34 @@ struct HotkeyRecorderButton: View {
 
     private func startRecording() {
         stopRecording()
+        validationHint = nil
         isRecording = true
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { // Escape
+
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            stoppedByMouseUptime = ProcessInfo.processInfo.systemUptime
+            stopRecording()
+            return event
+        }
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 {
                 stopRecording()
                 return nil
             }
             let modifiers = extractModifiers(from: event.modifierFlags)
             let functionKeyCodes: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
             let isStandaloneFunctionKey = functionKeyCodes.contains(event.keyCode)
-            // Require at least one modifier for regular letter/space keys to avoid breaking typing.
-            guard !modifiers.isEmpty || isStandaloneFunctionKey else {
+            let standardModifiers = modifiers.subtracting(.fn)
+            guard !standardModifiers.isEmpty || isStandaloneFunctionKey else {
                 NSSound.beep()
+                validationHint = localized(
+                    "Используйте модификатор (⌘, ⌥, ⌃, ⇧) + клавишу или отдельную клавишу F1–F12.",
+                    "Use a modifier (⌘, ⌥, ⌃, ⇧) + key, or a standalone F1–F12 key."
+                )
                 return nil
             }
-            let trigger = HotkeyTrigger.custom(keyCode: event.keyCode, modifiers: modifiers)
+            let finalModifiers = isStandaloneFunctionKey ? standardModifiers : modifiers
+            let trigger = HotkeyTrigger.custom(keyCode: event.keyCode, modifiers: finalModifiers)
             stopRecording()
             onCapture(trigger)
             return nil
@@ -128,9 +158,13 @@ struct HotkeyRecorderButton: View {
 
     private func stopRecording() {
         isRecording = false
-        if let monitor = eventMonitor {
+        if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
-            eventMonitor = nil
+            keyMonitor = nil
+        }
+        if let monitor = clickMonitor {
+            NSEvent.removeMonitor(monitor)
+            clickMonitor = nil
         }
     }
 

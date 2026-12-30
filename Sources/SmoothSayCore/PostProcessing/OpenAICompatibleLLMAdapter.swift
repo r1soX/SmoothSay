@@ -105,6 +105,45 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         )
     }
 
+    public func editSelectedText(
+        _ selectedText: String,
+        instruction: String,
+        context: AppContext,
+        dictionary: [DictionaryEntry]
+    ) async throws -> String {
+        try Task.checkCancellation()
+        guard !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return selectedText
+        }
+
+        let isLocalhost = Self.isLocalhostURL(baseURL)
+        let redaction = isLocalhost ? nil : SecretRedactor.redact(selectedText)
+        let safeSelected = redaction?.sanitizedText ?? selectedText
+
+        let request = try buildRequest(
+            systemPrompt: PromptProfiles.voiceCommandSystemPrompt(
+                for: context.category,
+                dictionary: dictionary,
+                tone: toneProvider()
+            ),
+            userPrompt: PromptProfiles.voiceCommandUserPrompt(
+                selectedText: safeSelected,
+                instruction: instruction
+            )
+        )
+
+        let response = try await executeRequest(request)
+        try Task.checkCancellation()
+
+        let rawContent = try parseResponseContent(response)
+        let sanitized = PromptProfiles.sanitizeLLMOutput(rawContent, rawFallback: safeSelected)
+
+        if let vault = redaction?.vault {
+            return SecretRedactor.restore(sanitized, using: vault)
+        }
+        return sanitized
+    }
+
     private func sendCompletion(rawText: String, systemPrompt: String) async throws -> String {
         try Task.checkCancellation()
 

@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- **⚡ Inline Voice Command Mode:** highlight any text in any app, hold your dictation hotkey, and speak an editing instruction (*"Make this shorter and more polite"*, *"Translate to English"*, *"Format as bullet points"*) — local AI rewrites and replaces your selection in-place while preserving the original on error.
+- **🎙️ Speaker-Labeled Meeting Recorder (`[You]` / `[Other]`):** captures your mic and Mac system audio (`48 kHz stereo` via `ScreenCaptureKit`) on separate tracks, filters speaker-to-mic acoustic bleed, and merges a clean chronological dialogue.
+- **1-Click Meeting AI Templates:** dedicated **Summary**, **Action Items**, and **Follow-up Email** buttons for file & meeting transcripts, with Copy and Clear actions.
+- **Complete UI/UX Redesign (Native macOS Pro + Studio):** unified emerald-accented design system, grouped 6-tab sidebar (*Workspace* / *System*), 4 focused Settings tabs, unified Models & AI hub (Whisper + Qwen LLM with disk usage and delete confirmations), Permissions setup sheet, and Beta-to-Stable rollback card.
+
+### Changed
+- **Refreshed Overview, Files & Meetings, and History & Dictionary:** auto-collapsing readiness bar, quick file drop strip, dedicated History & Dictionary tabs with native `⌘F` search, expandable Raw vs. AI diff, and a cleaner menu bar with "Last Dictation" submenu and working `⌘,`.
+
+### Fixed
+- **Floating HUD Glass & Shortcuts:** restored true `.ultraThinMaterial` glass with native drop shadow and smooth frame transitions, swallowed `1`/`2`/`3`/`Esc` review keys via `CGEventTap` so digits never leak into the active app, fixed Russian `"ИИ"` preview contrast, added hover states + `Esc` hint, and added Reduce Motion support.
+- **Audio & macOS Reliability:** fixed `AVAudioEngine` `InstallTapOnNode` crash during background video/Bluetooth playback, eliminated meeting recording jitter/stuttering, fixed macOS "Quit & Reopen" blocking when the Permissions sheet was open, and fixed sticky custom hotkey recording.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

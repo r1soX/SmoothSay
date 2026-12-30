@@ -37,54 +37,47 @@ enum AppInterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
 enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case overview
     case filesAndVideo
-    case permissions
+    case dictionaryAndHistory
     case models
     case settings
-    case dictionaryAndHistory
     case updatesAndChangelog
-    case about
 
     var id: String { rawValue }
+
+    static let workspaceCases: [MainWindowTab] = [.overview, .filesAndVideo, .dictionaryAndHistory]
+    static let systemCases: [MainWindowTab] = [.models, .settings, .updatesAndChangelog]
 
     func title(in uiLanguage: AppInterfaceLanguage) -> String {
         switch self {
         case .overview:
             return uiLanguage.localized("Обзор", "Overview")
         case .filesAndVideo:
-            return uiLanguage.localized("Файлы и видео", "Files & Video")
-        case .permissions:
-            return uiLanguage.localized("Разрешения", "Permissions")
+            return uiLanguage.localized("Файлы и встречи", "Files & Meetings")
+        case .dictionaryAndHistory:
+            return uiLanguage.localized("История и словарь", "History & Dictionary")
         case .models:
-            return uiLanguage.localized("Модели (Whisper)", "Models (Whisper)")
+            return uiLanguage.localized("Модели и ИИ", "Models & AI")
         case .settings:
             return uiLanguage.localized("Настройки", "Settings")
-        case .dictionaryAndHistory:
-            return uiLanguage.localized("Словарь и история", "Dictionary & History")
         case .updatesAndChangelog:
-            return uiLanguage.localized("Обновления", "Updates & Changelog")
-        case .about:
-            return uiLanguage.localized("О программе", "About")
+            return uiLanguage.localized("Обновления", "Updates")
         }
     }
 
     var systemImage: String {
         switch self {
         case .overview:
-            return "waveform.badge.mic"
+            return "waveform.circle"
         case .filesAndVideo:
-            return "doc.on.doc.fill"
-        case .permissions:
-            return "checkmark.shield"
-        case .models:
-            return "arrow.down.circle"
-        case .settings:
-            return "gearshape"
+            return "waveform.and.mic"
         case .dictionaryAndHistory:
             return "text.book.closed"
+        case .models:
+            return "cpu"
+        case .settings:
+            return "gearshape"
         case .updatesAndChangelog:
             return "arrow.triangle.2.circlepath"
-        case .about:
-            return "info.circle"
         }
     }
 }

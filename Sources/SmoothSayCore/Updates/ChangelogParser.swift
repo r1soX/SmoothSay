@@ -18,6 +18,16 @@ public enum ChangelogParser {
         return .stable
     }
 
+    /// Returns `true` when `version` is a real prerelease/beta build (excluding local `0.0.0-dev` placeholders).
+    public static func isBetaRelease(_ version: String) -> Bool {
+        let normalized = normalizeComparableVersion(version)
+        guard !normalized.isEmpty,
+              normalized.caseInsensitiveCompare(devPlaceholderVersion) != .orderedSame else {
+            return false
+        }
+        return channel(forVersion: normalized) == .beta
+    }
+
     /// Returns `true` when both versions represent real releases and differ from each other.
     public static func didVersionChange(previous: String?, current: String) -> Bool {
         guard let previous else {

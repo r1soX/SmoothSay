@@ -10,6 +10,7 @@ import Observation
 final class PermissionsMonitor {
     private(set) var microphoneAuthorized = false
     private(set) var accessibilityTrusted = false
+    private(set) var screenRecordingAuthorized = false
 
     var allRequiredGranted: Bool {
         microphoneAuthorized && accessibilityTrusted
@@ -23,10 +24,11 @@ final class PermissionsMonitor {
         refresh()
     }
 
-    /// Refreshes Microphone and Accessibility authorization states.
+    /// Refreshes Microphone, Accessibility, and optional Screen Recording authorization states.
     func refresh() {
         microphoneAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         accessibilityTrusted = AXIsProcessTrusted()
+        screenRecordingAuthorized = CGPreflightScreenCaptureAccess()
     }
 
     /// Requests Microphone access from macOS and updates the cached permission state.
@@ -78,6 +80,13 @@ final class PermissionsMonitor {
     func openMicrophoneSettings() {
         openSystemSettings(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        )
+    }
+
+    /// Opens System Settings directly to Privacy & Security > Screen & System Audio Recording.
+    func openScreenRecordingSettings() {
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
         )
     }
 
