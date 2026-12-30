@@ -1,0 +1,287 @@
+import AppKit
+import Foundation
+import Observation
+import os
+import SmoothSayCore
+import SwiftUI
+
+/// Coordinates global hotkeys, `DictationOrchestrator`, `ModelManager`, AI post-processing,
+/// dictionary/history persistence, permissions, settings, and the non-activating floating HUD.
+@MainActor
+@Observable
+final class AppViewModel {
+    static let mainWindowID = "main"
+
+    enum Timing {
+        static let donePreviewDuration: Duration = .milliseconds(1_400)
+        static let errorPreviewDuration: Duration = .milliseconds(2_800)
+        static let permissionPollInterval: Duration = .milliseconds(1_500)
+    }
+
+    var state: DictationState = .idle {
+        didSet {
+            let isActive = state.isActive
+            dictationActiveLock.withLock { $0 = isActive }
+            sparkleUpdater.notifyDictationActivityChanged(isActive: isActive)
+        }
+    }
+    let permissions: PermissionsMonitor
+
+    var selectedTab: MainWindowTab = .overview
+    private(set) var shouldAutoOpenMainWindow = false
+
+    let launchContext: VersionLaunchContext
+    var didUpdateVersion: Bool { launchContext.didUpdateVersion }
+    var previousShortVersion: String? { launchContext.previousShortVersion }
+    var currentShortVersion: String { launchContext.currentShortVersion }
+    var bundleInstallState: AppBundleInstallState { launchContext.bundleInstallState }
+
+    var isDatabaseReadOnlyDowngrade: Bool {
+        historyStore?.isReadOnlyDowngrade ?? false
+    }
+
+    var changelogSnapshot: ChangelogSnapshot
+    var isRefreshingChangelog = false
+    var hasRefreshedChangelogOnce = false
+
+    var uiLanguage: AppInterfaceLanguage {
+        didSet {
+            guard uiLanguage != oldValue else { return }
+            AppSettingsStore.saveUILanguage(uiLanguage, to: userDefaults)
+        }
+    }
+
+    var hotkeyConfig: HotkeyConfig {
+        didSet {
+            guard hotkeyConfig != oldValue else { return }
+            AppSettingsStore.saveHotkeyConfig(hotkeyConfig, to: userDefaults)
+            hotkeyMonitor.updateBinding(hotkeyConfig)
+        }
+    }
+
+    var selectedModelID: String {
+        didSet {
+            guard selectedModelID != oldValue else { return }
+            let updatedModelID = selectedModelID
+            AppSettingsStore.saveSelectedModelID(updatedModelID, to: userDefaults)
+            selectedModelLock.withLock { $0 = updatedModelID }
+            Task { [whisperAdapter] in await whisperAdapter.unload() }
+        }
+    }
+
+    var selectedLanguage: DictationLanguage {
+        didSet {
+            guard selectedLanguage != oldValue else { return }
+            let updatedLanguage = selectedLanguage
+            AppSettingsStore.saveLanguage(updatedLanguage, to: userDefaults)
+            languageLock.withLock { $0 = updatedLanguage }
+        }
+    }
+
+    var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            AppSettingsStore.saveIsEnabled(isEnabled, to: userDefaults)
+            handleEnabledChange()
+        }
+    }
+
+    var aiSettings: AISettingsConfig {
+        didSet {
+            guard aiSettings != oldValue else { return }
+            handleAISettingsChange(from: oldValue)
+        }
+    }
+
+    var hasStoredOpenAIAPIKey = false
+    var helperExecutablePath: String?
+
+    var downloadedModelIDs: Set<String> = []
+    var downloadProgressByModelID: [String: Double] = [:]
+    var downloadTasks: [String: Task<Void, Never>] = [:]
+    var downloadTaskTokens: [String: UUID] = [:]
+    var modelActionError: String?
+
+    var downloadedLLMModelIDs: Set<String> = []
+    var llmDownloadProgressByID: [String: Double] = [:]
+    var llmDownloadTasks: [String: Task<Void, Never>] = [:]
+    var llmDownloadTaskTokens: [String: UUID] = [:]
+    var llmActionError: String?
+
+    var dictionaryEntries: [DictionaryEntry] = []
+    var historyEntries: [DictationHistoryEntry] = []
+    var storageError: String?
+
+    let modelManager: ModelManager
+    let llmModelStore: LLMModelStore
+    let secretStore: any SecretStoreAdapter
+    let historyStore: DictionaryAndHistoryStore?
+    let whisperAdapter: WhisperCppAdapter
+    let localLlamaAdapter: LocalLlamaHelperAdapter
+    let hotkeyMonitor: HotkeyMonitor
+    let orchestrator: DictationOrchestrator
+    let hudPanel: FloatingHUDPanel
+    let changelogStore: ChangelogStore
+    let sparkleUpdater: SparkleUpdaterController
+
+    let userDefaults: UserDefaults
+    private let selectedModelLock: OSAllocatedUnfairLock<String>
+    private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
+    let selectedLLMModelLock: OSAllocatedUnfairLock<String>
+    let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
+    private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
+
+    private var isStarted = false
+    private var hasCheckedInitialSetup = false
+    var isMonitorRunning = false
+    var hasReportedMonitorStartFailure = false
+    var hotkeyEventsTask: Task<Void, Never>?
+    var orchestratorStateTask: Task<Void, Never>?
+    var hudDismissTask: Task<Void, Never>?
+    var permissionWatchTask: Task<Void, Never>?
+    var aiSyncTask: Task<Void, Never>?
+    private var appActivationObserver: NSObjectProtocol?
+    private var appTerminationObserver: NSObjectProtocol?
+
+    init(
+        permissions: PermissionsMonitor = PermissionsMonitor(),
+        userDefaults: UserDefaults = .standard,
+        modelManager: ModelManager = ModelManager(),
+        llmModelStore: LLMModelStore = LLMModelStore(),
+        secretStore: any SecretStoreAdapter = KeychainSecretStore()
+    ) {
+        self.permissions = permissions
+        self.userDefaults = userDefaults
+        self.modelManager = modelManager
+        self.llmModelStore = llmModelStore
+        self.secretStore = secretStore
+
+        let startup = AppSettingsStore.loadStartupSettings(from: userDefaults)
+        let normalizedKey = Self.loadNormalizedAPIKey(from: secretStore)
+        self.launchContext = Self.resolveVersionLaunchContext(userDefaults: userDefaults)
+        self.uiLanguage = startup.uiLanguage
+        self.hotkeyConfig = startup.hotkey
+        self.selectedModelID = startup.modelID
+        self.selectedLanguage = startup.language
+        self.isEnabled = startup.isEnabled
+        self.aiSettings = startup.ai
+        self.hasStoredOpenAIAPIKey = normalizedKey != nil
+        self.helperExecutablePath = LocalLlamaHelperAdapter.defaultHelperURL()?.path
+
+        let modelLock = OSAllocatedUnfairLock(initialState: startup.modelID)
+        let langLock = OSAllocatedUnfairLock(initialState: startup.language)
+        let llmLock = OSAllocatedUnfairLock(initialState: startup.ai.selectedLLMModelID)
+        let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
+        let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
+        self.selectedModelLock = modelLock
+        self.languageLock = langLock
+        self.selectedLLMModelLock = llmLock
+        self.openAIAPIKeyLock = apiKeyLock
+        self.dictationActiveLock = activeDictationLock
+
+        let storeResult = Self.openHistoryStore()
+        self.historyStore = storeResult.store
+        self.storageError = storeResult.error
+        self.changelogStore = ChangelogStore()
+        self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
+        self.sparkleUpdater = SparkleUpdaterController(
+            userDefaults: userDefaults, bundleInstallState: launchContext.bundleInstallState,
+            isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
+        )
+        let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
+        let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, llmModelStore: llmModelStore)
+        self.whisperAdapter = whisper
+        self.localLlamaAdapter = localLlama
+        self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
+        let processor = Self.buildPostProcessor(
+            settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
+        )
+        self.orchestrator = Self.makeOrchestrator(
+            whisper: whisper, languageLock: langLock, postProcessor: processor,
+            mode: startup.ai.mode, historyStore: storeResult.store
+        )
+        self.hudPanel = FloatingHUDPanel()
+        configureHUDCallbacks()
+        startIfNeeded()
+    }
+
+    func startIfNeeded() {
+        guard !isStarted else { return }
+        isStarted = true
+
+        orchestratorStateTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for await newState in self.orchestrator.stateStream {
+                guard !Task.isCancelled else { break }
+                self.handleOrchestratorState(newState)
+            }
+        }
+
+        appActivationObserver = observeNotification(NSApplication.didBecomeActiveNotification) { viewModel in
+            viewModel.refreshPermissionsAndSyncMonitor()
+            viewModel.refreshHelperStatus()
+            Task { @MainActor [weak viewModel] in
+                await viewModel?.refreshDownloadedModels()
+                await viewModel?.refreshDownloadedLLMModels()
+            }
+        }
+        appTerminationObserver = observeNotification(NSApplication.willTerminateNotification) { viewModel in
+            viewModel.shutdown()
+        }
+
+        refreshPermissionsAndSyncMonitor()
+        Task { @MainActor [weak self] in
+            await self?.performInitialSetupCheck()
+        }
+    }
+
+    func openMainWindow(tab: MainWindowTab? = nil, using openWindow: OpenWindowAction) {
+        if let tab {
+            selectedTab = tab
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: Self.mainWindowID)
+    }
+
+    func consumeAutoOpenRequest() {
+        shouldAutoOpenMainWindow = false
+    }
+
+    func shutdown() {
+        if let observer = appActivationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appActivationObserver = nil
+        }
+        if let observer = appTerminationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appTerminationObserver = nil
+        }
+
+        cancelAllModelDownloads()
+        cancelAllLLMModelDownloads()
+        aiSyncTask?.cancel()
+        aiSyncTask = nil
+        orchestratorStateTask?.cancel()
+        orchestratorStateTask = nil
+        sparkleUpdater.cancelDeferredRelaunch()
+        stopActiveWork(hideHUD: true)
+        permissionWatchTask?.cancel()
+        permissionWatchTask = nil
+
+        Task { [whisperAdapter, localLlamaAdapter] in
+            await whisperAdapter.unload()
+            await localLlamaAdapter.unload()
+        }
+    }
+
+    func markInitialSetupCompleted() -> Bool {
+        guard !hasCheckedInitialSetup else { return false }
+        hasCheckedInitialSetup = true
+        return true
+    }
+
+    func requestAutoOpenMainWindow(on tab: MainWindowTab) {
+        selectedTab = tab
+        shouldAutoOpenMainWindow = true
+    }
+}

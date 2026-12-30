@@ -1,0 +1,110 @@
+import AppKit
+import SmoothSayCore
+import SwiftUI
+
+/// Entry point for the SmoothSay macOS menu-bar and settings application.
+@main
+struct SmoothSayApp: App {
+    @State private var viewModel = AppViewModel()
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        MenuBarExtra("SmoothSay", systemImage: viewModel.menuBarIconName) {
+            MenuBarContentView(viewModel: viewModel)
+        }
+        .onChange(of: viewModel.shouldAutoOpenMainWindow, initial: true) { _, shouldOpen in
+            guard shouldOpen else { return }
+            viewModel.consumeAutoOpenRequest()
+            viewModel.openMainWindow(using: openWindow)
+        }
+
+        Window("SmoothSay", id: AppViewModel.mainWindowID) {
+            MainWindowView(viewModel: viewModel)
+        }
+        .defaultSize(width: 820, height: 580)
+    }
+}
+
+private struct MenuBarContentView: View {
+    @Bindable var viewModel: AppViewModel
+    @Environment(\.openWindow) private var openWindow
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        viewModel.uiLanguage.localized(ru, en)
+    }
+
+    var body: some View {
+        Text(viewModel.statusText)
+            .foregroundStyle(.secondary)
+
+        Divider()
+
+        Button(localized("Открыть SmoothSay…", "Open SmoothSay…")) {
+            viewModel.openMainWindow(using: openWindow)
+        }
+        .keyboardShortcut(",")
+
+        if !viewModel.permissions.microphoneAuthorized {
+            Button(localized("Разрешить доступ к микрофону…", "Grant Microphone Access…")) {
+                Task {
+                    await viewModel.resolveMicrophonePermission()
+                }
+            }
+        }
+
+        if !viewModel.permissions.accessibilityTrusted {
+            Button(localized("Настроить Универсальный доступ…", "Open Accessibility Settings…")) {
+                viewModel.permissions.openAccessibilitySettings()
+            }
+        }
+
+        if viewModel.downloadedModelIDs.isEmpty {
+            Button(localized("Скачать модель Whisper…", "Download Whisper Model…")) {
+                viewModel.openMainWindow(tab: .models, using: openWindow)
+            }
+        }
+
+        Button(localized("Обновить статус разрешений", "Refresh Permissions")) {
+            viewModel.refreshPermissionsAndSyncMonitor()
+        }
+
+        Divider()
+
+        Text(localized("Клавиша: \(viewModel.hotkeyDisplayName)", "Hotkey: \(viewModel.hotkeyDisplayName)"))
+            .foregroundStyle(.secondary)
+
+        Text(localized("Модель: \(viewModel.activeModelSummary)", "Model: \(viewModel.activeModelSummary)"))
+            .foregroundStyle(.secondary)
+
+        Toggle(localized("Включено", "Enabled"), isOn: $viewModel.isEnabled)
+
+        Divider()
+
+        Button(localized("Проверить обновления…", "Check for Updates…")) {
+            viewModel.sparkleUpdater.checkForUpdates()
+        }
+        .disabled(!viewModel.sparkleUpdater.isUpdateCheckAvailable)
+
+        Button(localized("Что нового…", "What's New…")) {
+            viewModel.openMainWindow(tab: .updatesAndChangelog, using: openWindow)
+        }
+
+        Text(versionText)
+            .foregroundStyle(.secondary)
+
+        Divider()
+
+        Button(localized("Выйти из SmoothSay", "Quit SmoothSay")) {
+            viewModel.shutdown()
+            NSApplication.shared.terminate(nil)
+        }
+        .keyboardShortcut("q")
+    }
+
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let shortVersion = info?["CFBundleShortVersionString"] as? String ?? "unknown"
+        let buildVersion = info?["CFBundleVersion"] as? String ?? "?"
+        return localized("Версия \(shortVersion) (\(buildVersion))", "Version \(shortVersion) (\(buildVersion))")
+    }
+}

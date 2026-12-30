@@ -1,0 +1,147 @@
+import AppKit
+import SmoothSayCore
+import SwiftUI
+
+/// Non-activating floating HUD panel that displays live dictation state without
+/// ever becoming key or stealing window focus from the active target application.
+@MainActor
+final class FloatingHUDPanel: NSPanel {
+    private enum StateKind: Equatable {
+        case idle
+        case recording
+        case transcribing
+        case polishing
+        case awaitingReview
+        case inserting
+        case done
+        case error
+
+        init(_ state: DictationState) {
+            switch state {
+            case .idle: self = .idle
+            case .recording: self = .recording
+            case .transcribing: self = .transcribing
+            case .polishing: self = .polishing
+            case .awaitingReview: self = .awaitingReview
+            case .inserting: self = .inserting
+            case .done: self = .done
+            case .error: self = .error
+            }
+        }
+    }
+
+    var onChooseRaw: (@MainActor () -> Void)?
+    var onChooseAI: (@MainActor () -> Void)?
+    var onCancel: (@MainActor () -> Void)?
+
+    private var currentState: DictationState = .idle
+    private let hostingView: NSHostingView<FloatingHUDView>
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        let hostingView = NSHostingView(rootView: FloatingHUDView(state: .idle))
+        hostingView.sizingOptions = [.intrinsicContentSize]
+        self.hostingView = hostingView
+
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: 180, height: 44),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        isMovableByWindowBackground = false
+        ignoresMouseEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        contentView = hostingView
+    }
+
+    /// Updates the HUD state and displays the panel bottom-center above the Dock
+    /// on the screen containing the mouse cursor without stealing focus.
+    func show(with state: DictationState) {
+        if case .idle = state {
+            hide()
+            return
+        }
+
+        let previousKind = StateKind(currentState)
+        let newKind = StateKind(state)
+        let textChanged = Self.displayKey(for: currentState) != Self.displayKey(for: state)
+        currentState = state
+        ignoresMouseEvents = newKind != .awaitingReview
+        hostingView.rootView = makeHUDView(for: state)
+
+        let needsLayout = !isVisible || previousKind != newKind || textChanged
+        if needsLayout {
+            hostingView.layoutSubtreeIfNeeded()
+            let fitting = hostingView.fittingSize
+            let size = NSSize(
+                width: max(120, ceil(fitting.width)),
+                height: max(38, ceil(fitting.height))
+            )
+            if let origin = targetOrigin(for: size) {
+                setFrame(NSRect(origin: origin, size: size), display: true)
+            } else {
+                setContentSize(size)
+            }
+        }
+
+        if !isVisible || needsLayout {
+            orderFrontRegardless()
+        }
+    }
+
+    /// Hides the floating HUD panel without affecting application focus.
+    func hide() {
+        ignoresMouseEvents = true
+        currentState = .idle
+        hostingView.rootView = makeHUDView(for: .idle)
+        orderOut(nil)
+    }
+
+    private func makeHUDView(for state: DictationState) -> FloatingHUDView {
+        FloatingHUDView(
+            state: state,
+            onChooseRaw: { [weak self] in self?.onChooseRaw?() },
+            onChooseAI: { [weak self] in self?.onChooseAI?() },
+            onCancel: { [weak self] in self?.onCancel?() }
+        )
+    }
+
+    private func targetOrigin(for size: NSSize) -> NSPoint? {
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let screen else {
+            return nil
+        }
+        let visible = screen.visibleFrame
+        let posX = visible.midX - (size.width / 2)
+        let posY = visible.minY + 18
+        return NSPoint(x: posX.rounded(), y: posY.rounded())
+    }
+
+    private static func displayKey(for state: DictationState) -> String? {
+        switch state {
+        case .idle, .transcribing, .polishing, .inserting:
+            return nil
+        case let .recording(_, livePreview):
+            let trimmed = livePreview.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        case let .awaitingReview(rawText, aiPreview, isAIPreparing, aiUnavailableReason):
+            return "\(rawText)|\(aiPreview ?? "")|\(isAIPreparing)|\(aiUnavailableReason ?? "")"
+        case let .done(preview, aiFallbackUsed):
+            return "\(preview)|\(aiFallbackUsed)"
+        case let .error(error):
+            return error.localizedDescription
+        }
+    }
+}
