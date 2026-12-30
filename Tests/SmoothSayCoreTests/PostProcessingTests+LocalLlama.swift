@@ -177,7 +177,14 @@ extension PostProcessingTests {
         #expect(transport.healthCount == 1)
         #expect(transport.completionCount == 2)
 
-        let launchContents = try String(contentsOf: launchLog, encoding: .utf8)
+        var launchContents = ""
+        for _ in 0..<25 {
+            if let text = try? String(contentsOf: launchLog, encoding: .utf8), !text.isEmpty {
+                launchContents = text
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(launchContents.split(separator: "\n").count == 1)
 
         try await Task.sleep(for: .milliseconds(250))

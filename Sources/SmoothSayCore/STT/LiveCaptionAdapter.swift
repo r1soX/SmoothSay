@@ -12,6 +12,8 @@ public protocol LiveCaptionAdapter: Sendable {
 /// Streams on-device partial speech recognition captions using macOS `SFSpeechRecognizer`.
 public final class AppleLiveCaptionAdapter: LiveCaptionAdapter, @unchecked Sendable {
     private let lock = NSLock()
+    private let localeOverrideProvider: (@Sendable () -> Locale?)?
+    private let isEnabledProvider: (@Sendable () -> Bool)?
     private var isActive = false
     private var generation: UInt64 = 0
     private var recognizer: SFSpeechRecognizer?
@@ -20,17 +22,31 @@ public final class AppleLiveCaptionAdapter: LiveCaptionAdapter, @unchecked Senda
     private var cachedFormat: AVAudioFormat?
     private var cachedSampleRate = 0
 
-    public init() {}
+    public init(
+        localeOverrideProvider: (@Sendable () -> Locale?)? = nil,
+        isEnabledProvider: (@Sendable () -> Bool)? = nil
+    ) {
+        self.localeOverrideProvider = localeOverrideProvider
+        self.isEnabledProvider = isEnabledProvider
+    }
 
     deinit {
         stop()
     }
 
     public func start(languageHint: String?, onPartialText: @escaping @Sendable (String) -> Void) {
+        if let isEnabledProvider, !isEnabledProvider() {
+            stop()
+            return
+        }
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
             return
         }
-        guard let speechRecognizer = Self.makeRecognizer(languageHint: languageHint) else {
+        let overrideLocale = localeOverrideProvider?()
+        guard let speechRecognizer = Self.makeRecognizer(
+            languageHint: languageHint,
+            overrideLocale: overrideLocale
+        ) else {
             return
         }
 
@@ -51,6 +67,20 @@ public final class AppleLiveCaptionAdapter: LiveCaptionAdapter, @unchecked Senda
         previousRequest?.endAudio()
         previousTask?.cancel()
 
+        installRecognitionTask(
+            recognizer: speechRecognizer,
+            request: recognitionRequest,
+            generation: activeGeneration,
+            onPartialText: onPartialText
+        )
+    }
+
+    private func installRecognitionTask(
+        recognizer speechRecognizer: SFSpeechRecognizer,
+        request recognitionRequest: SFSpeechAudioBufferRecognitionRequest,
+        generation activeGeneration: UInt64,
+        onPartialText: @escaping @Sendable (String) -> Void
+    ) {
         let recognitionTask = speechRecognizer.recognitionTask(
             with: recognitionRequest
         ) { [weak self] result, _ in
@@ -137,18 +167,25 @@ public final class AppleLiveCaptionAdapter: LiveCaptionAdapter, @unchecked Senda
         return format
     }
 
-    private static func makeRecognizer(languageHint: String?) -> SFSpeechRecognizer? {
-        let normalizedHint = languageHint?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+    private static func makeRecognizer(
+        languageHint: String?,
+        overrideLocale: Locale?
+    ) -> SFSpeechRecognizer? {
         let preferredLocale: Locale
-        switch normalizedHint {
-        case "ru":
-            preferredLocale = Locale(identifier: "ru-RU")
-        case "en":
-            preferredLocale = Locale(identifier: "en-US")
-        default:
-            preferredLocale = Locale.current
+        if let overrideLocale {
+            preferredLocale = overrideLocale
+        } else {
+            let normalizedHint = languageHint?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            switch normalizedHint {
+            case "ru":
+                preferredLocale = Locale(identifier: "ru-RU")
+            case "en":
+                preferredLocale = Locale(identifier: "en-US")
+            default:
+                preferredLocale = Locale.current
+            }
         }
 
         if let recognizer = SFSpeechRecognizer(locale: preferredLocale) {
