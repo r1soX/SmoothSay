@@ -337,12 +337,25 @@ jobs:
             exit 1
           fi
 
-          SIGN_OUTPUT="$(printf '%s\n' "$SPARKLE_EDDSA_PRIVATE_KEY" | "$SIGN_UPDATE" --ed-key-file - "release_artifacts/$ZIP_NAME")"
-          ED_SIGNATURE="$(python3 -c 'import re, sys; m = re.search(r"sparkle:edSignature=\"([A-Za-z0-9+/=]+)\"", sys.argv[1]); print(m.group(1) if m else "")' "$SIGN_OUTPUT")"
-          ARCHIVE_LENGTH="$(python3 -c 'import re, sys; m = re.search(r"length=\"([0-9]+)\"", sys.argv[1]); print(m.group(1) if m else "")' "$SIGN_OUTPUT")"
+          CLEAN_KEY="$(printf '%s' "$SPARKLE_EDDSA_PRIVATE_KEY" | tr -d '[:space:]')"
+          ARCHIVE_PATH="release_artifacts/$ZIP_NAME"
+          if [ ! -f "$ARCHIVE_PATH" ]; then
+            echo "::error::Release archive not found at $ARCHIVE_PATH."
+            exit 1
+          fi
 
-          if [ -z "$ED_SIGNATURE" ] || [ -z "$ARCHIVE_LENGTH" ]; then
-            echo "::error::Failed to parse sparkle:edSignature or length from sign_update output."
+          SIGN_STATUS=0
+          ED_SIGNATURE="$(printf '%s\n' "$CLEAN_KEY" | "$SIGN_UPDATE" -p --ed-key-file - "$ARCHIVE_PATH" 2>&1)" || SIGN_STATUS=$?
+          if [ "$SIGN_STATUS" -ne 0 ]; then
+            echo "::error::Sparkle sign_update failed (exit $SIGN_STATUS, key length=${#CLEAN_KEY}). Verify that SPARKLE_EDDSA_PRIVATE_KEY contains the private key exported via 'generate_keys -x <file>'."
+            exit 1
+          fi
+
+          ED_SIGNATURE="$(printf '%s' "$ED_SIGNATURE" | tr -d '[:space:]')"
+          ARCHIVE_LENGTH="$(stat -f%z "$ARCHIVE_PATH")"
+
+          if [[ ! "$ED_SIGNATURE" =~ ^[A-Za-z0-9+/=]+$ ]] || [ -z "$ARCHIVE_LENGTH" ]; then
+            echo "::error::Failed to obtain valid EdDSA signature or archive length from sign_update."
             exit 1
           fi
 
