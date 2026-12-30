@@ -29,57 +29,6 @@ enum DictationLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Sidebar sections in the SmoothSay main configuration window.
-enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
-    case overview
-    case permissions
-    case models
-    case settings
-    case dictionaryAndHistory
-    case updatesAndChangelog
-    case about
-
-    var id: String { rawValue }
-
-    func title(in uiLanguage: AppInterfaceLanguage) -> String {
-        switch self {
-        case .overview:
-            return uiLanguage.localized("Обзор", "Overview")
-        case .permissions:
-            return uiLanguage.localized("Разрешения", "Permissions")
-        case .models:
-            return uiLanguage.localized("Модели (Whisper)", "Models (Whisper)")
-        case .settings:
-            return uiLanguage.localized("Настройки", "Settings")
-        case .dictionaryAndHistory:
-            return uiLanguage.localized("Словарь и история", "Dictionary & History")
-        case .updatesAndChangelog:
-            return uiLanguage.localized("Обновления", "Updates & Changelog")
-        case .about:
-            return uiLanguage.localized("О программе", "About")
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .overview:
-            return "waveform.badge.mic"
-        case .permissions:
-            return "checkmark.shield"
-        case .models:
-            return "arrow.down.circle"
-        case .settings:
-            return "gearshape"
-        case .dictionaryAndHistory:
-            return "text.book.closed"
-        case .updatesAndChangelog:
-            return "arrow.triangle.2.circlepath"
-        case .about:
-            return "info.circle"
-        }
-    }
-}
-
 /// Value type grouping all non-secret AI post-processing configuration persisted in `UserDefaults`.
 struct AISettingsConfig: Equatable, Sendable {
     var mode: PostProcessingMode
@@ -102,6 +51,8 @@ struct StartupAppSettings: Sendable {
     let hudAnimationStyle: HUDAnimationStyle
     let hudPosition: HUDPosition
     let showRecordingTimer: Bool
+    let duckAudioWhileDictating: Bool
+    let aiTone: PostProcessingTone
     let isEnabled: Bool
     let ai: AISettingsConfig
 }
@@ -130,6 +81,8 @@ enum AppSettingsStore {
         static let hudAnimationStyle = "smoothsay.hudAnimationStyle"
         static let hudPosition = "smoothsay.hudPosition"
         static let showRecordingTimer = "smoothsay.showRecordingTimer"
+        static let duckAudioWhileDictating = "smoothsay.duckAudioWhileDictating"
+        static let aiTone = "smoothsay.aiTone"
         static let isEnabled = "smoothsay.isEnabled"
         static let postProcessingMode = "smoothsay.postProcessingMode"
         static let llmProviderKind = "smoothsay.llmProviderKind"
@@ -245,6 +198,22 @@ enum AppSettingsStore {
 
     static func saveShowRecordingTimer(_ show: Bool, to defaults: UserDefaults) {
         defaults.set(show, forKey: Key.showRecordingTimer)
+    }
+
+    static func loadDuckAudioWhileDictating(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Key.duckAudioWhileDictating) as? Bool ?? false
+    }
+
+    static func saveDuckAudioWhileDictating(_ duck: Bool, to defaults: UserDefaults) {
+        defaults.set(duck, forKey: Key.duckAudioWhileDictating)
+    }
+
+    static func loadAITone(from defaults: UserDefaults) -> PostProcessingTone {
+        defaults.string(forKey: Key.aiTone).flatMap(PostProcessingTone.init(rawValue:)) ?? .natural
+    }
+
+    static func saveAITone(_ tone: PostProcessingTone, to defaults: UserDefaults) {
+        defaults.set(tone.rawValue, forKey: Key.aiTone)
     }
 
     static func loadIsEnabled(from defaults: UserDefaults) -> Bool {
@@ -365,11 +334,15 @@ enum AppSettingsStore {
             hudAnimationStyle: loadHUDAnimationStyle(from: defaults),
             hudPosition: loadHUDPosition(from: defaults),
             showRecordingTimer: loadShowRecordingTimer(from: defaults),
+            duckAudioWhileDictating: loadDuckAudioWhileDictating(from: defaults),
+            aiTone: loadAITone(from: defaults),
             isEnabled: loadIsEnabled(from: defaults),
             ai: loadAISettings(from: defaults)
         )
     }
+}
 
+extension AppSettingsStore {
     static func loadLastLaunchedShortVersion(from defaults: UserDefaults) -> String? {
         let value = defaults.string(forKey: Key.lastLaunchedShortVersion)?
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -7,6 +7,15 @@ public enum PostProcessingMode: String, Sendable, Equatable, Codable, CaseIterab
     case autoRaw
 }
 
+/// Writing tone applied by the AI post-processor.
+public enum PostProcessingTone: String, Sendable, Equatable, Codable, CaseIterable, Identifiable {
+    case natural
+    case professional
+    case concise
+
+    public var id: String { rawValue }
+}
+
 /// Supported LLM backends for dictation post-processing.
 public enum LLMProviderKind: String, Sendable, Equatable, Codable, CaseIterable {
     case localLlama

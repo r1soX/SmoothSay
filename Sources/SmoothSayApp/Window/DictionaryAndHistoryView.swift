@@ -9,6 +9,19 @@ struct DictionaryAndHistoryView: View {
     @State private var replacementInput = ""
     @State private var editingEntry: DictionaryEntry?
     @State private var copiedHistoryID: UUID?
+    @State private var historySearchText = ""
+
+    private var filteredHistoryEntries: [DictationHistoryEntry] {
+        let query = historySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            return viewModel.historyEntries
+        }
+        return viewModel.historyEntries.filter { entry in
+            entry.finalText.localizedCaseInsensitiveContains(query)
+                || entry.rawText.localizedCaseInsensitiveContains(query)
+                || (entry.appName?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
 
     private func localized(_ ru: String, _ en: String) -> String {
         viewModel.uiLanguage.localized(ru, en)
@@ -162,8 +175,10 @@ struct DictionaryAndHistoryView: View {
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
     }
+}
 
-    private var historySection: some View {
+private extension DictionaryAndHistoryView {
+    var historySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(localized("История последних диктовок", "Recent Dictation History"))
@@ -191,23 +206,52 @@ struct DictionaryAndHistoryView: View {
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 6)
             } else {
-                VStack(spacing: 10) {
-                    ForEach(viewModel.historyEntries) { entry in
-                        HistoryEntryRow(
-                            entry: entry,
-                            uiLanguage: viewModel.uiLanguage,
-                            isCopied: copiedHistoryID == entry.id,
-                            isReadOnly: viewModel.isDatabaseReadOnlyDowngrade,
-                            onCopy: {
-                                viewModel.copyHistoryText(entry.finalText)
-                                copiedHistoryID = entry.id
-                            },
-                            onDelete: {
-                                Task {
-                                    await viewModel.deleteHistoryEntry(id: entry.id)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        localized("Поиск по истории и приложениям…", "Search history and apps…"),
+                        text: $historySearchText
+                    )
+                    .textFieldStyle(.plain)
+                    if !historySearchText.isEmpty {
+                        Button {
+                            historySearchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+
+                if filteredHistoryEntries.isEmpty {
+                    Text(localized("Ничего не найдено.", "No matching dictations found."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 6)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(filteredHistoryEntries) { entry in
+                            HistoryEntryRow(
+                                entry: entry,
+                                uiLanguage: viewModel.uiLanguage,
+                                isCopied: copiedHistoryID == entry.id,
+                                isReadOnly: viewModel.isDatabaseReadOnlyDowngrade,
+                                onCopy: {
+                                    viewModel.copyHistoryText(entry.finalText)
+                                    copiedHistoryID = entry.id
+                                },
+                                onDelete: {
+                                    Task {
+                                        await viewModel.deleteHistoryEntry(id: entry.id)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }

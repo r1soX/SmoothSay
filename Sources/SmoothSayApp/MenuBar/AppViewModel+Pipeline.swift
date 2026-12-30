@@ -161,6 +161,7 @@ extension AppViewModel {
 
     func stopActiveWork(hideHUD: Bool) {
         stopHotkeyMonitor()
+        audioDucker.restore()
         hudDismissTask?.cancel()
         hudDismissTask = nil
         Task { [orchestrator] in
@@ -243,11 +244,15 @@ extension AppViewModel {
         let isRecording: Bool = if case .recording = newState { true } else { false }
         if !wasRecording && isRecording {
             hudPanel.recordingStartedAt = Date()
+            if duckAudioWhileDictating {
+                audioDucker.duck()
+            }
             if recordingSoundsEnabled {
                 RecordingSoundPlayer.playStart()
             }
         } else if wasRecording && !isRecording {
             hudPanel.recordingStartedAt = nil
+            audioDucker.restore()
             if recordingSoundsEnabled {
                 RecordingSoundPlayer.playStop()
             }

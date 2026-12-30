@@ -107,4 +107,56 @@ extension AppViewModel {
             llmActionError = error.localizedDescription
         }
     }
+
+    func transcribeAudioFile(at url: URL) {
+        guard !isTranscribingFile else { return }
+        fileTranscriptionError = nil
+        fileTranscriptionResult = nil
+        isTranscribingFile = true
+        transcribingFileName = url.lastPathComponent
+
+        let languageHint = selectedLanguage.sttLanguageHint
+        let adapter = whisperAdapter
+        let store = historyStore
+
+        fileTranscriptionTask?.cancel()
+        fileTranscriptionTask = Task { @MainActor [weak self] in
+            defer {
+                self?.isTranscribingFile = false
+                self?.transcribingFileName = nil
+                self?.fileTranscriptionTask = nil
+            }
+            do {
+                let buffer = try await Task.detached(priority: .userInitiated) {
+                    try AudioFileDecoder.decodeTo16kHzMono(url: url)
+                }.value
+                try Task.checkCancellation()
+
+                let prompt = try? await store?.whisperInitialPrompt()
+                let transcript = try await adapter.transcribe(
+                    buffer,
+                    context: STTContext(languageHint: languageHint, initialPrompt: prompt)
+                )
+                try Task.checkCancellation()
+
+                let entries = (try? await store?.listDictionaryEntries()) ?? []
+                let finalText = SnippetReplacer.apply(
+                    to: transcript.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                    entries: entries
+                )
+                guard !finalText.isEmpty else {
+                    self?.fileTranscriptionError = self?.uiLanguage.localized(
+                        "В файле не удалось распознать речь.",
+                        "No speech detected in the audio file."
+                    )
+                    return
+                }
+                self?.fileTranscriptionResult = finalText
+            } catch is CancellationError {
+                // Cancelled intentionally.
+            } catch {
+                self?.fileTranscriptionError = error.localizedDescription
+            }
+        }
+    }
 }

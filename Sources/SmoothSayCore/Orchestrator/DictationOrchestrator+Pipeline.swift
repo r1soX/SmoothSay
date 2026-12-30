@@ -50,7 +50,7 @@ extension DictationOrchestrator {
                 sessionID: sessionID
             )
         case .askInHUD:
-            beginReviewChoice(
+            await beginReviewChoice(
                 rawText: rawText,
                 targetContext: targetContext,
                 sessionID: sessionID
@@ -97,12 +97,39 @@ extension DictationOrchestrator {
         )
     }
 
+    private func insertRawTextBeforeReview(
+        _ rawText: String,
+        into targetContext: AppContext,
+        sessionID: UInt64
+    ) async -> Bool {
+        setState(.inserting)
+        do {
+            try await textInjector.insert(rawText, into: targetContext)
+            return isSessionActive(sessionID)
+        } catch is CancellationError {
+            return false
+        } catch DictationError.cancelled {
+            return false
+        } catch {
+            guard isSessionActive(sessionID) else { return false }
+            resetStartFlags(for: sessionID)
+            setState(.error(Self.mapError(error) { .insertionFailed($0) }))
+            return false
+        }
+    }
+
     func beginReviewChoice(
         rawText: String,
         targetContext: AppContext,
         sessionID: UInt64
-    ) {
+    ) async {
         guard isSessionActive(sessionID) else { return }
+
+        // Insert raw text immediately so the user sees it right away before deciding
+        // whether to keep it as-is or replace it with an AI-improved version.
+        guard await insertRawTextBeforeReview(rawText, into: targetContext, sessionID: sessionID) else {
+            return
+        }
 
         guard let processor = postProcessor else {
             pendingReview = PendingReview(
@@ -241,12 +268,17 @@ extension DictationOrchestrator {
     func insertAndRecordHistory(
         _ outcome: DictationOutcome,
         into targetContext: AppContext,
-        sessionID: UInt64
+        sessionID: UInt64,
+        replaceExisting: Bool = false
     ) async {
         setState(.inserting)
 
         do {
-            try await textInjector.insert(outcome.finalText, into: targetContext)
+            if replaceExisting {
+                try await textInjector.replaceLastInsertion(with: outcome.finalText, into: targetContext)
+            } else {
+                try await textInjector.insert(outcome.finalText, into: targetContext)
+            }
         } catch is CancellationError {
             return
         } catch DictationError.cancelled {
@@ -258,6 +290,14 @@ extension DictationOrchestrator {
             return
         }
 
+        await recordHistoryAndFinish(outcome, into: targetContext, sessionID: sessionID)
+    }
+
+    func recordHistoryAndFinish(
+        _ outcome: DictationOutcome,
+        into targetContext: AppContext,
+        sessionID: UInt64
+    ) async {
         guard isSessionActive(sessionID) else { return }
 
         if let historyStore {
