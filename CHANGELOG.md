@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-30
+
 ### Added
 - Фирменная иконка приложения SmoothSay в стиле macOS (для Finder, Spotlight и окна «О программе»).
 
