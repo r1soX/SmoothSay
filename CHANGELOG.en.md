@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0-beta.1] - 2026-12-30
+
+### Added
+- **Complete UI/UX Redesign (Native macOS Pro + Studio):** unified design system with SmoothSay's adaptive emerald accent, clean hairline cards, and refined Dark & Light mode contrast.
+- **Grouped 6-Tab Sidebar:** *Workspace* (Overview, Files & Meetings, History & Dictionary) and *System* (Models & AI, Settings, Updates). Permissions moved into a dedicated setup sheet with optional Screen Recording status.
+- **4 Focused Tabs in Settings:** *Dictation*, *AI & Translation*, *HUD* (frosted-glass preview over a desktop backdrop, 5 visual animation tiles, and a "Preview on Screen" button), and *General*.
+- **Unified Models & AI Hub:** manage both Whisper speech models and local Qwen AI models in one place with total disk usage, "Reveal in Finder", direct 1.5B/3B switching, and delete confirmation dialogs.
+- **Beta Build Rollback to Stable:** beta builds now show a dedicated one-click card in Updates to switch back to Stable and open the latest stable release.
+
+### Changed
+- **Cleaner Overview Dashboard:** auto-collapsing readiness bar, interactive stats with a first-run prompt, and a compact Quick Drop Strip that routes files directly to Files & Meetings.
+- **Files & Meetings + History & Dictionary:** segmented workspaces, `LazyVStack` rendering, native `⌘F` history search, expandable Raw vs. AI diff, preserved Q&A question text, and Copy buttons on AI answers.
+- **Decluttered Menu Bar:** grouped "Last Dictation" submenu, AI Editor toggle, native SF Symbols, and working `⌘,` Settings shortcut.
+
+### Fixed
+- **Floating HUD Glass & Shortcuts:** restored true `.ultraThinMaterial` glass with native drop shadow and smooth frame animations, swallowed `1`/`2`/`3`/`Esc` review keys via `CGEventTap` so digits never leak into the active app, fixed dimmed Russian `"ИИ"` preview contrast, added hover states + `Esc` hint, and added Reduce Motion support.
+- **Custom Hotkey Recorder:** cancels automatically on outside clicks / focus loss and displays an inline hint for bare keys without modifiers.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

@@ -2,6 +2,8 @@ import AppKit
 import SmoothSayCore
 import SwiftUI
 
+private let hudReviewKeyCodes: Set<UInt16> = [18, 19, 20, 53]
+
 /// Non-activating floating HUD panel that displays live dictation state without
 /// ever becoming key or stealing window focus from the active target application.
 @MainActor
@@ -62,8 +64,7 @@ final class FloatingHUDPanel: NSPanel {
 
     private var currentState: DictationState = .idle
     private var lastLevelRenderUptime: TimeInterval = 0
-    private var reviewEventTap: CFMachPort?
-    private var reviewRunLoopSource: CFRunLoopSource?
+    private let reviewTapBox = ReviewTapBox()
     private var localReviewKeyMonitor: Any?
     private var previewDismissTask: Task<Void, Never>?
     private let hostingController: NSHostingController<FloatingHUDView>
@@ -194,80 +195,100 @@ final class FloatingHUDPanel: NSPanel {
     }
 
     private func installReviewKeyInterceptorsIfNeeded() {
-        if reviewEventTap == nil {
-            let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-            let userInfo = Unmanaged.passUnretained(self).toOpaque()
-            let callback: CGEventTapCallBack = { _, type, event, refcon in
-                guard type == .keyDown, let refcon else {
-                    return Unmanaged.passUnretained(event)
-                }
-                let blockedMods: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
-                guard event.flags.isDisjoint(with: blockedMods) else {
-                    return Unmanaged.passUnretained(event)
-                }
-                let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-                guard keyCode == 18 || keyCode == 19 || keyCode == 20 || keyCode == 53 else {
-                    return Unmanaged.passUnretained(event)
-                }
-                let panel = Unmanaged<FloatingHUDPanel>.fromOpaque(refcon).takeUnretainedValue()
-                Task { @MainActor in
-                    panel.handleReviewKeyCode(keyCode)
-                }
-                return nil
-            }
+        installReviewEventTapIfNeeded()
+        installLocalReviewMonitorIfNeeded()
+    }
 
-            if let tap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .defaultTap,
-                eventsOfInterest: mask,
-                callback: callback,
-                userInfo: userInfo
-            ) {
-                let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-                CGEvent.tapEnable(tap: tap, enable: true)
-                reviewEventTap = tap
-                reviewRunLoopSource = source
+    private func installReviewEventTapIfNeeded() {
+        guard reviewTapBox.tap == nil else { return }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let userInfo = Unmanaged.passUnretained(self).toOpaque()
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let panel = Unmanaged<FloatingHUDPanel>.fromOpaque(refcon).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = panel.reviewTapBox.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                return Unmanaged.passUnretained(event)
             }
+            guard type == .keyDown,
+                  event.flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl, .maskShift]) else {
+                return Unmanaged.passUnretained(event)
+            }
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            guard hudReviewKeyCodes.contains(keyCode) else { return Unmanaged.passUnretained(event) }
+            Task { @MainActor in panel.handleReviewKeyCode(keyCode) }
+            return nil
         }
 
-        if localReviewKeyMonitor == nil {
-            localReviewKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                guard mods.isEmpty else { return event }
-                let code = event.keyCode
-                guard code == 18 || code == 19 || code == 20 || code == 53 else { return event }
-                guard let self, case .awaitingReview = self.currentState else { return event }
-                self.handleReviewKeyCode(code)
-                return nil
-            }
+        if let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: userInfo
+        ) {
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            reviewTapBox.install(tap: tap, source: source)
+        }
+    }
+
+    private func installLocalReviewMonitorIfNeeded() {
+        guard localReviewKeyMonitor == nil else { return }
+        localReviewKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty, hudReviewKeyCodes.contains(event.keyCode) else { return event }
+            guard let self, case .awaitingReview = self.currentState else { return event }
+            self.handleReviewKeyCode(event.keyCode)
+            return nil
         }
     }
 
     private func handleReviewKeyCode(_ keyCode: UInt16) {
-        guard case .awaitingReview = currentState else { return }
+        guard case let .awaitingReview(_, _, _, aiUnavailableReason) = currentState else { return }
+        let aiEnabled = aiUnavailableReason == nil
         switch keyCode {
-        case 18: onChooseRaw?()       // 1
-        case 19: onChooseAI?()        // 2
-        case 20: onChooseTranslate?() // 3
-        case 53: onCancel?()          // Esc
+        case 18: onChooseRaw?()                              // 1
+        case 19: if aiEnabled { onChooseAI?() }              // 2
+        case 20: if aiEnabled { onChooseTranslate?() }       // 3
+        case 53: onCancel?()                                 // Esc
         default: break
         }
     }
 }
 
-private extension FloatingHUDPanel {
-    func removeReviewKeyInterceptors() {
-        if let source = reviewRunLoopSource {
+private final class ReviewTapBox: @unchecked Sendable {
+    var tap: CFMachPort?
+    var source: CFRunLoopSource?
+
+    func install(tap: CFMachPort, source: CFRunLoopSource?) {
+        teardown()
+        self.tap = tap
+        self.source = source
+    }
+
+    func teardown() {
+        if let source {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            reviewRunLoopSource = nil
+            self.source = nil
         }
-        if let tap = reviewEventTap {
+        if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
-            reviewEventTap = nil
+            self.tap = nil
         }
+    }
+
+    deinit {
+        teardown()
+    }
+}
+
+private extension FloatingHUDPanel {
+    func removeReviewKeyInterceptors() {
+        reviewTapBox.teardown()
         if let monitor = localReviewKeyMonitor {
             NSEvent.removeMonitor(monitor)
             localReviewKeyMonitor = nil

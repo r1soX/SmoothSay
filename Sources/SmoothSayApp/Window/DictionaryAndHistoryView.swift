@@ -32,6 +32,15 @@ struct DictionaryAndHistoryView: View {
         }
     }
 
+    private var filteredDictionaryEntries: [DictionaryEntry] {
+        let query = historySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return viewModel.dictionaryEntries }
+        return viewModel.dictionaryEntries.filter { entry in
+            entry.term.localizedCaseInsensitiveContains(query)
+                || (entry.replacement?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
     private func localized(_ ru: String, _ en: String) -> String {
         viewModel.uiLanguage.localized(ru, en)
     }
@@ -58,7 +67,9 @@ struct DictionaryAndHistoryView: View {
         }
         .searchable(
             text: $historySearchText,
-            prompt: localized("Поиск по истории и приложениям…", "Search history and apps…")
+            prompt: selectedTab == .history
+                ? localized("Поиск по истории и приложениям…", "Search history and apps…")
+                : localized("Поиск по словарю…", "Search dictionary…")
         )
         .task {
             await viewModel.refreshDictionaryAndHistory()
@@ -238,11 +249,16 @@ private extension DictionaryAndHistoryView {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(SmoothSayTheme.cardPadding)
+                } else if filteredDictionaryEntries.isEmpty {
+                    Text(localized("Ничего не найдено.", "No matching terms found."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(SmoothSayTheme.cardPadding)
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(viewModel.dictionaryEntries.enumerated()), id: \.element.id) { index, entry in
+                        ForEach(Array(filteredDictionaryEntries.enumerated()), id: \.element.id) { index, entry in
                             dictionaryRow(entry)
-                            if index < viewModel.dictionaryEntries.count - 1 {
+                            if index < filteredDictionaryEntries.count - 1 {
                                 Divider().padding(.leading, 16)
                             }
                         }

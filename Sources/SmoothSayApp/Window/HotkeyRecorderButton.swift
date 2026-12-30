@@ -52,6 +52,7 @@ struct HotkeyRecorderButton: View {
     @State private var validationHint: String?
     @State private var keyMonitor: Any?
     @State private var clickMonitor: Any?
+    @State private var stoppedByMouseUptime: TimeInterval = 0
 
     private func localized(_ ru: String, _ en: String) -> String {
         uiLanguage.localized(ru, en)
@@ -70,7 +71,7 @@ struct HotkeyRecorderButton: View {
                 Button {
                     if isRecording {
                         stopRecording()
-                    } else {
+                    } else if ProcessInfo.processInfo.systemUptime - stoppedByMouseUptime > 0.25 {
                         startRecording()
                     }
                 } label: {
@@ -125,6 +126,7 @@ struct HotkeyRecorderButton: View {
         isRecording = true
 
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            stoppedByMouseUptime = ProcessInfo.processInfo.systemUptime
             stopRecording()
             return event
         }
@@ -137,7 +139,8 @@ struct HotkeyRecorderButton: View {
             let modifiers = extractModifiers(from: event.modifierFlags)
             let functionKeyCodes: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
             let isStandaloneFunctionKey = functionKeyCodes.contains(event.keyCode)
-            guard !modifiers.isEmpty || isStandaloneFunctionKey else {
+            let standardModifiers = modifiers.subtracting(.fn)
+            guard !standardModifiers.isEmpty || isStandaloneFunctionKey else {
                 NSSound.beep()
                 validationHint = localized(
                     "Используйте модификатор (⌘, ⌥, ⌃, ⇧) + клавишу или отдельную клавишу F1–F12.",
@@ -145,7 +148,8 @@ struct HotkeyRecorderButton: View {
                 )
                 return nil
             }
-            let trigger = HotkeyTrigger.custom(keyCode: event.keyCode, modifiers: modifiers)
+            let finalModifiers = isStandaloneFunctionKey ? standardModifiers : modifiers
+            let trigger = HotkeyTrigger.custom(keyCode: event.keyCode, modifiers: finalModifiers)
             stopRecording()
             onCapture(trigger)
             return nil

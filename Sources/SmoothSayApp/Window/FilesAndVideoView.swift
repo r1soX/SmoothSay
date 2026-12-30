@@ -114,6 +114,7 @@ struct FilesAndVideoView: View {
 
         if let selected = viewModel.selectedFileItem {
             FileTranscriptDetailView(viewModel: viewModel, item: selected)
+                .id(selected.id)
         }
     }
 
