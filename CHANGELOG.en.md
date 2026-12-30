@@ -6,43 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.3.0-beta.4] - 2026-12-31
-
-### Fixed
-- **Clean, Glitch-Free Meeting System Audio:** switched `ScreenCaptureKit` capture to native `48 kHz stereo` with `AudioBufferList` extraction and contiguous track appending (eliminating stuttering/quiet YouTube & Zoom audio), plus acoustic-bleed deduplication when Mac speakers leak into the mic.
-
-## [1.3.0-beta.3] - 2026-12-31
-
-### Fixed
-- **Crash starting meeting recording or dictation during background video / Bluetooth playback:** `AVAudioEngineAdapter` now installs the input tap with `format: nil` and lazily adapts `AVAudioConverter` to the live hardware buffer format, eliminating `NSException` aborts in `AVAudioEngineGraph::InstallTapOnNode`.
-
-## [1.3.0-beta.2] - 2026-12-31
+## [1.3.0] - 2026-12-31
 
 ### Added
-- **⚡ Inline Voice Command Mode:** highlight any text in any app, hold your dictation hotkey, and speak an editing instruction (*"Make this shorter and more polite"*, *"Translate to English"*, *"Format as bullet points"*) — local AI transforms and replaces the selection in-place.
-- **🎙️ Speaker-Labeled Meeting Transcripts (`[You]` / `[Other]`):** Meeting Recorder now captures your mic and Mac system audio on separate tracks and merges them into a chronological speaker-labeled dialogue.
+- **⚡ Inline Voice Command Mode:** highlight any text in any app, hold your dictation hotkey, and speak an editing instruction (*"Make this shorter and more polite"*, *"Translate to English"*, *"Format as bullet points"*) — local AI rewrites and replaces your selection in-place while preserving the original on error.
+- **🎙️ Speaker-Labeled Meeting Recorder (`[You]` / `[Other]`):** captures your mic and Mac system audio (`48 kHz stereo` via `ScreenCaptureKit`) on separate tracks, filters speaker-to-mic acoustic bleed, and merges a clean chronological dialogue.
 - **1-Click Meeting AI Templates:** dedicated **Summary**, **Action Items**, and **Follow-up Email** buttons for file & meeting transcripts, with Copy and Clear actions.
-
-### Fixed
-- **macOS Quit & Reopen After Permissions:** fixed an issue where the open "macOS Permissions" sheet prevented macOS System Settings from restarting SmoothSay after granting permissions.
-
-## [1.3.0-beta.1] - 2026-12-30
-
-### Added
-- **Complete UI/UX Redesign (Native macOS Pro + Studio):** unified design system with SmoothSay's adaptive emerald accent, clean hairline cards, and refined Dark & Light mode contrast.
-- **Grouped 6-Tab Sidebar:** *Workspace* (Overview, Files & Meetings, History & Dictionary) and *System* (Models & AI, Settings, Updates). Permissions moved into a dedicated setup sheet with optional Screen Recording status.
-- **4 Focused Tabs in Settings:** *Dictation*, *AI & Translation*, *HUD* (frosted-glass preview over a desktop backdrop, 5 visual animation tiles, and a "Preview on Screen" button), and *General*.
-- **Unified Models & AI Hub:** manage both Whisper speech models and local Qwen AI models in one place with total disk usage, "Reveal in Finder", direct 1.5B/3B switching, and delete confirmation dialogs.
-- **Beta Build Rollback to Stable:** beta builds now show a dedicated one-click card in Updates to switch back to Stable and open the latest stable release.
+- **Complete UI/UX Redesign (Native macOS Pro + Studio):** unified emerald-accented design system, grouped 6-tab sidebar (*Workspace* / *System*), 4 focused Settings tabs, unified Models & AI hub (Whisper + Qwen LLM with disk usage and delete confirmations), Permissions setup sheet, and Beta-to-Stable rollback card.
 
 ### Changed
-- **Cleaner Overview Dashboard:** auto-collapsing readiness bar, interactive stats with a first-run prompt, and a compact Quick Drop Strip that routes files directly to Files & Meetings.
-- **Files & Meetings + History & Dictionary:** segmented workspaces, `LazyVStack` rendering, native `⌘F` history search, expandable Raw vs. AI diff, preserved Q&A question text, and Copy buttons on AI answers.
-- **Decluttered Menu Bar:** grouped "Last Dictation" submenu, AI Editor toggle, native SF Symbols, and working `⌘,` Settings shortcut.
+- **Refreshed Overview, Files & Meetings, and History & Dictionary:** auto-collapsing readiness bar, quick file drop strip, dedicated History & Dictionary tabs with native `⌘F` search, expandable Raw vs. AI diff, and a cleaner menu bar with "Last Dictation" submenu and working `⌘,`.
 
 ### Fixed
-- **Floating HUD Glass & Shortcuts:** restored true `.ultraThinMaterial` glass with native drop shadow and smooth frame animations, swallowed `1`/`2`/`3`/`Esc` review keys via `CGEventTap` so digits never leak into the active app, fixed dimmed Russian `"ИИ"` preview contrast, added hover states + `Esc` hint, and added Reduce Motion support.
-- **Custom Hotkey Recorder:** cancels automatically on outside clicks / focus loss and displays an inline hint for bare keys without modifiers.
+- **Floating HUD Glass & Shortcuts:** restored true `.ultraThinMaterial` glass with native drop shadow and smooth frame transitions, swallowed `1`/`2`/`3`/`Esc` review keys via `CGEventTap` so digits never leak into the active app, fixed Russian `"ИИ"` preview contrast, added hover states + `Esc` hint, and added Reduce Motion support.
+- **Audio & macOS Reliability:** fixed `AVAudioEngine` `InstallTapOnNode` crash during background video/Bluetooth playback, eliminated meeting recording jitter/stuttering, fixed macOS "Quit & Reopen" blocking when the Permissions sheet was open, and fixed sticky custom hotkey recording.
 
 ## [1.2.0] - 2026-12-30
 
