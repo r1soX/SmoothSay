@@ -39,5 +39,8 @@ jobs:
           xcodegen generate
           xcodebuild -project SmoothSay.xcodeproj -scheme SmoothSay -configuration Debug -destination 'platform=macOS,arch=arm64' CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
 
+      - name: Run release script unit tests
+        run: python3 -m unittest discover -s scripts/release/tests -v
+
       - name: Validate CHANGELOG.md
-        run: grep -q "^## \[Unreleased\]$" CHANGELOG.md
+        run: python3 scripts/release/extract_changelog.py --changelog CHANGELOG.md --validate-only
