@@ -14,9 +14,32 @@
 [![Latest Release](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&color=brightgreen)](https://github.com/r1soX/SmoothSay/releases)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-2ea44f)](#privacy--security)
 
-[Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues)
+[Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues)
+
+<br />
+
+<img src="assets/screenshots/overview.png" alt="SmoothSay Overview" width="820" />
 
 </div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/files-and-video.png" alt="Files, Video & Meeting Recorder" />
+      <br />
+      <sub><b>Files, Video, Meeting Recorder & Watch Folder</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/settings-hud.png" alt="Floating HUD Appearance & Settings" />
+      <br />
+      <sub><b>5 Voice-Reactive HUD Animations & Settings</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
