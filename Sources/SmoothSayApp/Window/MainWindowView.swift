@@ -38,6 +38,8 @@ struct MainWindowView: View {
         switch viewModel.selectedTab {
         case .overview:
             OverviewSettingsView(viewModel: viewModel)
+        case .filesAndVideo:
+            FilesAndVideoView(viewModel: viewModel)
         case .permissions:
             PermissionsWizardView(viewModel: viewModel)
         case .models:

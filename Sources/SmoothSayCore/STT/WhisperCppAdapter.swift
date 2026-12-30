@@ -21,10 +21,18 @@ private let whisperAbortCallback: @convention(c) (UnsafeMutableRawPointer?) -> B
     return flag.isAborted
 }
 
+private struct ExtractedTranscript: Sendable {
+    let text: String
+    let language: String?
+    let segments: [TranscriptSegment]
+}
+
 private struct WhisperRunConfiguration: Sendable {
     let audioDuration: TimeInterval
     let language: String?
     let initialPrompt: String?
+    let includeTimestamps: Bool
+    let translateToEnglish: Bool
 }
 
 /// Owns a `whisper_context` pointer and guarantees deterministic C-heap deallocation.
@@ -118,41 +126,31 @@ public actor WhisperCppAdapter: STTEngineAdapter {
 
         let normalizedLanguage = Self.normalizeLanguageHint(context.languageHint)
         let configuration = WhisperRunConfiguration(
-            audioDuration: audio.duration,
-            language: normalizedLanguage,
-            initialPrompt: Self.normalizePrompt(context.initialPrompt)
+            audioDuration: audio.duration, language: normalizedLanguage,
+            initialPrompt: Self.normalizePrompt(context.initialPrompt),
+            includeTimestamps: context.includeTimestamps, translateToEnglish: context.translateToEnglish
         )
         let abortFlag = WhisperAbortFlag()
         let status = await withTaskCancellationHandler {
             Self.runWhisperFullSerialized(
-                lock: contextLock,
-                on: activeContext,
-                samples: pcm16k,
-                configuration: configuration,
-                abortFlag: abortFlag
+                lock: contextLock, on: activeContext, samples: pcm16k,
+                configuration: configuration, abortFlag: abortFlag
             )
-        } onCancel: {
-            abortFlag.cancel()
-        }
+        } onCancel: { abortFlag.cancel() }
 
-        if abortFlag.isAborted || status != 0 {
-            unload()
-        }
+        if abortFlag.isAborted || status != 0 { unload() }
         try Task.checkCancellation()
         guard status == 0 else {
             throw DictationError.transcriptionFailed("whisper_full failed with status code \(status).")
         }
 
-        let (transcriptText, detectedLanguage) = Self.extractResultsSerialized(
-            lock: contextLock,
-            from: activeContext,
-            fallbackLanguage: normalizedLanguage
+        let extracted = Self.extractResultsSerialized(
+            lock: contextLock, from: activeContext,
+            fallbackLanguage: normalizedLanguage, includeTimestamps: context.includeTimestamps
         )
         return TranscriptResult(
-            text: transcriptText,
-            language: detectedLanguage,
-            duration: audio.duration,
-            engineName: "whisper.cpp"
+            text: extracted.text, language: extracted.language,
+            duration: audio.duration, engineName: "whisper.cpp", segments: extracted.segments
         )
     }
 
@@ -250,13 +248,17 @@ private extension WhisperCppAdapter {
     static func extractResultsSerialized(
         lock: NSLock,
         from contextBox: WhisperContextBox,
-        fallbackLanguage: String?
-    ) -> (String, String?) {
+        fallbackLanguage: String?,
+        includeTimestamps: Bool
+    ) -> ExtractedTranscript {
         lock.lock()
         defer { lock.unlock() }
-        let text = extractTranscriptText(from: contextBox.pointer)
+        let segments = includeTimestamps ? extractTranscriptSegments(from: contextBox.pointer) : []
+        let text = includeTimestamps
+            ? segments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            : extractTranscriptText(from: contextBox.pointer)
         let language = extractDetectedLanguage(from: contextBox.pointer) ?? fallbackLanguage
-        return (text, language)
+        return ExtractedTranscript(text: text, language: language, segments: segments)
     }
 
     static func runWhisperFull(
@@ -265,7 +267,7 @@ private extension WhisperCppAdapter {
         configuration: WhisperRunConfiguration,
         abortFlag: WhisperAbortFlag
     ) -> Int32 {
-        let baseParams = makeFullParams(audioDuration: configuration.audioDuration)
+        let baseParams = makeFullParams(configuration: configuration)
         return withOptionalCString(configuration.language) { languagePointer in
             withOptionalCString(configuration.initialPrompt) { promptPointer in
                 withExtendedLifetime(abortFlag) {
@@ -311,7 +313,25 @@ private extension WhisperCppAdapter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func makeFullParams(audioDuration: TimeInterval) -> whisper_full_params {
+    static func extractTranscriptSegments(from context: OpaquePointer) -> [TranscriptSegment] {
+        let segmentCount = whisper_full_n_segments(context)
+        var result: [TranscriptSegment] = []
+        result.reserveCapacity(Int(max(0, segmentCount)))
+
+        for index in 0..<segmentCount {
+            guard let textPointer = whisper_full_get_segment_text(context, index) else {
+                continue
+            }
+            let text = String(cString: textPointer).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let start = TimeInterval(whisper_full_get_segment_t0(context, index)) / 100.0
+            let end = TimeInterval(whisper_full_get_segment_t1(context, index)) / 100.0
+            result.append(TranscriptSegment(startSeconds: start, endSeconds: end, text: text))
+        }
+        return result
+    }
+
+    static func makeFullParams(configuration: WhisperRunConfiguration) -> whisper_full_params {
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         let activeCores = ProcessInfo.processInfo.activeProcessorCount
         // Keep helper threads on Performance cores alongside Metal GPU.
@@ -319,10 +339,10 @@ private extension WhisperCppAdapter {
         params.greedy.best_of = 1
         params.temperature = 0.0
         params.temperature_inc = 0.0
-        params.single_segment = audioDuration < 25.0
-        params.translate = false
-        params.no_context = true
-        params.no_timestamps = true
+        params.single_segment = !configuration.includeTimestamps && configuration.audioDuration < 25.0
+        params.translate = configuration.translateToEnglish
+        params.no_context = !configuration.includeTimestamps
+        params.no_timestamps = !configuration.includeTimestamps
         params.print_special = false
         params.print_progress = false
         params.print_realtime = false

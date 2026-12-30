@@ -128,7 +128,7 @@ extension AppViewModel {
             }
             do {
                 let buffer = try await Task.detached(priority: .userInitiated) {
-                    try AudioFileDecoder.decodeTo16kHzMono(url: url)
+                    try await AudioFileDecoder.decodeTo16kHzMono(url: url)
                 }.value
                 try Task.checkCancellation()
 

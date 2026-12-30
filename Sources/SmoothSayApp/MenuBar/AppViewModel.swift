@@ -176,6 +176,11 @@ final class AppViewModel {
     var fileTranscriptionResult: String?
     var fileTranscriptionError: String?
     var fileTranscriptionTask: Task<Void, Never>?
+    var fileQueue: [FileTranscriptionItem] = []
+    var selectedFileItemID: UUID?
+    var translateFilesToEnglish = false
+    var fileQueueTask: Task<Void, Never>?
+    var fileAITask: Task<Void, Never>?
 
     var dictionaryEntries: [DictionaryEntry] = []
     var historyEntries: [DictationHistoryEntry] = []
@@ -353,6 +358,10 @@ extension AppViewModel {
         cancelOneClickAISetup()
         fileTranscriptionTask?.cancel()
         fileTranscriptionTask = nil
+        fileQueueTask?.cancel()
+        fileQueueTask = nil
+        fileAITask?.cancel()
+        fileAITask = nil
         audioDucker.restore()
         aiSyncTask?.cancel()
         aiSyncTask = nil

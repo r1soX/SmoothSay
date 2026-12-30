@@ -84,10 +84,39 @@ public struct WhisperModelDescriptor: Sendable, Equatable, Identifiable, Codable
 public struct STTContext: Sendable, Equatable {
     public let languageHint: String?
     public let initialPrompt: String?
+    public let includeTimestamps: Bool
+    public let translateToEnglish: Bool
 
-    public init(languageHint: String? = nil, initialPrompt: String? = nil) {
+    public init(
+        languageHint: String? = nil,
+        initialPrompt: String? = nil,
+        includeTimestamps: Bool = false,
+        translateToEnglish: Bool = false
+    ) {
         self.languageHint = languageHint
         self.initialPrompt = initialPrompt
+        self.includeTimestamps = includeTimestamps
+        self.translateToEnglish = translateToEnglish
+    }
+}
+
+/// A single timestamped segment produced during file or long-form transcription.
+public struct TranscriptSegment: Sendable, Equatable, Identifiable, Codable {
+    public let id: UUID
+    public let startSeconds: TimeInterval
+    public let endSeconds: TimeInterval
+    public let text: String
+
+    public init(
+        id: UUID = UUID(),
+        startSeconds: TimeInterval,
+        endSeconds: TimeInterval,
+        text: String
+    ) {
+        self.id = id
+        self.startSeconds = max(0, startSeconds)
+        self.endSeconds = max(self.startSeconds, endSeconds)
+        self.text = text
     }
 }
 
@@ -97,16 +126,19 @@ public struct TranscriptResult: Sendable, Equatable {
     public let language: String?
     public let duration: TimeInterval
     public let engineName: String
+    public let segments: [TranscriptSegment]
 
     public init(
         text: String,
         language: String? = nil,
         duration: TimeInterval,
-        engineName: String
+        engineName: String,
+        segments: [TranscriptSegment] = []
     ) {
         self.text = text
         self.language = language
         self.duration = duration
         self.engineName = engineName
+        self.segments = segments
     }
 }

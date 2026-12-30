@@ -36,6 +36,7 @@ enum AppInterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
 /// Sidebar sections in the SmoothSay main configuration window.
 enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case overview
+    case filesAndVideo
     case permissions
     case models
     case settings
@@ -49,6 +50,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .overview:
             return uiLanguage.localized("Обзор", "Overview")
+        case .filesAndVideo:
+            return uiLanguage.localized("Файлы и видео", "Files & Video")
         case .permissions:
             return uiLanguage.localized("Разрешения", "Permissions")
         case .models:
@@ -68,6 +71,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .overview:
             return "waveform.badge.mic"
+        case .filesAndVideo:
+            return "doc.on.doc.fill"
         case .permissions:
             return "checkmark.shield"
         case .models:
