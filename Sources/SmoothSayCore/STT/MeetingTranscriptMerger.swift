@@ -11,14 +11,19 @@ public enum MeetingTranscriptMerger {
     }
 
     /// Combines microphone and system-audio segments into chronological speaker-labeled segments,
-    /// coalescing consecutive fragments from the same speaker separated by <= 1.5 seconds.
+    /// filtering MacBook speaker-to-mic acoustic bleed and coalescing consecutive same-speaker fragments.
     public static func merge(
         micSegments: [TranscriptSegment],
         systemSegments: [TranscriptSegment],
         micLabel: String,
         systemLabel: String
     ) -> [TranscriptSegment] {
-        let combined = (label(micSegments, speaker: micLabel) + label(systemSegments, speaker: systemLabel))
+        let labeledSystem = label(systemSegments, speaker: systemLabel)
+        let labeledMic = label(micSegments, speaker: micLabel).filter { micItem in
+            !isAcousticBleed(micItem, matchingAny: labeledSystem)
+        }
+
+        let combined = (labeledMic + labeledSystem)
             .sorted { lhs, rhs in
                 lhs.startSeconds != rhs.startSeconds
                     ? lhs.startSeconds < rhs.startSeconds
@@ -48,6 +53,25 @@ public enum MeetingTranscriptMerger {
                 text: "[\($0.speaker)] \($0.text)"
             )
         }
+    }
+
+    private static func isAcousticBleed(_ mic: LabeledSegment, matchingAny system: [LabeledSegment]) -> Bool {
+        let micNorm = normalizeForBleedCheck(mic.text)
+        guard !micNorm.isEmpty else { return false }
+        return system.contains { sys in
+            let timeClose = abs(mic.startSeconds - sys.startSeconds) <= 2.0
+                || (mic.startSeconds <= sys.endSeconds + 1.0 && mic.endSeconds >= sys.startSeconds - 1.0)
+            guard timeClose else { return false }
+            let sysNorm = normalizeForBleedCheck(sys.text)
+            return sysNorm == micNorm || sysNorm.contains(micNorm) || micNorm.contains(sysNorm)
+        }
+    }
+
+    private static func normalizeForBleedCheck(_ text: String) -> String {
+        text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     private static func label(_ segments: [TranscriptSegment], speaker: String) -> [LabeledSegment] {

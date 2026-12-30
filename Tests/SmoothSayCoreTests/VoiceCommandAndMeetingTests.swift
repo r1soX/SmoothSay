@@ -117,6 +117,28 @@ struct VoiceCommandAndMeetingTests {
         #expect(merged[2].text == "[Вы] Отлично!")
     }
 
+    @Test("MeetingTranscriptMerger filters MacBook speaker-to-mic acoustic bleed duplicates")
+    func testMeetingTranscriptMergerAcousticBleed() {
+        let mic = [
+            TranscriptSegment(startSeconds: 0.1, endSeconds: 2.0, text: "Пальто чушпан."),
+            TranscriptSegment(startSeconds: 6.0, endSeconds: 8.0, text: "Мой комментарий."),
+        ]
+        let system = [
+            TranscriptSegment(startSeconds: 0.0, endSeconds: 2.0, text: "Пальто чушпан."),
+        ]
+
+        let merged = MeetingTranscriptMerger.merge(
+            micSegments: mic,
+            systemSegments: system,
+            micLabel: "Вы",
+            systemLabel: "Собеседник"
+        )
+
+        #expect(merged.count == 2)
+        #expect(merged[0].text == "[Собеседник] Пальто чушпан.")
+        #expect(merged[1].text == "[Вы] Мой комментарий.")
+    }
+
     @Test("DictationOrchestrator runs Voice Command Mode when text is selected and postProcessor is active")
     func testOrchestratorVoiceCommandSuccess() async throws {
         let injector = SelectedTextMockInjector(selectedText: "send me the file asap")

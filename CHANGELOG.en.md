@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0-beta.4] - 2026-12-31
+
+### Fixed
+- **Clean, Glitch-Free Meeting System Audio:** switched `ScreenCaptureKit` capture to native `48 kHz stereo` with `AudioBufferList` extraction and contiguous track appending (eliminating stuttering/quiet YouTube & Zoom audio), plus acoustic-bleed deduplication when Mac speakers leak into the mic.
+
 ## [1.3.0-beta.3] - 2026-12-31
 
 ### Fixed
