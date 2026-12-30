@@ -44,6 +44,12 @@ private struct MenuBarContentView: View {
         }
         .keyboardShortcut(",")
 
+        if viewModel.lastDictatedText != nil {
+            Button(localized("Скопировать последнюю диктовку", "Copy Last Dictation")) {
+                viewModel.copyLastDictationToClipboard()
+            }
+        }
+
         if !viewModel.permissions.microphoneAuthorized {
             Button(localized("Разрешить доступ к микрофону…", "Grant Microphone Access…")) {
                 Task {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SmoothSayCore
 
@@ -42,18 +43,6 @@ extension AppViewModel {
         syncMonitorState()
     }
 
-    func resolveSpeechRecognitionPermission() async {
-        permissions.refresh()
-        if permissions.canPromptSpeechRecognitionDirectly {
-            let granted = await permissions.requestSpeechRecognitionAccess()
-            if !granted {
-                permissions.openSpeechRecognitionSettings()
-            }
-        } else if !permissions.speechRecognitionAuthorized {
-            permissions.openSpeechRecognitionSettings()
-        }
-    }
-
     func refreshPermissionsAndSyncMonitor() {
         permissions.refresh()
         syncMonitorState()
@@ -74,9 +63,6 @@ extension AppViewModel {
             } else {
                 requestAutoOpenMainWindow(on: .updatesAndChangelog)
             }
-            if permissions.allRequiredGranted && permissions.canPromptSpeechRecognitionDirectly {
-                _ = await permissions.requestSpeechRecognitionAccess()
-            }
             await refreshChangelog()
             return
         }
@@ -87,10 +73,6 @@ extension AppViewModel {
             requestAutoOpenMainWindow(on: .models)
         } else if case .translocatedOrReadOnly = bundleInstallState {
             requestAutoOpenMainWindow(on: .overview)
-        }
-
-        if permissions.allRequiredGranted && permissions.canPromptSpeechRecognitionDirectly {
-            _ = await permissions.requestSpeechRecognitionAccess()
         }
     }
 
@@ -234,9 +216,44 @@ extension AppViewModel {
         await orchestrator.handle(action)
     }
 
+    func refreshAvailableMicrophones() {
+        availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
+        do {
+            try LaunchAtLoginController.setEnabled(enabled)
+            launchAtLoginEnabled = LaunchAtLoginController.isEnabled || enabled
+        } catch {
+            launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+            launchAtLoginError = error.localizedDescription
+        }
+    }
+
+    func copyLastDictationToClipboard() {
+        guard let text = lastDictatedText, !text.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    private func playRecordingCueIfNeeded(from oldState: DictationState, to newState: DictationState) {
+        guard recordingSoundsEnabled else { return }
+        let wasRecording: Bool = if case .recording = oldState { true } else { false }
+        let isRecording: Bool = if case .recording = newState { true } else { false }
+        if !wasRecording && isRecording {
+            RecordingSoundPlayer.playStart()
+        } else if wasRecording && !isRecording {
+            RecordingSoundPlayer.playStop()
+        }
+    }
+
     func handleOrchestratorState(_ newState: DictationState) {
         hudDismissTask?.cancel()
         hudDismissTask = nil
+
+        playRecordingCueIfNeeded(from: state, to: newState)
 
         state = newState
         switch newState {
@@ -244,11 +261,17 @@ extension AppViewModel {
             hudPanel.hide()
         case .recording, .transcribing, .polishing, .awaitingReview, .inserting:
             hudPanel.show(with: newState)
-        case .done:
+        case let .done(preview, _):
+            if !preview.isEmpty {
+                lastDictatedText = preview
+            }
             hudPanel.show(with: newState)
             scheduleHUDDismiss(after: Timing.donePreviewDuration)
             Task { @MainActor [weak self] in
                 await self?.refreshHistoryEntries()
+                if let latest = self?.historyEntries.first?.finalText, !latest.isEmpty {
+                    self?.lastDictatedText = latest
+                }
             }
         case .error:
             hudPanel.show(with: newState)

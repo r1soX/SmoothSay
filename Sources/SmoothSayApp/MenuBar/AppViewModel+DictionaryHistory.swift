@@ -21,6 +21,9 @@ extension AppViewModel {
         guard let historyStore else { return }
         do {
             historyEntries = try await historyStore.listHistoryEntries()
+            if let latest = historyEntries.first?.finalText, !latest.isEmpty {
+                lastDictatedText = latest
+            }
         } catch {
             storageError = error.localizedDescription
         }
