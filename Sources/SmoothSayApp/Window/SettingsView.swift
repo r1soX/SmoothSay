@@ -236,6 +236,15 @@ private extension SettingsView {
             .pickerStyle(.radioGroup)
             .labelsHidden()
 
+            HotkeyRecorderButton(
+                uiLanguage: viewModel.uiLanguage,
+                currentTrigger: viewModel.hotkeyConfig.trigger
+            ) { newTrigger in
+                var updated = viewModel.hotkeyConfig
+                updated.trigger = newTrigger
+                viewModel.hotkeyConfig = updated
+            }
+
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "globe")
                     .foregroundStyle(.secondary)

@@ -50,6 +50,15 @@ private struct MenuBarContentView: View {
             }
         }
 
+        Button(
+            viewModel.isRecordingMeeting
+                ? localized("Остановить запись созвона", "Stop Meeting Recording")
+                : localized("Записать созвон…", "Record Meeting…")
+        ) {
+            viewModel.toggleMeetingRecording()
+        }
+        .disabled(viewModel.downloadedModelIDs.isEmpty && !viewModel.isRecordingMeeting)
+
         if !viewModel.permissions.microphoneAuthorized {
             Button(localized("Разрешить доступ к микрофону…", "Grant Microphone Access…")) {
                 Task {

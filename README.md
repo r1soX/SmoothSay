@@ -4,10 +4,12 @@ Offline macOS menu bar voice dictation app for Apple Silicon (`macOS 14.0+`) pow
 
 ## Features
 
-- **Offline Speech-to-Text:** Fast Russian and English dictation on Apple Silicon (`arm64`) — your voice never leaves your Mac.
-- **Push-to-Talk Hotkeys:** Configurable dictation key (`Right Option`, `Left Option`, or `Fn / 🌐`).
-- **Live Floating HUD:** Minimal floating indicator showing real-time transcription while recording.
-- **Personal Dictionary & History:** Custom vocabulary terms and quick copy access to recent dictations.
+- **100% Offline Speech-to-Text (`whisper.cpp` Metal):** Fast Russian, English, and mixed RU+EN dictation on Apple Silicon (`arm64`) — your audio never leaves your Mac.
+- **Flexible Hotkeys:** Hold or double-tap `Right Option`, `Left Option`, `Fn / 🌐`, or record any custom shortcut combination.
+- **Customizable Floating HUD:** 5 live voice-reactive recording animations (*Classic Bars*, *Fluid Wave*, *Voice Orb*, *Pulse Dots*, *Spectrum*), selectable screen position (bottom or top), and elapsed recording timer.
+- **1-Click Local AI Editor:** Automatically downloads the local `llama.cpp` runtime and a compact `Qwen2.5` model for offline punctuation, cleanup, and 3 writing styles (*Natural*, *Professional*, *Concise*) — with instant raw insertion followed by one-click AI replacement in the HUD.
+- **Files, Video & Meeting Recorder:** Batch transcribe audio & video files (`.mp4`, `.mov`, `.m4a`, `.mp3`, `.wav`, `.ogg`), record meetings (microphone + Mac system audio via `ScreenCaptureKit`), monitor a Watch Folder automatically, export to `.txt`, `.md`, `.srt`, `.vtt`, and `.pdf`, and generate local AI summaries, action items, and Q&A.
+- **Personal Dictionary, Voice Snippets & History:** Custom terms, automatic voice snippet expansion (e.g. `"my email"` → your address), searchable history, usage stats, microphone selector, auto-ducking system volume, recording sound cues, and Launch at Login.
 - **Auto-Updates & Changelog:** Built-in Sparkle 2 updates (`stable` and `beta` channels) and an in-app release history viewer.
 
 ## Requirements

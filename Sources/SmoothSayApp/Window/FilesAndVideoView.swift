@@ -17,7 +17,9 @@ struct FilesAndVideoView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerSection
+                MeetingRecorderCard(viewModel: viewModel)
                 dropZoneCard
+                WatchFolderCard(viewModel: viewModel)
 
                 if !viewModel.fileQueue.isEmpty {
                     queueSection

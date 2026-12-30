@@ -12,12 +12,6 @@ import SwiftUI
 final class AppViewModel {
     static let mainWindowID = "main"
 
-    enum Timing {
-        static let donePreviewDuration: Duration = .milliseconds(1_400)
-        static let errorPreviewDuration: Duration = .milliseconds(2_800)
-        static let permissionPollInterval: Duration = .milliseconds(1_500)
-    }
-
     var state: DictationState = .idle {
         didSet {
             let isActive = state.isActive
@@ -28,17 +22,9 @@ final class AppViewModel {
     let permissions: PermissionsMonitor
 
     var selectedTab: MainWindowTab = .overview
-    private(set) var shouldAutoOpenMainWindow = false
+    var shouldAutoOpenMainWindow = false
 
     let launchContext: VersionLaunchContext
-    var didUpdateVersion: Bool { launchContext.didUpdateVersion }
-    var previousShortVersion: String? { launchContext.previousShortVersion }
-    var currentShortVersion: String { launchContext.currentShortVersion }
-    var bundleInstallState: AppBundleInstallState { launchContext.bundleInstallState }
-
-    var isDatabaseReadOnlyDowngrade: Bool {
-        historyStore?.isReadOnlyDowngrade ?? false
-    }
 
     var changelogSnapshot: ChangelogSnapshot
     var isRefreshingChangelog = false
@@ -91,41 +77,23 @@ final class AppViewModel {
     var availableMicrophones: [AudioInputDevice] = []
 
     var recordingSoundsEnabled: Bool {
-        didSet {
-            guard recordingSoundsEnabled != oldValue else { return }
-            AppSettingsStore.saveRecordingSoundsEnabled(recordingSoundsEnabled, to: userDefaults)
-        }
+        didSet { if recordingSoundsEnabled != oldValue { persistHUDAndAudioSettings() } }
     }
 
     var hudAnimationStyle: HUDAnimationStyle {
-        didSet {
-            guard hudAnimationStyle != oldValue else { return }
-            AppSettingsStore.saveHUDAnimationStyle(hudAnimationStyle, to: userDefaults)
-            hudPanel.animationStyle = hudAnimationStyle
-        }
+        didSet { if hudAnimationStyle != oldValue { persistHUDAndAudioSettings() } }
     }
 
     var hudPosition: HUDPosition {
-        didSet {
-            guard hudPosition != oldValue else { return }
-            AppSettingsStore.saveHUDPosition(hudPosition, to: userDefaults)
-            hudPanel.hudPosition = hudPosition
-        }
+        didSet { if hudPosition != oldValue { persistHUDAndAudioSettings() } }
     }
 
     var showRecordingTimer: Bool {
-        didSet {
-            guard showRecordingTimer != oldValue else { return }
-            AppSettingsStore.saveShowRecordingTimer(showRecordingTimer, to: userDefaults)
-            hudPanel.showRecordingTimer = showRecordingTimer
-        }
+        didSet { if showRecordingTimer != oldValue { persistHUDAndAudioSettings() } }
     }
 
     var duckAudioWhileDictating: Bool {
-        didSet {
-            guard duckAudioWhileDictating != oldValue else { return }
-            AppSettingsStore.saveDuckAudioWhileDictating(duckAudioWhileDictating, to: userDefaults)
-        }
+        didSet { if duckAudioWhileDictating != oldValue { persistHUDAndAudioSettings() } }
     }
 
     var aiTone: PostProcessingTone {
@@ -182,6 +150,36 @@ final class AppViewModel {
     var fileQueueTask: Task<Void, Never>?
     var fileAITask: Task<Void, Never>?
 
+    var isRecordingMeeting = false
+    var meetingStartedAt: Date?
+    var meetingIncludeSystemAudio = true
+    var meetingCapturedSystemAudio = false
+    var meetingError: String?
+
+    var watchFolderPath: String? {
+        didSet {
+            guard watchFolderPath != oldValue else { return }
+            AppSettingsStore.saveWatchFolderPath(watchFolderPath, to: userDefaults)
+            syncWatchFolderMonitor()
+        }
+    }
+
+    var watchFolderEnabled: Bool {
+        didSet {
+            guard watchFolderEnabled != oldValue else { return }
+            AppSettingsStore.saveWatchFolderEnabled(watchFolderEnabled, to: userDefaults)
+            syncWatchFolderMonitor()
+        }
+    }
+
+    var watchFolderExportFormat: TranscriptExportFormat {
+        didSet {
+            guard watchFolderExportFormat != oldValue else { return }
+            AppSettingsStore.saveWatchFolderExportFormat(watchFolderExportFormat, to: userDefaults)
+            syncWatchFolderMonitor()
+        }
+    }
+
     var dictionaryEntries: [DictionaryEntry] = []
     var historyEntries: [DictationHistoryEntry] = []
     var lastDictatedText: String?
@@ -198,6 +196,8 @@ final class AppViewModel {
     let orchestrator: DictationOrchestrator
     let hudPanel: FloatingHUDPanel
     let audioDucker = AudioOutputDucker()
+    let meetingRecorder: MeetingRecorder
+    let watchFolderMonitor = WatchFolderMonitor()
     let changelogStore: ChangelogStore
     let sparkleUpdater: SparkleUpdaterController
 
@@ -210,8 +210,8 @@ final class AppViewModel {
     let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
     private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
 
-    private var isStarted = false
-    private var hasCheckedInitialSetup = false
+    var isStarted = false
+    var hasCheckedInitialSetup = false
     var isMonitorRunning = false
     var hasReportedMonitorStartFailure = false
     var hotkeyEventsTask: Task<Void, Never>?
@@ -219,8 +219,8 @@ final class AppViewModel {
     var hudDismissTask: Task<Void, Never>?
     var permissionWatchTask: Task<Void, Never>?
     var aiSyncTask: Task<Void, Never>?
-    private var appActivationObserver: NSObjectProtocol?
-    private var appTerminationObserver: NSObjectProtocol?
+    var appActivationObserver: NSObjectProtocol?
+    var appTerminationObserver: NSObjectProtocol?
 
     init(
         permissions: PermissionsMonitor = PermissionsMonitor(),
@@ -245,6 +245,8 @@ final class AppViewModel {
         self.showRecordingTimer = startup.showRecordingTimer
         self.duckAudioWhileDictating = startup.duckAudioWhileDictating
         self.aiTone = startup.aiTone; self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+        self.watchFolderPath = startup.watchFolderPath; self.watchFolderEnabled = startup.watchFolderEnabled
+        self.watchFolderExportFormat = startup.watchFolderExportFormat
         self.availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
         self.isEnabled = startup.isEnabled; self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
@@ -257,15 +259,12 @@ final class AppViewModel {
         let toneLock = OSAllocatedUnfairLock(initialState: startup.aiTone)
         let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
         let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
-        self.selectedModelLock = modelLock; self.languageLock = langLock
-        self.microphoneUIDLock = micLock; self.selectedLLMModelLock = llmLock
-        self.aiToneLock = toneLock; self.openAIAPIKeyLock = apiKeyLock
+        self.selectedModelLock = modelLock; self.languageLock = langLock; self.microphoneUIDLock = micLock
+        self.selectedLLMModelLock = llmLock; self.aiToneLock = toneLock; self.openAIAPIKeyLock = apiKeyLock
         self.dictationActiveLock = activeDictationLock
-
         let storeResult = Self.openHistoryStore()
         self.historyStore = storeResult.store; self.storageError = storeResult.error
-        self.changelogStore = ChangelogStore()
-        self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
+        self.changelogStore = ChangelogStore(); self.changelogSnapshot = Self.makeInitialChangelogSnapshot()
         self.sparkleUpdater = SparkleUpdaterController(
             userDefaults: userDefaults, bundleInstallState: launchContext.bundleInstallState,
             isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
@@ -274,118 +273,13 @@ final class AppViewModel {
         let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, toneLock: toneLock, llmModelStore: llmModelStore)
         self.whisperAdapter = whisper; self.localLlamaAdapter = localLlama
         self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
-        let processor = Self.buildPostProcessor(
-            settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock
-        )
+        let proc = Self.buildPostProcessor(settings: startup.ai, localLlamaAdapter: localLlama, apiKeyLock: apiKeyLock)
         self.orchestrator = Self.makeOrchestrator(config: OrchestratorWiringConfig(
             whisper: whisper, languageLock: langLock, microphoneUIDLock: micLock,
-            postProcessor: processor, mode: startup.ai.mode, historyStore: storeResult.store
+            postProcessor: proc, mode: startup.ai.mode, historyStore: storeResult.store
         ))
-        self.hudPanel = FloatingHUDPanel(); applyInitialHUDPreferences(startup)
-        configureHUDCallbacks(); startIfNeeded()
-    }
-}
-
-extension AppViewModel {
-    func applyInitialHUDPreferences(_ startup: StartupAppSettings) {
-        hudPanel.uiLanguage = startup.uiLanguage
-        hudPanel.animationStyle = startup.hudAnimationStyle
-        hudPanel.hudPosition = startup.hudPosition
-        hudPanel.showRecordingTimer = startup.showRecordingTimer
-    }
-
-    func startIfNeeded() {
-        guard !isStarted else { return }
-        isStarted = true
-
-        orchestratorStateTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            for await newState in self.orchestrator.stateStream {
-                guard !Task.isCancelled else { break }
-                self.handleOrchestratorState(newState)
-            }
-        }
-
-        appActivationObserver = observeNotification(NSApplication.didBecomeActiveNotification) { viewModel in
-            viewModel.refreshPermissionsAndSyncMonitor()
-            viewModel.refreshHelperStatus()
-            viewModel.refreshAvailableMicrophones()
-            viewModel.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
-            Task { @MainActor [weak viewModel] in
-                await viewModel?.refreshDownloadedModels()
-                await viewModel?.refreshDownloadedLLMModels()
-            }
-        }
-        appTerminationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.shutdown()
-            }
-        }
-
-        refreshPermissionsAndSyncMonitor()
-        Task { @MainActor [weak self] in
-            await self?.performInitialSetupCheck()
-        }
-    }
-
-    func openMainWindow(tab: MainWindowTab? = nil, using openWindow: OpenWindowAction) {
-        if let tab {
-            selectedTab = tab
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: Self.mainWindowID)
-    }
-
-    func consumeAutoOpenRequest() {
-        shouldAutoOpenMainWindow = false
-    }
-    func shutdown() {
-        if let observer = appActivationObserver {
-            NotificationCenter.default.removeObserver(observer)
-            appActivationObserver = nil
-        }
-        if let observer = appTerminationObserver {
-            NotificationCenter.default.removeObserver(observer)
-            appTerminationObserver = nil
-        }
-
-        cancelAllModelDownloads()
-        cancelAllLLMModelDownloads()
-        cancelOneClickAISetup()
-        fileTranscriptionTask?.cancel()
-        fileTranscriptionTask = nil
-        fileQueueTask?.cancel()
-        fileQueueTask = nil
-        fileAITask?.cancel()
-        fileAITask = nil
-        audioDucker.restore()
-        aiSyncTask?.cancel()
-        aiSyncTask = nil
-        orchestratorStateTask?.cancel()
-        orchestratorStateTask = nil
-        sparkleUpdater.cancelDeferredRelaunch()
-        stopActiveWork(hideHUD: true)
-        permissionWatchTask?.cancel()
-        permissionWatchTask = nil
-
-        whisperAdapter.unloadImmediately()
-        Task { [localLlamaAdapter] in
-            await localLlamaAdapter.unload()
-        }
-    }
-
-    func markInitialSetupCompleted() -> Bool {
-        guard !hasCheckedInitialSetup else { return false }
-        hasCheckedInitialSetup = true
-        return true
-    }
-
-    func requestAutoOpenMainWindow(on tab: MainWindowTab) {
-        selectedTab = tab
-        shouldAutoOpenMainWindow = true
+        self.hudPanel = FloatingHUDPanel()
+        self.meetingRecorder = MeetingRecorder(inputDeviceUIDProvider: { micLock.withLock { $0 } })
+        applyInitialHUDPreferences(startup); configureHUDCallbacks(); startIfNeeded(); syncWatchFolderMonitor()
     }
 }

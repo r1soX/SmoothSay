@@ -14,6 +14,7 @@ struct FileTranscriptionItem: Identifiable, Sendable {
 
     let id: UUID
     let url: URL
+    let autoExportFormat: TranscriptExportFormat?
     var status: Status = .queued
     var text: String = ""
     var segments: [TranscriptSegment] = []
@@ -26,9 +27,10 @@ struct FileTranscriptionItem: Identifiable, Sendable {
 
     var fileName: String { url.lastPathComponent }
 
-    init(id: UUID = UUID(), url: URL) {
+    init(id: UUID = UUID(), url: URL, autoExportFormat: TranscriptExportFormat? = nil) {
         self.id = id
         self.url = url
+        self.autoExportFormat = autoExportFormat
     }
 }
 
@@ -153,7 +155,42 @@ extension AppViewModel {
             fileQueue[idx].segments = expandedSegments
             fileQueue[idx].duration = transcript.duration
             fileQueue[idx].status = .completed
+
+            if let autoFormat = fileQueue[idx].autoExportFormat {
+                let targetURL = siblingExportURL(for: fileQueue[idx], format: autoFormat)
+                writeExportData(for: fileQueue[idx], format: autoFormat, to: targetURL)
+            }
         }
+    }
+
+    private func siblingExportURL(for item: FileTranscriptionItem, format: TranscriptExportFormat) -> URL {
+        item.url.deletingPathExtension().appendingPathExtension(format.fileExtension)
+    }
+
+    private func writeExportData(for item: FileTranscriptionItem, format: TranscriptExportFormat, to destination: URL) {
+        let stem = item.url.deletingPathExtension().lastPathComponent
+        let data: Data
+        switch format {
+        case .txt:
+            let content = TranscriptExporter.formatPlainText(
+                text: item.text, segments: item.segments, includeTimestamps: true
+            )
+            data = Data(content.utf8)
+        case .md:
+            let content = TranscriptExporter.formatMarkdown(
+                title: stem, text: item.text, segments: item.segments, summary: item.aiSummary
+            )
+            data = Data(content.utf8)
+        case .srt:
+            data = Data(TranscriptExporter.formatSRT(segments: item.segments, fallbackText: item.text).utf8)
+        case .vtt:
+            data = Data(TranscriptExporter.formatVTT(segments: item.segments, fallbackText: item.text).utf8)
+        case .pdf:
+            data = TranscriptExporter.renderPDFData(
+                title: stem, text: item.text, segments: item.segments, summary: item.aiSummary
+            )
+        }
+        try? data.write(to: destination, options: .atomic)
     }
 
     func exportFileItem(_ item: FileTranscriptionItem, format: TranscriptExportFormat) {
