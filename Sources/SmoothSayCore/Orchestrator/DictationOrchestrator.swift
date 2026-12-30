@@ -124,7 +124,7 @@ public actor DictationOrchestrator {
         }
     }
 
-    /// Inserts the raw STT transcript while awaiting review in `.askInHUD` mode.
+    /// Keeps the already-inserted raw STT transcript while awaiting review in `.askInHUD` mode.
     public func chooseRaw() async {
         guard case .awaitingReview = currentState,
               let review = pendingReview,
@@ -137,19 +137,15 @@ public actor DictationOrchestrator {
         speculativeAITask?.cancel()
         speculativeAITask = nil
 
-        let dictionary = await resolveDictionaryEntries()
-        guard isSessionActive(review.sessionID) else { return }
-        let expandedText = SnippetReplacer.apply(to: review.rawText, entries: dictionary)
-
-        await insertAndRecordHistory(
-            DictationOutcome(finalText: expandedText, rawText: review.rawText, usedAI: false),
+        await recordHistoryAndFinish(
+            DictationOutcome(finalText: review.rawText, rawText: review.rawText, usedAI: false),
             into: review.targetContext,
             sessionID: review.sessionID
         )
     }
 
-    /// Inserts the AI-polished text while awaiting review in `.askInHUD` mode,
-    /// awaiting an in-flight speculative run if needed and falling back to raw STT on failure.
+    /// Replaces the already-inserted raw STT text with AI-polished text in `.askInHUD` mode,
+    /// awaiting an in-flight speculative run if needed and keeping raw text on AI failure.
     public func chooseAI() async {
         guard case .awaitingReview = currentState,
               let review = pendingReview,
@@ -175,17 +171,25 @@ public actor DictationOrchestrator {
 
         guard isSessionActive(review.sessionID) else { return }
 
-        let finalText = aiText ?? review.rawText
-        await insertAndRecordHistory(
-            DictationOutcome(
-                finalText: finalText,
-                rawText: review.rawText,
-                usedAI: aiText != nil,
-                aiFallbackUsed: aiText == nil
-            ),
-            into: review.targetContext,
-            sessionID: review.sessionID
-        )
+        if let aiText, aiText != review.rawText {
+            await insertAndRecordHistory(
+                DictationOutcome(finalText: aiText, rawText: review.rawText, usedAI: true),
+                into: review.targetContext,
+                sessionID: review.sessionID,
+                replaceExisting: true
+            )
+        } else {
+            await recordHistoryAndFinish(
+                DictationOutcome(
+                    finalText: review.rawText,
+                    rawText: review.rawText,
+                    usedAI: aiText != nil,
+                    aiFallbackUsed: aiText == nil
+                ),
+                into: review.targetContext,
+                sessionID: review.sessionID
+            )
+        }
     }
 
     /// Cancels any active recording, transcription, review, or insertion and resets to `.idle`.

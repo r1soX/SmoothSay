@@ -44,6 +44,7 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
     private let baseURL: URL
     private let model: String
     private let apiKeyProvider: @Sendable () -> String?
+    private let toneProvider: @Sendable () -> PostProcessingTone
     private let timeout: TimeInterval
     private let temperature: Double
     private let maxTokens: Int?
@@ -53,6 +54,7 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         baseURL: URL,
         model: String,
         apiKeyProvider: @escaping @Sendable () -> String? = { nil },
+        toneProvider: @escaping @Sendable () -> PostProcessingTone = { .natural },
         timeout: TimeInterval = 15,
         temperature: Double = 0.1,
         maxTokens: Int? = nil,
@@ -61,6 +63,7 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         self.baseURL = baseURL
         self.model = model
         self.apiKeyProvider = apiKeyProvider
+        self.toneProvider = toneProvider
         self.timeout = timeout.isFinite ? max(1, timeout) : 15
         self.temperature = temperature.isFinite ? min(max(temperature, 0), 2) : 0.1
         self.maxTokens = maxTokens
@@ -83,7 +86,11 @@ public struct OpenAICompatibleLLMAdapter: PostProcessorAdapter {
         let promptInput = redaction?.sanitizedText ?? rawText
 
         let request = try buildRequest(
-            systemPrompt: PromptProfiles.systemPrompt(for: context.category, dictionary: dictionary),
+            systemPrompt: PromptProfiles.systemPrompt(
+                for: context.category,
+                dictionary: dictionary,
+                tone: toneProvider()
+            ),
             userPrompt: PromptProfiles.userPrompt(for: promptInput)
         )
 

@@ -121,6 +121,22 @@ final class AppViewModel {
         }
     }
 
+    var duckAudioWhileDictating: Bool {
+        didSet {
+            guard duckAudioWhileDictating != oldValue else { return }
+            AppSettingsStore.saveDuckAudioWhileDictating(duckAudioWhileDictating, to: userDefaults)
+        }
+    }
+
+    var aiTone: PostProcessingTone {
+        didSet {
+            guard aiTone != oldValue else { return }
+            let updatedTone = aiTone
+            AppSettingsStore.saveAITone(updatedTone, to: userDefaults)
+            aiToneLock.withLock { $0 = updatedTone }
+        }
+    }
+
     var launchAtLoginEnabled = false
     var launchAtLoginError: String?
 
@@ -155,6 +171,11 @@ final class AppViewModel {
     var llmActionError: String?
     var oneClickAISetupProgress: Double?
     var oneClickAISetupTask: Task<Void, Never>?
+    var isTranscribingFile = false
+    var transcribingFileName: String?
+    var fileTranscriptionResult: String?
+    var fileTranscriptionError: String?
+    var fileTranscriptionTask: Task<Void, Never>?
 
     var dictionaryEntries: [DictionaryEntry] = []
     var historyEntries: [DictationHistoryEntry] = []
@@ -171,6 +192,7 @@ final class AppViewModel {
     let hotkeyMonitor: HotkeyMonitor
     let orchestrator: DictationOrchestrator
     let hudPanel: FloatingHUDPanel
+    let audioDucker = AudioOutputDucker()
     let changelogStore: ChangelogStore
     let sparkleUpdater: SparkleUpdaterController
 
@@ -179,6 +201,7 @@ final class AppViewModel {
     private let languageLock: OSAllocatedUnfairLock<DictationLanguage>
     private let microphoneUIDLock: OSAllocatedUnfairLock<String?>
     let selectedLLMModelLock: OSAllocatedUnfairLock<String>
+    let aiToneLock: OSAllocatedUnfairLock<PostProcessingTone>
     let openAIAPIKeyLock: OSAllocatedUnfairLock<String?>
     private let dictationActiveLock: OSAllocatedUnfairLock<Bool>
 
@@ -213,9 +236,10 @@ final class AppViewModel {
         self.selectedModelID = startup.modelID; self.selectedLanguage = startup.language
         self.selectedMicrophoneUID = startup.selectedMicrophoneUID
         self.recordingSoundsEnabled = startup.recordingSoundsEnabled
-        self.hudAnimationStyle = startup.hudAnimationStyle
-        self.hudPosition = startup.hudPosition; self.showRecordingTimer = startup.showRecordingTimer
-        self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+        self.hudAnimationStyle = startup.hudAnimationStyle; self.hudPosition = startup.hudPosition
+        self.showRecordingTimer = startup.showRecordingTimer
+        self.duckAudioWhileDictating = startup.duckAudioWhileDictating
+        self.aiTone = startup.aiTone; self.launchAtLoginEnabled = LaunchAtLoginController.isEnabled
         self.availableMicrophones = AudioInputDeviceDiscovery.availableInputDevices()
         self.isEnabled = startup.isEnabled; self.aiSettings = startup.ai
         self.hasStoredOpenAIAPIKey = normalizedKey != nil
@@ -225,11 +249,13 @@ final class AppViewModel {
         let langLock = OSAllocatedUnfairLock(initialState: startup.language)
         let micLock = OSAllocatedUnfairLock(initialState: startup.selectedMicrophoneUID)
         let llmLock = OSAllocatedUnfairLock(initialState: startup.ai.selectedLLMModelID)
+        let toneLock = OSAllocatedUnfairLock(initialState: startup.aiTone)
         let apiKeyLock = OSAllocatedUnfairLock(initialState: normalizedKey)
         let activeDictationLock = OSAllocatedUnfairLock(initialState: false)
         self.selectedModelLock = modelLock; self.languageLock = langLock
         self.microphoneUIDLock = micLock; self.selectedLLMModelLock = llmLock
-        self.openAIAPIKeyLock = apiKeyLock; self.dictationActiveLock = activeDictationLock
+        self.aiToneLock = toneLock; self.openAIAPIKeyLock = apiKeyLock
+        self.dictationActiveLock = activeDictationLock
 
         let storeResult = Self.openHistoryStore()
         self.historyStore = storeResult.store; self.storageError = storeResult.error
@@ -240,7 +266,7 @@ final class AppViewModel {
             isDictationActiveProvider: { activeDictationLock.withLock { $0 } }
         )
         let whisper = Self.makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
-        let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, llmModelStore: llmModelStore)
+        let localLlama = Self.makeLocalLlamaAdapter(llmLock: llmLock, toneLock: toneLock, llmModelStore: llmModelStore)
         self.whisperAdapter = whisper; self.localLlamaAdapter = localLlama
         self.hotkeyMonitor = HotkeyMonitor(adapter: CGEventTapAdapter(), config: startup.hotkey)
         let processor = Self.buildPostProcessor(
@@ -250,10 +276,8 @@ final class AppViewModel {
             whisper: whisper, languageLock: langLock, microphoneUIDLock: micLock,
             postProcessor: processor, mode: startup.ai.mode, historyStore: storeResult.store
         ))
-        self.hudPanel = FloatingHUDPanel()
-        applyInitialHUDPreferences(startup)
-        configureHUDCallbacks()
-        startIfNeeded()
+        self.hudPanel = FloatingHUDPanel(); applyInitialHUDPreferences(startup)
+        configureHUDCallbacks(); startIfNeeded()
     }
 }
 
@@ -327,6 +351,9 @@ extension AppViewModel {
         cancelAllModelDownloads()
         cancelAllLLMModelDownloads()
         cancelOneClickAISetup()
+        fileTranscriptionTask?.cancel()
+        fileTranscriptionTask = nil
+        audioDucker.restore()
         aiSyncTask?.cancel()
         aiSyncTask = nil
         orchestratorStateTask?.cancel()

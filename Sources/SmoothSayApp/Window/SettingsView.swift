@@ -189,6 +189,29 @@ struct SettingsView: View {
                 )
                 .labelsHidden()
             }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(localized("Приглушать звук во время диктовки", "Duck Audio While Dictating"))
+                        .font(.subheadline.weight(.medium))
+                    Text(
+                        localized(
+                            "Снижает громкость музыки и видео на время записи и возвращает обратно после.",
+                            "Lowers system volume while recording and restores it automatically afterwards."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle(
+                    localized("Приглушать звук во время диктовки", "Duck Audio While Dictating"),
+                    isOn: $viewModel.duckAudioWhileDictating
+                )
+                .labelsHidden()
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

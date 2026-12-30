@@ -102,8 +102,30 @@ jobs:
       - name: Install XcodeGen and SwiftLint
         run: brew install xcodegen swiftlint
 
+      - name: Cache SwiftPM packages and binary artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/artifacts
+            ~/Library/Caches/org.swift.swiftpm
+            build/DerivedData/SourcePackages
+          key: ${{ runner.os }}-release-spm-${{ hashFiles('Package.swift', 'project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-release-spm-
+
       - name: Run SwiftLint
         run: swiftlint lint --strict
+
+      - name: Resolve Swift Package dependencies with retry
+        run: |
+          for attempt in 1 2 3; do
+            if swift package resolve; then
+              exit 0
+            fi
+            echo "::warning::swift package resolve failed on attempt $attempt, retrying..."
+            sleep $((attempt * 5))
+          done
+          exit 1
 
       - name: Run Swift Package tests
         run: swift test

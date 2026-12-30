@@ -39,10 +39,11 @@ public enum PromptProfiles {
         ("‘", "’"),
     ]
 
-    /// Generates the system prompt tailored to the active application category and user dictionary.
+    /// Generates the system prompt tailored to the active application category, writing tone, and dictionary.
     public static func systemPrompt(
         for category: AppCategory,
-        dictionary: [DictionaryEntry] = []
+        dictionary: [DictionaryEntry] = [],
+        tone: PostProcessingTone = .natural
     ) -> String {
         var sections = [
             """
@@ -54,6 +55,10 @@ public enum PromptProfiles {
             """,
             categoryGuidance(for: category),
         ]
+
+        if let toneInstruction = toneGuidance(for: tone) {
+            sections.append(toneInstruction)
+        }
 
         if !dictionary.isEmpty {
             let lines = dictionary.map { entry -> String in
@@ -200,5 +205,16 @@ public enum PromptProfiles {
             }
         }
         return current
+    }
+
+    private static func toneGuidance(for tone: PostProcessingTone) -> String? {
+        switch tone {
+        case .natural:
+            return nil
+        case .professional:
+            return "Tone: Clear, polished, and professional business style while staying faithful to the meaning."
+        case .concise:
+            return "Tone: Concise and direct. Tighten wordiness and filler while keeping every key fact intact."
+        }
     }
 }

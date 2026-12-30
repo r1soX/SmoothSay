@@ -32,3 +32,54 @@ enum AppInterfaceLanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
+
+/// Sidebar sections in the SmoothSay main configuration window.
+enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
+    case overview
+    case permissions
+    case models
+    case settings
+    case dictionaryAndHistory
+    case updatesAndChangelog
+    case about
+
+    var id: String { rawValue }
+
+    func title(in uiLanguage: AppInterfaceLanguage) -> String {
+        switch self {
+        case .overview:
+            return uiLanguage.localized("Обзор", "Overview")
+        case .permissions:
+            return uiLanguage.localized("Разрешения", "Permissions")
+        case .models:
+            return uiLanguage.localized("Модели (Whisper)", "Models (Whisper)")
+        case .settings:
+            return uiLanguage.localized("Настройки", "Settings")
+        case .dictionaryAndHistory:
+            return uiLanguage.localized("Словарь и история", "Dictionary & History")
+        case .updatesAndChangelog:
+            return uiLanguage.localized("Обновления", "Updates & Changelog")
+        case .about:
+            return uiLanguage.localized("О программе", "About")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .overview:
+            return "waveform.badge.mic"
+        case .permissions:
+            return "checkmark.shield"
+        case .models:
+            return "arrow.down.circle"
+        case .settings:
+            return "gearshape"
+        case .dictionaryAndHistory:
+            return "text.book.closed"
+        case .updatesAndChangelog:
+            return "arrow.triangle.2.circlepath"
+        case .about:
+            return "info.circle"
+        }
+    }
+}

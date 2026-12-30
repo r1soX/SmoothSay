@@ -13,6 +13,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
 
     private let modelURLProvider: @Sendable () async -> URL?
     private let helperURLProvider: @Sendable () -> URL?
+    private let toneProvider: @Sendable () -> PostProcessingTone
     private let idleUnloadInterval: TimeInterval
     private let startupTimeout: TimeInterval
     private let requestTimeout: TimeInterval
@@ -28,6 +29,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     public init(
         modelURLProvider: @escaping @Sendable () async -> URL?,
         helperURLProvider: @escaping @Sendable () -> URL? = { LocalLlamaHelperAdapter.defaultHelperURL() },
+        toneProvider: @escaping @Sendable () -> PostProcessingTone = { .natural },
         idleUnloadInterval: TimeInterval = 300,
         startupTimeout: TimeInterval = 15,
         requestTimeout: TimeInterval = 30,
@@ -35,6 +37,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
     ) {
         self.modelURLProvider = modelURLProvider
         self.helperURLProvider = helperURLProvider
+        self.toneProvider = toneProvider
         self.idleUnloadInterval = idleUnloadInterval.isFinite ? max(0, idleUnloadInterval) : 300
         self.startupTimeout = startupTimeout.isFinite ? max(0.2, startupTimeout) : 15
         self.requestTimeout = requestTimeout.isFinite ? max(1, requestTimeout) : 30
@@ -93,6 +96,7 @@ public actor LocalLlamaHelperAdapter: PostProcessorAdapter {
         let client = OpenAICompatibleLLMAdapter(
             baseURL: baseURL,
             model: modelURL.lastPathComponent,
+            toneProvider: toneProvider,
             timeout: requestTimeout,
             transport: transport
         )

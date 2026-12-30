@@ -65,19 +65,23 @@ extension AppViewModel {
 
     static func makeLocalLlamaAdapter(
         llmLock: OSAllocatedUnfairLock<String>,
+        toneLock: OSAllocatedUnfairLock<PostProcessingTone>,
         llmModelStore: LLMModelStore
     ) -> LocalLlamaHelperAdapter {
-        LocalLlamaHelperAdapter(modelURLProvider: {
-            let preferredID = llmLock.withLock { $0 }
-            if let preferred = LLMModelDescriptor.catalog.first(where: { $0.id == preferredID }),
-               await llmModelStore.isDownloaded(preferred) {
-                return await llmModelStore.localURL(for: preferred)
-            }
-            if let fallback = await llmModelStore.downloadedModels().first {
-                return await llmModelStore.localURL(for: fallback)
-            }
-            return nil
-        })
+        LocalLlamaHelperAdapter(
+            modelURLProvider: {
+                let preferredID = llmLock.withLock { $0 }
+                if let preferred = LLMModelDescriptor.catalog.first(where: { $0.id == preferredID }),
+                   await llmModelStore.isDownloaded(preferred) {
+                    return await llmModelStore.localURL(for: preferred)
+                }
+                if let fallback = await llmModelStore.downloadedModels().first {
+                    return await llmModelStore.localURL(for: fallback)
+                }
+                return nil
+            },
+            toneProvider: { toneLock.withLock { $0 } }
+        )
     }
 
     static func buildPostProcessor(

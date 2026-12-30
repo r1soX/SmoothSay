@@ -3,9 +3,14 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-/// Seam for synthesizing the `Cmd+V` paste keystroke into the frontmost app.
+/// Seam for synthesizing the `Cmd+V` paste and `Cmd+Z` undo keystrokes into the frontmost app.
 public protocol KeyPoster: Sendable {
     func postCommandV() throws
+    func postCommandZ() throws
+}
+
+public extension KeyPoster {
+    func postCommandZ() throws {}
 }
 
 /// Seam for inserting text directly via Accessibility (`kAXSelectedTextAttribute`).
@@ -13,19 +18,35 @@ public protocol DirectAXInserter: Sendable {
     func insertSelectedText(_ text: String, into context: AppContext) -> Bool
 }
 
-/// Seam for capturing the active app context and inserting dictated text.
+/// Seam for capturing the active app context and inserting or replacing dictated text.
 public protocol TextInjectorAdapter: Sendable {
     func captureActiveAppContext() -> AppContext
     func insert(_ text: String, into context: AppContext) async throws
+    func replaceLastInsertion(with text: String, into context: AppContext) async throws
 }
 
-/// Production ``KeyPoster`` synthesizing `Cmd+V` through `CGEvent`.
+public extension TextInjectorAdapter {
+    func replaceLastInsertion(with text: String, into context: AppContext) async throws {
+        try await insert(text, into: context)
+    }
+}
+
+/// Production ``KeyPoster`` synthesizing `Cmd+V` and `Cmd+Z` through `CGEvent`.
 public struct SystemKeyPoster: KeyPoster {
+    private static let virtualKeyZ: CGKeyCode = 6
     private static let virtualKeyV: CGKeyCode = 9
 
     public init() {}
 
     public func postCommandV() throws {
+        try postCommandKey(Self.virtualKeyV, label: "Cmd+V")
+    }
+
+    public func postCommandZ() throws {
+        try postCommandKey(Self.virtualKeyZ, label: "Cmd+Z")
+    }
+
+    private func postCommandKey(_ keyCode: CGKeyCode, label: String) throws {
         guard AXIsProcessTrusted() else {
             throw DictationError.accessibilityPermissionDenied
         }
@@ -34,16 +55,16 @@ public struct SystemKeyPoster: KeyPoster {
         guard
             let keyDown = CGEvent(
                 keyboardEventSource: eventSource,
-                virtualKey: Self.virtualKeyV,
+                virtualKey: keyCode,
                 keyDown: true
             ),
             let keyUp = CGEvent(
                 keyboardEventSource: eventSource,
-                virtualKey: Self.virtualKeyV,
+                virtualKey: keyCode,
                 keyDown: false
             )
         else {
-            throw DictationError.insertionFailed("Failed to create Cmd+V keyboard events.")
+            throw DictationError.insertionFailed("Failed to create \(label) keyboard events.")
         }
 
         keyDown.flags = .maskCommand
@@ -229,6 +250,15 @@ public final class SystemTextInjector: TextInjectorAdapter {
         }
 
         restoreIfUnchanged(snapshot, expectedChangeCount: expectedChangeCount)
+    }
+
+    public func replaceLastInsertion(with text: String, into context: AppContext) async throws {
+        try Task.checkCancellation()
+        guard !text.isEmpty else { return }
+
+        try keyPoster.postCommandZ()
+        try await Task.sleep(for: .milliseconds(70))
+        try await insert(text, into: context)
     }
 
     private func restoreIfUnchanged(_ snapshot: PasteboardSnapshot, expectedChangeCount: Int) {

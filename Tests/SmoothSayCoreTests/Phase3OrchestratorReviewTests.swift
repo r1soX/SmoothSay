@@ -79,7 +79,7 @@ struct Phase3OrchestratorReviewTests {
         await env.startDictation()
         await awaitingGate.wait()
         await aiStarted.wait()
-        #expect(env.injector.insertedEntries.isEmpty)
+        #expect(env.injector.insertedEntries.map(\.text) == ["raw spoken text"])
 
         await releaseAI.open()
         await aiReadyGate.wait()
@@ -87,7 +87,7 @@ struct Phase3OrchestratorReviewTests {
 
         let states = await collector.value
         #expect(states.last == .done(preview: "Polished AI text."))
-        #expect(env.injector.insertedEntries.map(\.text) == ["Polished AI text."])
+        #expect(env.injector.insertedEntries.map(\.text) == ["raw spoken text", "Polished AI text."])
 
         let history = try await store.listHistoryEntries()
         #expect(history.count == 1)
@@ -166,7 +166,7 @@ struct Phase3OrchestratorReviewTests {
         let states = await collector.value
         #expect(states.contains(.polishing))
         #expect(states.last == .done(preview: "Finished after click"))
-        #expect(env.injector.insertedEntries.map(\.text) == ["Finished after click"])
+        #expect(env.injector.insertedEntries.map(\.text) == ["raw spoken text", "Finished after click"])
     }
 
     @Test("askInHUD mode falls back to raw text on chooseAI when speculative AI failed")
@@ -258,7 +258,7 @@ struct Phase3OrchestratorReviewTests {
         let states = await collector.value
         #expect(states.last == .idle)
         #expect(await env.sut.currentState == .idle)
-        #expect(env.injector.insertedEntries.isEmpty)
+        #expect(env.injector.insertedEntries.map(\.text) == ["Should be discarded"])
         #expect(try await store.listHistoryEntries().isEmpty)
     }
 }
@@ -312,7 +312,7 @@ struct Phase3OrchestratorReentrancyTests {
 
         let states = await collector.value
         #expect(states.last == .done(preview: "Polished with dictionary"))
-        #expect(injector.insertedEntries.map(\.text) == ["Polished with dictionary"])
+        #expect(injector.insertedEntries.map(\.text) == ["raw text", "Polished with dictionary"])
     }
 
     @Test("cancel during chooseAI cancels in-flight speculative AI task immediately")
@@ -350,7 +350,7 @@ struct Phase3OrchestratorReentrancyTests {
 
         _ = await collector.value
         #expect(await env.sut.currentState == .idle)
-        #expect(env.injector.insertedEntries.isEmpty)
+        #expect(env.injector.insertedEntries.map(\.text) == ["raw spoken text"])
     }
 
     @Test("duplicate holdEnd during stopCapture and STT context resolution stops audio only once")

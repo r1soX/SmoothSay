@@ -130,10 +130,18 @@ struct AIEditorSettingsCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if viewModel.isAIEditorEnabled {
                 Picker(localized("Режим работы", "Behavior"), selection: aiModeBinding) {
-                    Text(localized("Спрашивать в HUD (Как есть / ✨ ИИ)", "Ask in HUD (As is / ✨ AI)"))
+                    Text(localized("Вставить и спросить в HUD", "Insert & Ask in HUD"))
                         .tag(PostProcessingMode.askInHUD)
                     Text(localized("Улучшать автоматически", "Improve Automatically"))
                         .tag(PostProcessingMode.autoAI)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+
+                Picker(localized("Стиль текста", "Writing Style"), selection: $viewModel.aiTone) {
+                    Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
+                    Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
+                    Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)

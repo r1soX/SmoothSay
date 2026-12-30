@@ -69,6 +69,7 @@ private struct OverviewSettingsView: View {
                     historyEntries: viewModel.historyEntries,
                     uiLanguage: viewModel.uiLanguage
                 )
+                FileTranscriptionCard(viewModel: viewModel)
                 readinessSection
                 controlsSummarySection
             }
