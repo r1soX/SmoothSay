@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- **Smart Per-App AI Style (`Auto`):** Local AI now automatically adapts to the active app — *Professional* for Mail, *Concise* for IDEs/Terminal, and *Natural* for Messengers.
+- **Keyboard Controls in Floating HUD:** Press **`1`** (As is), **`2`** (✨ Improve with AI), **`3`** (🌐 Translate RU↔EN), or **`Esc`** (Cancel) right from your keyboard while the HUD is open.
+- **Richer Menu Bar Controls:** Quick switchers for Speech Language, AI Style, and Auto-Translate, a snippet preview on Copy Last Dictation, plus one-click **✨ Polish** and **🌐 Translate Last Dictation** to clipboard.
+- **Files, Meetings & Hotkeys Polish:** Added a **Retry** button on failed queue items, **Open in Finder** and `.vtt`/`.pdf` formats for Watch Folder, a menu bar recording indicator while capturing a meeting, sidebar status dots, and standalone `F1`–`F12` custom shortcuts.
+
+### Changed
+- **Faster Apple Silicon Inference & 8 GB RAM Optimization:** Enabled `flash_attn` and dynamic `audio_ctx` in `whisper.cpp`, tuned `llama-server` flags (`--flash-attn`, `q8_0` KV cache, bounded `max_tokens`), faster idle RAM reclamation on 8 GB Macs, and offloaded meeting WAV encoding off the main thread.
+- **Lower CPU/GPU Usage While Dictating:** Coalesced HUD audio-level redraws to ~20 Hz.
+
+### Fixed
+- **Security & Reliability:** Added a per-launch random `--api-key` for local `llama-server`, guarded `Cmd+Z` replacement against window focus changes, hardened `<transcript>` prompt delimiters, switched media/meeting buffer reads to safe `CMBlockBufferCopyDataBytes`, and added automatic default-mic fallback when Bluetooth headphones disconnect.
+- **UI/UX Polish:** Added confirmation dialogs before clearing Dictionary or History, fixed the duplicate `✨` icon on Summary, localized HUD badges and About view, and auto-reset the "Copied" state in History.
+
 ## [1.1.1] - 2026-12-30
 
 ### Fixed

@@ -163,10 +163,20 @@ struct WatchFolderCard: View {
                     Picker(localized("Формат", "Format"), selection: $viewModel.watchFolderExportFormat) {
                         Text(".txt").tag(TranscriptExportFormat.txt)
                         Text(".srt").tag(TranscriptExportFormat.srt)
+                        Text(".vtt").tag(TranscriptExportFormat.vtt)
                         Text(".md").tag(TranscriptExportFormat.md)
+                        Text(".pdf").tag(TranscriptExportFormat.pdf)
                     }
                     .labelsHidden()
                     .frame(width: 80)
+
+                    Button {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(localized("Открыть папку в Finder", "Open folder in Finder"))
 
                     Button(localized("Сбросить", "Clear")) {
                         viewModel.clearWatchFolder()

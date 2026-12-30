@@ -59,6 +59,13 @@ extension AppViewModel {
         }
     }
 
+    func retryFileItem(id: UUID) {
+        guard let idx = fileQueue.firstIndex(where: { $0.id == id }) else { return }
+        fileQueue[idx].status = .queued
+        fileQueue[idx].aiError = nil
+        startFileQueueIfNeeded()
+    }
+
     func clearFinishedFiles() {
         fileQueue.removeAll { item in
             if case .completed = item.status { return true }

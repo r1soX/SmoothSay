@@ -246,6 +246,36 @@ extension AppViewModel {
         pasteboard.setString(text, forType: .string)
     }
 
+    /// Re-polishes or translates the last dictated text offline and places the result on the clipboard.
+    func transformLastDictation(translate: Bool) async {
+        guard let text = lastDictatedText, !text.isEmpty, isLocalAIReady else { return }
+        hudPanel.show(with: .polishing)
+        let context = AppContext(bundleIdentifier: nil, appName: "SmoothSay", category: .general)
+        let entries = dictionaryEntries
+        do {
+            let result: String
+            if translate {
+                let target = TranslationMode.suggestedTarget(for: text)
+                result = try await localLlamaAdapter.translate(
+                    text, target: target, context: context, dictionary: entries
+                )
+            } else {
+                result = try await localLlamaAdapter.process(
+                    text, context: context, dictionary: entries
+                )
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(result, forType: .string)
+            lastDictatedText = result
+            hudPanel.show(with: .done(preview: String(result.prefix(70)), aiFallbackUsed: false))
+            scheduleHUDDismiss(after: .seconds(2.2))
+        } catch {
+            hudPanel.show(with: .error(.postProcessingFailed(error.localizedDescription)))
+            scheduleHUDDismiss(after: .seconds(2.8))
+        }
+    }
+
     private func handleRecordingTransition(from oldState: DictationState, to newState: DictationState) {
         let wasRecording: Bool = if case .recording = oldState { true } else { false }
         let isRecording: Bool = if case .recording = newState { true } else { false }

@@ -44,9 +44,23 @@ private struct MenuBarContentView: View {
         }
         .keyboardShortcut(",")
 
-        if viewModel.lastDictatedText != nil {
-            Button(localized("Скопировать последнюю диктовку", "Copy Last Dictation")) {
+        if let lastText = viewModel.lastDictatedText, !lastText.isEmpty {
+            let snippet = lastText.count > 28 ? "\(lastText.prefix(28))…" : lastText
+            Button(localized("Скопировать: «\(snippet)»", "Copy: \"\(snippet)\"")) {
                 viewModel.copyLastDictationToClipboard()
+            }
+            if viewModel.isLocalAIReady {
+                Button(localized("✨ Улучшить последнюю диктовку (в буфер)", "✨ Polish Last Dictation (to Clipboard)")) {
+                    Task { await viewModel.transformLastDictation(translate: false) }
+                }
+                Button(
+                    localized(
+                        "🌐 Перевести последнюю диктовку (RU↔EN)",
+                        "🌐 Translate Last Dictation (RU↔EN)"
+                    )
+                ) {
+                    Task { await viewModel.transformLastDictation(translate: true) }
+                }
             }
         }
 
@@ -95,6 +109,7 @@ private struct MenuBarContentView: View {
 
         if viewModel.isLocalAIReady {
             Picker(localized("Стиль ИИ", "AI Style"), selection: $viewModel.aiTone) {
+                Text(localized("Авто (по приложению)", "Auto (Per-App)")).tag(PostProcessingTone.auto)
                 Text(localized("Естественный", "Natural")).tag(PostProcessingTone.natural)
                 Text(localized("Деловой", "Professional")).tag(PostProcessingTone.professional)
                 Text(localized("Краткий", "Concise")).tag(PostProcessingTone.concise)

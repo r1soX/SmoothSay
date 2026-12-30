@@ -9,6 +9,7 @@ public enum PostProcessingMode: String, Sendable, Equatable, Codable, CaseIterab
 
 /// Writing tone applied by the AI post-processor.
 public enum PostProcessingTone: String, Sendable, Equatable, Codable, CaseIterable, Identifiable {
+    case auto
     case natural
     case professional
     case concise

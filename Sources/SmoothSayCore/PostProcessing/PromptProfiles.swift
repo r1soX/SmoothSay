@@ -56,7 +56,8 @@ public enum PromptProfiles {
             categoryGuidance(for: category),
         ]
 
-        if let toneInstruction = toneGuidance(for: tone) {
+        let effectiveTone = resolvedTone(for: category, configured: tone)
+        if let toneInstruction = toneGuidance(for: effectiveTone) {
             sections.append(toneInstruction)
         }
 
@@ -105,7 +106,8 @@ public enum PromptProfiles {
             categoryGuidance(for: category),
         ]
 
-        if let toneInstruction = toneGuidance(for: tone) {
+        let effectiveTone = resolvedTone(for: category, configured: tone)
+        if let toneInstruction = toneGuidance(for: effectiveTone) {
             sections.append(toneInstruction)
         }
 
@@ -266,10 +268,28 @@ public enum PromptProfiles {
         }
         return current
     }
+}
 
-    private static func toneGuidance(for tone: PostProcessingTone) -> String? {
+public extension PromptProfiles {
+    /// Resolves `.auto` tone based on the active macOS application category.
+    static func resolvedTone(
+        for category: AppCategory,
+        configured: PostProcessingTone
+    ) -> PostProcessingTone {
+        guard configured == .auto else { return configured }
+        switch category {
+        case .email:
+            return .professional
+        case .codeAndTerminal:
+            return .concise
+        case .messenger, .notes, .general:
+            return .natural
+        }
+    }
+
+    internal static func toneGuidance(for tone: PostProcessingTone) -> String? {
         switch tone {
-        case .natural:
+        case .auto, .natural:
             return nil
         case .professional:
             return "Tone: Clear, polished, and professional business style while staying faithful to the meaning."
