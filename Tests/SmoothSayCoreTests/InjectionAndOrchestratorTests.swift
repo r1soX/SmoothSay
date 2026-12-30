@@ -134,7 +134,7 @@ struct TextInjectorTests {
         pasteboard.setOnRestore { Task { await restoreGate.open() } }
         let injector = SystemTextInjector(
             pasteboard: pasteboard, keyPoster: keyPoster,
-            axInserter: FakeDirectAXInserter(), restoreDelay: .milliseconds(80)
+            axInserter: FakeDirectAXInserter(), restoreDelay: .milliseconds(350)
         )
         let insertTask = Task {
             try await injector.insert(
