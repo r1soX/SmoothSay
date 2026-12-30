@@ -112,18 +112,35 @@ final class SparkleUpdaterController {
         updaterController.checkForUpdates(nil)
     }
 
+    private static let deferredRelaunchStatusMessage =
+        "Update ready to install — relaunch will continue once dictation finishes."
+
+    /// Cancels any deferred Sparkle relaunch without invoking `installHandler()`.
+    func cancelDeferredRelaunch() {
+        _ = takeDeferredRelaunchHandler()
+    }
+
     /// Notifies the updater that dictation activity changed; flushes any postponed relaunch
     /// as soon as dictation is no longer active.
     func notifyDictationActivityChanged(isActive: Bool) {
-        guard !isActive, let installHandler = pendingRelaunchHandler else {
+        guard !isActive, let installHandler = takeDeferredRelaunchHandler() else {
             return
         }
+        installHandler()
+    }
+
+    private func takeDeferredRelaunchHandler() -> (() -> Void)? {
+        guard pendingRelaunchHandler != nil || hasDeferredRelaunch else {
+            return nil
+        }
+        let installHandler = pendingRelaunchHandler
         pendingRelaunchHandler = nil
         hasDeferredRelaunch = false
-        if !isTranslocatedOrReadOnly && isConfiguredForUpdates {
+        if statusMessage == Self.deferredRelaunchStatusMessage
+            || (!isTranslocatedOrReadOnly && isConfiguredForUpdates) {
             statusMessage = nil
         }
-        installHandler()
+        return installHandler
     }
 
     private func handleShouldPostponeRelaunch(untilInvoking installHandler: @escaping () -> Void) -> Bool {
@@ -132,7 +149,7 @@ final class SparkleUpdaterController {
         }
         pendingRelaunchHandler = installHandler
         hasDeferredRelaunch = true
-        statusMessage = "Update ready to install — relaunch will continue once dictation finishes."
+        statusMessage = Self.deferredRelaunchStatusMessage
         return true
     }
 }

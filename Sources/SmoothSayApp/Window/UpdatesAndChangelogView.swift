@@ -201,15 +201,17 @@ struct UpdatesAndChangelogView: View {
     }
 
     private func isMatchingCurrentVersion(_ releaseVersion: String) -> Bool {
-        let cleanRelease = releaseVersion
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-        let cleanCurrent = viewModel.currentShortVersion
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+        let cleanRelease = normalizedVersionString(releaseVersion)
+        let cleanCurrent = normalizedVersionString(viewModel.currentShortVersion)
         return !cleanRelease.isEmpty && cleanRelease == cleanCurrent
+    }
+
+    private func normalizedVersionString(_ version: String) -> String {
+        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withoutLeadingV = (trimmed.hasPrefix("v") || trimmed.hasPrefix("V"))
+            ? String(trimmed.dropFirst())
+            : trimmed
+        return withoutLeadingV.lowercased()
     }
 }
 

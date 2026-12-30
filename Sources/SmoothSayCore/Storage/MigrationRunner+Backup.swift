@@ -8,6 +8,9 @@ extension MigrationRunner {
         maxBackups: Int,
         fileManager: FileManager
     ) throws -> URL? {
+        guard maxBackups > 0 else {
+            return nil
+        }
         guard fileManager.fileExists(atPath: databaseURL.path) else {
             return nil
         }
@@ -16,8 +19,6 @@ extension MigrationRunner {
         guard storedVersion > 0 || fileSize > 0 else {
             return nil
         }
-
-        try checkpointWALIfPossible(databaseURL: databaseURL)
 
         let backupsRoot = databaseURL.deletingLastPathComponent()
             .appendingPathComponent("backups", isDirectory: true)
@@ -32,8 +33,12 @@ extension MigrationRunner {
             try fileManager.createDirectory(at: backupDir, withIntermediateDirectories: true)
 
             let destinationDB = backupDir.appendingPathComponent(databaseURL.lastPathComponent, isDirectory: false)
-            try fileManager.copyItem(at: databaseURL, to: destinationDB)
-            try copyWALSidecarsIfNonEmpty(from: databaseURL, to: destinationDB, fileManager: fileManager)
+            do {
+                try performOnlineBackup(from: databaseURL, to: destinationDB, fileManager: fileManager)
+            } catch {
+                try? fileManager.removeItem(at: backupDir)
+                throw error
+            }
             try pruneBackups(in: backupsRoot, retaining: maxBackups, fileManager: fileManager)
             return backupDir
         } catch let error as MigrationError {
@@ -43,47 +48,88 @@ extension MigrationRunner {
         }
     }
 
-    private static func copyWALSidecarsIfNonEmpty(
-        from sourceDB: URL,
-        to destinationDB: URL,
+    /// Creates a single self-contained, transactionally consistent SQLite backup using SQLite's online backup API.
+    private static func performOnlineBackup(
+        from sourceURL: URL,
+        to destinationURL: URL,
         fileManager: FileManager
     ) throws {
-        let walSidecar = URL(fileURLWithPath: sourceDB.path + "-wal", isDirectory: false)
-        guard fileManager.fileExists(atPath: walSidecar.path),
-              databaseFileSize(at: walSidecar, fileManager: fileManager) > 0
-        else {
-            return
+        do {
+            try runOnlineBackupCopy(from: sourceURL, to: destinationURL)
+            try normalizeStandaloneJournalMode(at: destinationURL, fileManager: fileManager)
+        } catch let error as MigrationError {
+            if case .backupFailed = error {
+                throw error
+            }
+            throw MigrationError.backupFailed(error.localizedDescription)
+        } catch {
+            throw MigrationError.backupFailed(error.localizedDescription)
         }
+    }
 
+    private static func normalizeStandaloneJournalMode(at destinationURL: URL, fileManager: FileManager) throws {
+        do {
+            let normalizeHandle = try openDatabase(
+                at: destinationURL.path,
+                flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+                version: 0
+            )
+            defer { sqlite3_close_v2(normalizeHandle) }
+            // A backup of a WAL-mode source inherits WAL header flags (page 1 bytes 18-19);
+            // switching the backup connection to DELETE ensures plain read-only opens work standalone.
+            try execute("PRAGMA journal_mode=DELETE;", on: normalizeHandle, version: 0)
+        }
+        // Apple's SQLite can leave an empty -shm file behind when transitioning a copied WAL header
+        // without an accompanying -wal file; clean up any leftover sidecar after closing the handle.
         for suffix in ["-wal", "-shm"] {
-            let sidecar = URL(fileURLWithPath: sourceDB.path + suffix, isDirectory: false)
+            let sidecar = URL(fileURLWithPath: destinationURL.path + suffix, isDirectory: false)
             if fileManager.fileExists(atPath: sidecar.path) {
-                let sidecarDest = URL(fileURLWithPath: destinationDB.path + suffix, isDirectory: false)
-                try fileManager.copyItem(at: sidecar, to: sidecarDest)
+                try fileManager.removeItem(at: sidecar)
             }
         }
     }
 
-    private static func checkpointWALIfPossible(databaseURL: URL) throws {
-        let handle: OpaquePointer
+    private static func runOnlineBackupCopy(from sourceURL: URL, to destinationURL: URL) throws {
+        let sourceHandle: OpaquePointer
         do {
-            handle = try openDatabase(
-                at: databaseURL.path,
-                flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+            sourceHandle = try openReadOnlyHandle(at: sourceURL)
+        } catch {
+            throw MigrationError.backupFailed(
+                "Failed to open source database for backup: \(error.localizedDescription)"
+            )
+        }
+        defer { sqlite3_close_v2(sourceHandle) }
+
+        let destinationHandle: OpaquePointer
+        do {
+            destinationHandle = try openDatabase(
+                at: destinationURL.path,
+                flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
                 version: 0
             )
         } catch {
             throw MigrationError.backupFailed(
-                "Failed to open database for WAL checkpoint: \(error.localizedDescription)"
+                "Failed to create backup database file: \(error.localizedDescription)"
             )
         }
-        defer { sqlite3_close_v2(handle) }
+        defer { sqlite3_close_v2(destinationHandle) }
 
-        do {
-            try execute("PRAGMA busy_timeout=2000;", on: handle, version: 0)
-            try execute("PRAGMA wal_checkpoint(TRUNCATE);", on: handle, version: 0)
-        } catch {
-            throw MigrationError.backupFailed("WAL checkpoint failed: \(error.localizedDescription)")
+        guard let backup = sqlite3_backup_init(destinationHandle, "main", sourceHandle, "main") else {
+            throw MigrationError.backupFailed(
+                "sqlite3_backup_init failed: \(String(cString: sqlite3_errmsg(destinationHandle)))"
+            )
+        }
+
+        let stepResult = sqlite3_backup_step(backup, -1)
+        let finishResult = sqlite3_backup_finish(backup)
+
+        guard stepResult == SQLITE_DONE else {
+            let reason = String(cString: sqlite3_errmsg(destinationHandle))
+            throw MigrationError.backupFailed("sqlite3_backup_step failed (\(stepResult)): \(reason)")
+        }
+        guard finishResult == SQLITE_OK else {
+            let reason = String(cString: sqlite3_errmsg(destinationHandle))
+            throw MigrationError.backupFailed("sqlite3_backup_finish failed (\(finishResult)): \(reason)")
         }
     }
 

@@ -257,6 +257,7 @@ final class AppViewModel {
         aiSyncTask = nil
         orchestratorStateTask?.cancel()
         orchestratorStateTask = nil
+        sparkleUpdater.cancelDeferredRelaunch()
         stopActiveWork(hideHUD: true)
         permissionWatchTask?.cancel()
         permissionWatchTask = nil

@@ -55,21 +55,27 @@ struct DictionaryAndHistoryView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
                 }
             }
 
             HStack(spacing: 8) {
                 TextField("Term (e.g. SmoothSay, Kubernetes)", text: $termInput)
                     .textFieldStyle(.roundedBorder)
+                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
                 TextField("Canonical spelling (optional)", text: $replacementInput)
                     .textFieldStyle(.roundedBorder)
+                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
                 Button(editingEntry == nil ? "Add" : "Save") {
                     submitDictionaryEntry()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(termInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    viewModel.isDatabaseReadOnlyDowngrade
+                        || termInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
 
                 if editingEntry != nil {
                     Button("Cancel", action: cancelEditing)
@@ -114,6 +120,7 @@ struct DictionaryAndHistoryView: View {
                 replacementInput = entry.replacement ?? ""
             }
             .buttonStyle(.borderless)
+            .disabled(viewModel.isDatabaseReadOnlyDowngrade)
 
             Button(role: .destructive) {
                 Task {
@@ -126,6 +133,7 @@ struct DictionaryAndHistoryView: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
+            .disabled(viewModel.isDatabaseReadOnlyDowngrade)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -145,6 +153,7 @@ struct DictionaryAndHistoryView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    .disabled(viewModel.isDatabaseReadOnlyDowngrade)
                 }
             }
 
@@ -159,6 +168,7 @@ struct DictionaryAndHistoryView: View {
                         HistoryEntryRow(
                             entry: entry,
                             isCopied: copiedHistoryID == entry.id,
+                            isReadOnly: viewModel.isDatabaseReadOnlyDowngrade,
                             onCopy: {
                                 viewModel.copyHistoryText(entry.finalText)
                                 copiedHistoryID = entry.id
@@ -219,6 +229,7 @@ struct DictionaryAndHistoryView: View {
 private struct HistoryEntryRow: View {
     let entry: DictationHistoryEntry
     let isCopied: Bool
+    let isReadOnly: Bool
     let onCopy: () -> Void
     let onDelete: () -> Void
 
@@ -277,6 +288,7 @@ private struct HistoryEntryRow: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
+            .disabled(isReadOnly)
         }
     }
 }
