@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SmoothSay needs microphone access to transcribe your voice dictation.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>SmoothSay uses on-device speech recognition to display live word-by-word captions while you dictate.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUFeedURL</key>

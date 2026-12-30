@@ -18,7 +18,8 @@ extension AppViewModel {
             postProcessor: postProcessor,
             mode: mode,
             historyStore: historyStore,
-            livePreviewInterval: 1.0
+            livePreviewInterval: nil,
+            liveCaptionAdapter: AppleLiveCaptionAdapter()
         )
     }
 

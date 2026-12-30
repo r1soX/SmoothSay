@@ -42,6 +42,18 @@ extension AppViewModel {
         syncMonitorState()
     }
 
+    func resolveSpeechRecognitionPermission() async {
+        permissions.refresh()
+        if permissions.canPromptSpeechRecognitionDirectly {
+            let granted = await permissions.requestSpeechRecognitionAccess()
+            if !granted {
+                permissions.openSpeechRecognitionSettings()
+            }
+        } else if !permissions.speechRecognitionAuthorized {
+            permissions.openSpeechRecognitionSettings()
+        }
+    }
+
     func refreshPermissionsAndSyncMonitor() {
         permissions.refresh()
         syncMonitorState()
@@ -62,6 +74,9 @@ extension AppViewModel {
             } else {
                 requestAutoOpenMainWindow(on: .updatesAndChangelog)
             }
+            if permissions.allRequiredGranted && permissions.canPromptSpeechRecognitionDirectly {
+                _ = await permissions.requestSpeechRecognitionAccess()
+            }
             await refreshChangelog()
             return
         }
@@ -72,6 +87,10 @@ extension AppViewModel {
             requestAutoOpenMainWindow(on: .models)
         } else if case .translocatedOrReadOnly = bundleInstallState {
             requestAutoOpenMainWindow(on: .overview)
+        }
+
+        if permissions.allRequiredGranted && permissions.canPromptSpeechRecognitionDirectly {
+            _ = await permissions.requestSpeechRecognitionAccess()
         }
     }
 

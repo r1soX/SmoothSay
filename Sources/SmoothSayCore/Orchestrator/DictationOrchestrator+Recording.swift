@@ -22,8 +22,17 @@ extension DictationOrchestrator {
         }
 
         let targetContext = textInjector.captureActiveAppContext()
+        let captionAdapter = liveCaptionAdapter
+        let sampleForwarder: (@Sendable ([Float], Int) -> Void)?
+        if let captionAdapter {
+            sampleForwarder = { samples, sampleRate in
+                captionAdapter.appendSamples(samples, sampleRate: sampleRate)
+            }
+        } else {
+            sampleForwarder = nil
+        }
         let startTask = Task<AsyncStream<Float>, any Error> { [audioCapture] in
-            try await audioCapture.startCapture()
+            try await audioCapture.startCapture(onSamples: sampleForwarder)
         }
         pendingCaptureTask = Task {
             _ = try? await startTask.value
@@ -38,9 +47,11 @@ extension DictationOrchestrator {
                 sessionID: sessionID
             )
         } catch is CancellationError {
+            liveCaptionAdapter?.stop()
             clearPendingCaptureTask(for: sessionID)
             resetStartFlags(for: sessionID)
         } catch {
+            liveCaptionAdapter?.stop()
             clearPendingCaptureTask(for: sessionID)
             resetStartFlags(for: sessionID)
             guard !Task.isCancelled, activeSessionID == sessionID else { return }
@@ -67,9 +78,11 @@ extension DictationOrchestrator {
         setState(.recording(level: 0, livePreview: ""))
 
         if shouldStopImmediately {
+            liveCaptionAdapter?.stop()
             await finishRecordingAndProcess()
         } else {
             startRMSStream(levelStream, sessionID: sessionID, targetContext: targetContext)
+            startLiveCaptions(sessionID: sessionID)
             startLivePreviewLoop(sessionID: sessionID)
         }
     }
@@ -109,6 +122,18 @@ extension DictationOrchestrator {
         }
     }
 
+    func startLiveCaptions(sessionID: UInt64) {
+        guard let liveCaptionAdapter else {
+            return
+        }
+        let languageHint = contextProvider().languageHint
+        liveCaptionAdapter.start(languageHint: languageHint) { [weak self] text in
+            Task { [weak self] in
+                await self?.updateLivePreview(text, for: sessionID)
+            }
+        }
+    }
+
     func runLivePreviewTick(sessionID: UInt64) async -> Bool {
         guard isSessionActive(sessionID), !isStoppingRecording, case .recording = currentState else {
             return false
@@ -133,12 +158,21 @@ extension DictationOrchestrator {
             return false
         }
 
-        let previewText = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !previewText.isEmpty, previewText != currentLivePreview {
-            currentLivePreview = previewText
-            setState(.recording(level: currentAudioLevel, livePreview: previewText))
-        }
+        updateLivePreview(result.text, for: sessionID)
         return true
+    }
+
+    func updateLivePreview(_ text: String, for sessionID: UInt64) {
+        guard isSessionActive(sessionID), !isStoppingRecording, case .recording = currentState else {
+            return
+        }
+
+        let previewText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !previewText.isEmpty, previewText != currentLivePreview else {
+            return
+        }
+        currentLivePreview = previewText
+        setState(.recording(level: currentAudioLevel, livePreview: previewText))
     }
 
     func handleAudioLevel(_ level: Float, sessionID: UInt64) {
@@ -157,6 +191,7 @@ extension DictationOrchestrator {
         resetStartFlags(for: sessionID)
         isStoppingRecording = true
 
+        liveCaptionAdapter?.stop()
         rmsTask?.cancel()
         rmsTask = nil
         livePreviewTask?.cancel()
