@@ -265,10 +265,8 @@ private struct DoneStatusContent: View {
                 Text(preview)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white)
-                    .lineLimit(2)
+                    .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: 260, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if aiFallbackUsed {

@@ -35,15 +35,16 @@ final class FloatingHUDPanel: NSPanel {
     var onCancel: (@MainActor () -> Void)?
 
     private var currentState: DictationState = .idle
-    private let hostingView: NSHostingView<FloatingHUDView>
+    private let hostingController: NSHostingController<FloatingHUDView>
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     init() {
-        let hostingView = NSHostingView(rootView: FloatingHUDView(state: .idle))
-        hostingView.sizingOptions = [.intrinsicContentSize]
-        self.hostingView = hostingView
+        let hostingController = NSHostingController(rootView: FloatingHUDView(state: .idle))
+        hostingController.sizingOptions = []
+        hostingController.view.autoresizingMask = [.width, .height]
+        self.hostingController = hostingController
 
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 180, height: 44),
@@ -60,7 +61,7 @@ final class FloatingHUDPanel: NSPanel {
         isMovableByWindowBackground = false
         ignoresMouseEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = hostingView
+        contentView = hostingController.view
     }
 
     /// Updates the HUD state and displays the panel bottom-center above the Dock
@@ -76,15 +77,14 @@ final class FloatingHUDPanel: NSPanel {
         let textChanged = Self.displayKey(for: currentState) != Self.displayKey(for: state)
         currentState = state
         ignoresMouseEvents = newKind != .awaitingReview
-        hostingView.rootView = makeHUDView(for: state)
+        hostingController.rootView = makeHUDView(for: state)
 
         let needsLayout = !isVisible || previousKind != newKind || textChanged
         if needsLayout {
-            hostingView.layoutSubtreeIfNeeded()
-            let fitting = hostingView.fittingSize
+            let measured = hostingController.sizeThatFits(in: CGSize(width: 380, height: 240))
             let size = NSSize(
-                width: max(120, ceil(fitting.width)),
-                height: max(38, ceil(fitting.height))
+                width: min(380, max(120, ceil(measured.width))),
+                height: max(38, ceil(measured.height))
             )
             if let origin = targetOrigin(for: size) {
                 setFrame(NSRect(origin: origin, size: size), display: true)
@@ -102,7 +102,7 @@ final class FloatingHUDPanel: NSPanel {
     func hide() {
         ignoresMouseEvents = true
         currentState = .idle
-        hostingView.rootView = makeHUDView(for: .idle)
+        hostingController.rootView = makeHUDView(for: .idle)
         orderOut(nil)
     }
 
