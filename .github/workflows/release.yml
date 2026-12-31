@@ -475,6 +475,94 @@ jobs:
         with:
           path: pages_site
 
+  release-windows:
+    name: Build & Publish Windows Release
+    needs: release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            windows/crates/smoothsay-core -> target
+            windows/src-tauri -> target
+
+      - name: Synchronize Windows manifests to release version
+        env:
+          SHORT_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          python scripts/release/sync_windows_version.py `
+            --windows-dir windows `
+            --version "$env:SHORT_VERSION"
+
+      - name: Run smoothsay-core unit tests
+        run: cargo test --manifest-path windows/crates/smoothsay-core/Cargo.toml
+
+      - name: Build Windows installers (NSIS + MSI)
+        working-directory: windows
+        run: |
+          npm install
+          npm run build
+          npx tauri build --bundles nsis,msi
+
+      - name: Collect Windows artifacts and SHA-256 checksums
+        shell: pwsh
+        env:
+          SHORT_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path release_artifacts_win | Out-Null
+
+          $nsis = Get-ChildItem -Path "windows/src-tauri/target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
+          $msi  = Get-ChildItem -Path "windows/src-tauri/target/release/bundle/msi"  -Filter "*.msi" | Select-Object -First 1
+
+          if (-not $nsis -or -not $msi) {
+            throw "Expected both NSIS .exe and MSI installers to be built."
+          }
+
+          $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
+          $msiName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64.msi"
+          Copy-Item $nsis.FullName "release_artifacts_win/$exeName"
+          Copy-Item $msi.FullName  "release_artifacts_win/$msiName"
+
+          $hashes = @(
+            "$((Get-FileHash "release_artifacts_win/$exeName" -Algorithm SHA256).Hash.ToLower())  $exeName",
+            "$((Get-FileHash "release_artifacts_win/$msiName" -Algorithm SHA256).Hash.ToLower())  $msiName"
+          )
+          $hashes | Out-File -Encoding ascii -FilePath "release_artifacts_win/SHA256SUMS-windows.txt"
+
+      - name: Upload Windows installers to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SHORT_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
+          $msiName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64.msi"
+          gh release upload "$env:TAG" `
+            "release_artifacts_win/$exeName" `
+            "release_artifacts_win/$msiName" `
+            "release_artifacts_win/SHA256SUMS-windows.txt" `
+            --clobber
+
   deploy-pages:
     name: Deploy GitHub Pages
     needs: release

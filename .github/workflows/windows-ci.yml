@@ -1,0 +1,55 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'windows/**'
+      - 'scripts/release/sync_windows_version.py'
+      - '.github/workflows/windows-ci.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'scripts/release/sync_windows_version.py'
+      - '.github/workflows/windows-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test-windows:
+    name: Build & Test SmoothSay Windows (Tauri v2)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            windows/crates/smoothsay-core -> target
+            windows/src-tauri -> target
+
+      - name: Run smoothsay-core unit tests
+        run: cargo test --manifest-path windows/crates/smoothsay-core/Cargo.toml
+
+      - name: Install frontend dependencies & typecheck
+        working-directory: windows
+        run: |
+          npm install
+          npm run build
+
+      - name: Build Windows Tauri bundles (NSIS + MSI)
+        working-directory: windows
+        run: npx tauri build --bundles nsis,msi
