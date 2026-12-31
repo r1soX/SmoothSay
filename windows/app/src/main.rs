@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod assets;
 mod audio;
 mod hud;
 mod local_llm;
@@ -11,83 +12,18 @@ mod theme;
 mod ui;
 mod whisper;
 
+use crate::assets::SmoothSayAssets;
 use crate::state::AppRuntime;
-use crate::ui::UiLocalState;
-use eframe::egui;
-use std::sync::atomic::Ordering;
+use crate::ui::SmoothSayView;
+use gpui::{
+    prelude::*, px, size, App, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
+};
+use std::borrow::Cow;
 use std::sync::Arc;
-
-struct SmoothSayApp {
-    runtime: Arc<AppRuntime>,
-    local: UiLocalState,
-    #[cfg(target_os = "windows")]
-    _tray: Option<tray_icon::TrayIcon>,
-}
-
-impl SmoothSayApp {
-    fn new(cc: &eframe::CreationContext<'_>, runtime: Arc<AppRuntime>) -> Self {
-        theme::install_fonts_and_theme(&cc.egui_ctx);
-        runtime.set_egui_ctx(cc.egui_ctx.clone());
-
-        #[cfg(target_os = "windows")]
-        let tray = create_windows_tray(&runtime);
-
-        Self {
-            runtime,
-            local: UiLocalState::default(),
-            #[cfg(target_os = "windows")]
-            _tray: tray,
-        }
-    }
-}
-
-impl eframe::App for SmoothSayApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Handle tray "Quit" request cleanly
-        if self.runtime.quit_requested_flag.swap(false, Ordering::SeqCst) {
-            self.runtime.shutdown();
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-
-        // Handle tray "Open SmoothSay" request
-        if self.runtime.show_main_window_flag.swap(false, Ordering::SeqCst) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        }
-
-        // Clicking X hides main window to system tray instead of killing global hotkeys
-        if ctx.input(|i| i.viewport().close_requested()) {
-            if !self.runtime.quit_requested_flag.load(Ordering::SeqCst) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                logger::info("Main window hidden to system tray");
-            }
-        }
-
-        ui::render_main_ui(ctx, &self.runtime, &mut self.local);
-        hud::render_floating_hud_viewport(ctx, &self.runtime);
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.runtime.shutdown();
-    }
-}
-
-fn load_app_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../assets/icon.png");
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    let (width, height) = img.dimensions();
-    Some(egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
-    })
-}
 
 #[cfg(target_os = "windows")]
 fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon> {
+    use std::sync::atomic::Ordering;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
@@ -152,27 +88,38 @@ fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon>
     Some(tray)
 }
 
-fn main() -> eframe::Result<()> {
+fn main() {
     let runtime = AppRuntime::initialize();
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("SmoothSay")
-        .with_inner_size([980.0, 680.0])
-        .with_min_inner_size([820.0, 560.0]);
-    if let Some(icon) = load_app_icon() {
-        viewport = viewport.with_icon(Arc::new(icon));
-    }
-
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-
+    let rt_run = Arc::clone(&runtime);
     let rt_exit = Arc::clone(&runtime);
-    let res = eframe::run_native(
-        "SmoothSay",
-        options,
-        Box::new(move |cc| Ok(Box::new(SmoothSayApp::new(cc, runtime)))),
-    );
+
+    #[cfg(target_os = "windows")]
+    let _tray = create_windows_tray(&runtime);
+
+    gpui_platform::application()
+        .with_assets(SmoothSayAssets)
+        .run(move |cx: &mut App| {
+            let inter_bytes: &'static [u8] = include_bytes!("../assets/Inter-Regular.ttf");
+            let _ = cx
+                .text_system()
+                .add_fonts(vec![Cow::Borrowed(inter_bytes)]);
+
+            let bounds = Bounds::centered(None, size(px(1020.0), px(700.0)), cx);
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("SmoothSay".into()),
+                    appears_transparent: false,
+                    ..Default::default()
+                }),
+                window_min_size: Some(size(px(840.0), px(580.0))),
+                ..Default::default()
+            };
+
+            let rt_win = Arc::clone(&rt_run);
+            let _ = cx.open_window(opts, |_, cx| cx.new(|cx| SmoothSayView::new(rt_win, cx)));
+            cx.activate(true);
+        });
+
     rt_exit.shutdown();
-    res
 }

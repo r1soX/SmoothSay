@@ -1,212 +1,294 @@
-use egui::{
-    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText, Sense,
-    Stroke, Ui, Vec2,
+use gpui::{
+    div, prelude::*, px, rgb, rgba, svg, ClickEvent, Div, ElementId, FontWeight, Hsla,
+    IntoElement, Rgba, SharedString, Stateful, Window,
 };
 
-pub const BG_CANVAS: Color32 = Color32::from_rgb(20, 20, 22);
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(26, 26, 30);
-pub const BG_CARD: Color32 = Color32::from_rgb(33, 33, 38);
-pub const BG_CARD_ALT: Color32 = Color32::from_rgb(41, 41, 47);
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 18);
-pub const BORDER_STRONG: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 34);
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(245, 245, 247);
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(161, 161, 170);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(113, 113, 122);
-pub const EMERALD: Color32 = Color32::from_rgb(16, 185, 129);
-pub const EMERALD_SOFT: Color32 = Color32::from_rgba_premultiplied(16, 185, 129, 36);
-pub const DANGER: Color32 = Color32::from_rgb(239, 68, 68);
-pub const WARNING: Color32 = Color32::from_rgb(245, 158, 11);
-pub const TEAL: Color32 = Color32::from_rgb(20, 184, 166);
+pub const BG_CANVAS: u32 = 0x111115;
+pub const BG_SIDEBAR: u32 = 0x16161B;
+pub const BG_CARD: u32 = 0x1D1D24;
+pub const BG_CARD_HOVER: u32 = 0x25252E;
+pub const BG_INPUT: u32 = 0x141419;
+pub const BG_SEGMENT: u32 = 0x141419;
 
-pub fn install_fonts_and_theme(ctx: &egui::Context) {
-    let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert(
-        "inter".to_owned(),
-        FontData::from_static(include_bytes!("../assets/Inter-Regular.ttf")).into(),
-    );
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "inter".to_owned());
-    fonts
-        .families
-        .entry(FontFamily::Monospace)
-        .or_default()
-        .push("inter".to_owned());
-    ctx.set_fonts(fonts);
+pub const BORDER_SUBTLE: u32 = 0xFFFFFF14;
+pub const BORDER_STRONG: u32 = 0xFFFFFF26;
 
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(12.0, 6.0);
-    style.spacing.interact_size.y = 28.0;
+pub const TEXT_PRIMARY: u32 = 0xF5F5F7;
+pub const TEXT_SECONDARY: u32 = 0xA1A1AA;
+pub const TEXT_MUTED: u32 = 0x71717A;
 
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = BG_CANVAS;
-    visuals.panel_fill = BG_CANVAS;
-    visuals.faint_bg_color = BG_CARD;
-    visuals.extreme_bg_color = Color32::from_rgb(15, 15, 17);
-    visuals.override_text_color = Some(TEXT_PRIMARY);
-    visuals.selection.bg_fill = EMERALD_SOFT;
-    visuals.selection.stroke = Stroke::new(1.0_f32, EMERALD);
-    visuals.widgets.noninteractive.bg_fill = BG_CARD;
-    visuals.widgets.noninteractive.weak_bg_fill = BG_CARD;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
-    visuals.widgets.inactive.bg_fill = BG_CARD_ALT;
-    visuals.widgets.inactive.weak_bg_fill = BG_CARD_ALT;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(52, 52, 60);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 52, 60);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(62, 62, 70);
-    visuals.widgets.active.corner_radius = CornerRadius::same(8);
-    style.visuals = visuals;
+pub const EMERALD: u32 = 0x10B981;
+pub const EMERALD_HOVER: u32 = 0x14C98D;
+pub const EMERALD_SOFT: u32 = 0x10B98128;
+pub const EMERALD_DARK_TEXT: u32 = 0x052418;
 
-    ctx.set_style(style);
+pub const DANGER: u32 = 0xEF4444;
+pub const DANGER_SOFT: u32 = 0xEF444424;
+pub const WARNING: u32 = 0xF59E0B;
+pub const WARNING_SOFT: u32 = 0xF59E0B26;
+pub const TEAL: u32 = 0x14B8A6;
+
+pub fn icon(path: &'static str, size_px: f32, color: impl Into<Hsla>) -> impl IntoElement {
+    svg()
+        .path(path)
+        .size(px(size_px))
+        .text_color(color.into())
+        .flex_shrink_0()
 }
 
-pub fn surface_card<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::NONE
-        .fill(BG_CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(16, 14))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            add_contents(ui)
-        })
-        .inner
+pub fn card() -> Div {
+    div()
+        .w_full()
+        .bg(rgb(BG_CARD))
+        .border_1()
+        .border_color(rgba(BORDER_SUBTLE))
+        .rounded(px(12.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
 }
 
-pub fn section_title(ui: &mut Ui, title: &str) {
-    ui.label(
-        RichText::new(title)
-            .size(13.0)
-            .strong()
-            .color(TEXT_SECONDARY),
-    );
+pub fn page_header(title: impl Into<SharedString>, subtitle: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.0))
+        .pb(px(6.0))
+        .child(
+            div()
+                .text_size(px(22.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(TEXT_PRIMARY))
+                .child(title.into()),
+        )
+        .child(
+            div()
+                .text_size(px(12.5))
+                .text_color(rgb(TEXT_SECONDARY))
+                .child(subtitle.into()),
+        )
 }
 
-pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(22.0).strong().color(TEXT_PRIMARY));
-    ui.add_space(2.0);
-    ui.label(RichText::new(subtitle).size(12.5).color(TEXT_SECONDARY));
-    ui.add_space(12.0);
+pub fn section_title(label: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT_SECONDARY))
+        .child(label.into())
 }
 
-pub fn primary_button(ui: &mut Ui, label: &str) -> egui::Response {
-    let btn = egui::Button::new(
-        RichText::new(label)
-            .size(12.5)
-            .strong()
-            .color(Color32::from_rgb(5, 32, 22)),
-    )
-    .fill(EMERALD)
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(8))
-    .min_size(Vec2::new(0.0, 30.0));
-    ui.add(btn)
+pub fn pill_badge(label: impl Into<SharedString>, bg: Rgba, fg: Rgba) -> Div {
+    div()
+        .px(px(8.0))
+        .py(px(2.5))
+        .rounded(px(99.0))
+        .bg(bg)
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(fg)
+        .flex_shrink_0()
+        .child(label.into())
 }
 
-pub fn secondary_button(ui: &mut Ui, label: &str) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).size(12.5).color(TEXT_PRIMARY))
-        .fill(BG_CARD_ALT)
-        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .corner_radius(CornerRadius::same(8))
-        .min_size(Vec2::new(0.0, 30.0));
-    ui.add(btn)
+pub fn keycap(label: impl Into<SharedString>) -> Div {
+    div()
+        .px(px(8.0))
+        .py(px(2.5))
+        .rounded(px(6.0))
+        .bg(rgb(0x2B2B35))
+        .border_1()
+        .border_color(rgba(BORDER_STRONG))
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT_PRIMARY))
+        .flex_shrink_0()
+        .child(label.into())
 }
 
-pub fn danger_button(ui: &mut Ui, label: &str) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).size(12.0).color(DANGER))
-        .fill(Color32::from_rgba_premultiplied(239, 68, 68, 24))
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgba_premultiplied(239, 68, 68, 65)))
-        .corner_radius(CornerRadius::same(8))
-        .min_size(Vec2::new(0.0, 28.0));
-    ui.add(btn)
+pub fn pill_toggle(
+    id: impl Into<ElementId>,
+    is_on: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(40.0))
+        .h(px(22.0))
+        .rounded(px(99.0))
+        .bg(if is_on { rgb(EMERALD) } else { rgb(0x3B3B47) })
+        .p(px(2.0))
+        .flex()
+        .items_center()
+        .when(is_on, |d| d.justify_end())
+        .when(!is_on, |d| d.justify_start())
+        .cursor_pointer()
+        .on_click(on_click)
+        .child(
+            div()
+                .w(px(18.0))
+                .h(px(18.0))
+                .rounded(px(99.0))
+                .bg(rgb(0xFFFFFF)),
+        )
 }
 
-pub fn pill_badge(ui: &mut Ui, text: &str, bg: Color32, fg: Color32) {
-    Frame::NONE
-        .fill(bg)
-        .corner_radius(CornerRadius::same(99))
-        .inner_margin(Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).strong().color(fg));
-        });
+pub fn primary_btn(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(32.0))
+        .px(px(13.0))
+        .rounded(px(8.0))
+        .bg(rgb(EMERALD))
+        .hover(|s| s.bg(rgb(EMERALD_HOVER)))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .cursor_pointer()
+        .flex_shrink_0()
+        .on_click(on_click)
+        .when_some(icon_path, |d, p| d.child(icon(p, 14.0, rgb(EMERALD_DARK_TEXT))))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(EMERALD_DARK_TEXT))
+                .child(label.into()),
+        )
 }
 
-pub fn keycap(ui: &mut Ui, text: &str) {
-    Frame::NONE
-        .fill(Color32::from_rgb(48, 48, 56))
-        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::symmetric(7, 2))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).strong().color(TEXT_PRIMARY));
-        });
+pub fn secondary_btn(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(31.0))
+        .px(px(12.0))
+        .rounded(px(8.0))
+        .bg(rgb(0x262630))
+        .hover(|s| s.bg(rgb(0x31313D)))
+        .border_1()
+        .border_color(rgba(BORDER_SUBTLE))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .cursor_pointer()
+        .flex_shrink_0()
+        .on_click(on_click)
+        .when_some(icon_path, |d, p| d.child(icon(p, 13.5, rgb(TEXT_SECONDARY))))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(TEXT_PRIMARY))
+                .child(label.into()),
+        )
 }
 
-/// Smooth macOS-style emerald pill toggle switch.
-pub fn pill_toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
-    let desired = Vec2::new(38.0, 22.0);
-    let (rect, mut resp) = ui.allocate_exact_size(desired, Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    if ui.is_rect_visible(rect) {
-        let how_on = ui.ctx().animate_bool_responsive(resp.id, *on);
-        let radius = rect.height() * 0.5;
-        let bg = if *on {
-            EMERALD
-        } else {
-            Color32::from_rgb(64, 64, 74)
-        };
-        ui.painter().rect_filled(rect, radius, bg);
-        let circle_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
-        let center = egui::pos2(circle_x, rect.center().y);
-        ui.painter()
-            .circle_filled(center, radius - 2.5, Color32::WHITE);
-    }
-    resp
+pub fn danger_btn(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(30.0))
+        .px(px(11.0))
+        .rounded(px(8.0))
+        .bg(rgba(DANGER_SOFT))
+        .hover(|s| s.bg(rgba(0xEF444438)))
+        .border_1()
+        .border_color(rgba(0xEF444444))
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .cursor_pointer()
+        .flex_shrink_0()
+        .on_click(on_click)
+        .when_some(icon_path, |d, p| d.child(icon(p, 13.0, rgb(DANGER))))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(DANGER))
+                .child(label.into()),
+        )
 }
 
-pub fn segmented_control<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, items: &[(T, &str)]) -> bool {
-    let mut changed = false;
-    Frame::NONE
-        .fill(Color32::from_rgb(24, 24, 28))
-        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(Margin::same(3))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for (val, label) in items {
-                    let active = *current == *val;
-                    let btn = egui::Button::new(
-                        RichText::new(*label)
-                            .size(12.0)
-                            .strong()
-                            .color(if active { TEXT_PRIMARY } else { TEXT_SECONDARY }),
+pub fn chip_btn(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(28.0))
+        .px(px(11.0))
+        .rounded(px(7.0))
+        .bg(if selected { rgba(EMERALD_SOFT) } else { rgb(0x23232C) })
+        .hover(|s| s.bg(if selected { rgba(0x10B98136) } else { rgb(0x2E2E3A) }))
+        .border_1()
+        .border_color(if selected { rgba(0x10B98177) } else { rgba(BORDER_SUBTLE) })
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .flex_shrink_0()
+        .on_click(on_click)
+        .child(
+            div()
+                .text_size(px(12.0))
+                .font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                .text_color(if selected { rgb(EMERALD) } else { rgb(TEXT_SECONDARY) })
+                .child(label.into()),
+        )
+}
+
+pub fn divider() -> Div {
+    div().w_full().h(px(1.0)).bg(rgba(BORDER_SUBTLE))
+}
+
+pub fn setting_row(
+    title: impl Into<SharedString>,
+    subtitle: Option<SharedString>,
+    right: impl IntoElement,
+) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(title.into()),
+                )
+                .when_some(subtitle, |d, sub| {
+                    d.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child(sub),
                     )
-                    .fill(if active { BG_CARD_ALT } else { Color32::TRANSPARENT })
-                    .stroke(if active {
-                        Stroke::new(1.0_f32, BORDER_SUBTLE)
-                    } else {
-                        Stroke::NONE
-                    })
-                    .corner_radius(CornerRadius::same(7))
-                    .min_size(Vec2::new(0.0, 26.0));
-                    if ui.add(btn).clicked() && !active {
-                        *current = *val;
-                        changed = true;
-                    }
-                }
-            });
-        });
-    changed
+                }),
+        )
+        .child(right)
 }

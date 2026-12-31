@@ -1,65 +1,80 @@
 use crate::platform::open_folder_in_explorer;
-use crate::state::AppRuntime;
 use crate::theme::{
-    danger_button, page_header, pill_badge, primary_button, secondary_button, section_title,
-    surface_card, EMERALD, EMERALD_SOFT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, danger_btn, page_header, pill_badge, primary_btn, secondary_btn, section_title,
+    BG_INPUT, EMERALD, EMERALD_SOFT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
-use crate::ui::UiLocalState;
-use egui::{Color32, RichText, Ui};
+use crate::ui::SmoothSayView;
+use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
 use smoothsay_core::models::{default_llm_catalog, default_stt_catalog, ModelDescriptor};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-pub fn render(ui: &mut Ui, runtime: &Arc<AppRuntime>, local: &mut UiLocalState, is_ru: bool) {
+pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let settings = runtime.settings_snapshot();
-    let total_mb = runtime.total_storage_mb.load(Ordering::Relaxed);
+    let settings = view.runtime.settings_snapshot();
+    let total_mb = view.runtime.total_storage_mb.load(Ordering::Relaxed);
+    let models_dir = view.runtime.models_dir.clone();
 
-    page_header(
-        ui,
-        t("Модели и ИИ", "Models & AI"),
-        t(
-            "Локальные модели распознавания речи и встроенный ИИ-редактор",
-            "Offline speech recognition models and built-in local AI editor",
-        ),
-    );
-
-    // Storage folder card
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(t("Папка моделей и движков", "Models & Runtimes Folder"))
-                        .size(13.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{}  ·  {} MB",
-                        runtime.models_dir.display(),
-                        total_mb
-                    ))
-                    .size(11.5)
-                    .color(TEXT_MUTED),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if secondary_button(ui, t("Открыть папку", "Reveal Folder")).clicked() {
-                    let _ = open_folder_in_explorer(&runtime.models_dir);
-                }
-            });
-        });
-    });
-
-    ui.add_space(14.0);
-    section_title(ui, t("Распознавание речи (рекомендуемые)", "Speech Recognition (Recommended)"));
-    ui.add_space(6.0);
+    let mut root = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(page_header(
+            t("Модели и ИИ", "Models & AI"),
+            t(
+                "Локальные модели распознавания речи и встроенный ИИ-редактор",
+                "Offline speech recognition models and built-in local AI editor",
+            ),
+        ))
+        .child(card().child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(TEXT_PRIMARY))
+                                .child(t("Папка моделей и движков", "Models & Runtimes Folder")),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(rgb(TEXT_MUTED))
+                                .child(format!("{}  ·  {} MB", models_dir.display(), total_mb)),
+                        ),
+                )
+                .child(secondary_btn(
+                    "reveal-models",
+                    Some("icons/folder.svg"),
+                    t("Открыть папку", "Reveal Folder"),
+                    move |_, _, _| {
+                        let _ = open_folder_in_explorer(&models_dir);
+                    },
+                )),
+        ))
+        .child(section_title(t(
+            "Распознавание речи (рекомендуемые)",
+            "Speech Recognition (Recommended)",
+        )));
 
     let stt_all = default_stt_catalog();
     let recommended: Vec<_> = stt_all
         .iter()
-        .filter(|m| m.is_recommended || m.id == settings.selected_model_id || runtime.is_model_installed(&m.id))
+        .filter(|m| {
+            m.is_recommended
+                || m.id == settings.selected_model_id
+                || view.runtime.is_model_installed(&m.id)
+        })
         .cloned()
         .collect();
     let others: Vec<_> = stt_all
@@ -68,144 +83,259 @@ pub fn render(ui: &mut Ui, runtime: &Arc<AppRuntime>, local: &mut UiLocalState, 
         .cloned()
         .collect();
 
-    for model in &recommended {
-        render_model_row(ui, runtime, model, &settings.selected_model_id, false, is_ru);
-        ui.add_space(6.0);
+    for m in &recommended {
+        root = root.child(render_model_card(view, m, &settings.selected_model_id, false, is_ru));
     }
 
     if !others.is_empty() {
-        let toggle_lbl = if local.show_other_whisper {
-            t("▾ Скрыть остальные модели Whisper", "▾ Hide other Whisper models")
+        let icon_p = if view.show_other_whisper {
+            "icons/chevron-down.svg"
         } else {
-            t("▸ Показать остальные модели Whisper", "▸ Show other Whisper models")
+            "icons/chevron-right.svg"
         };
-        if secondary_button(ui, toggle_lbl).clicked() {
-            local.show_other_whisper = !local.show_other_whisper;
-        }
-        if local.show_other_whisper {
-            ui.add_space(6.0);
-            for model in &others {
-                render_model_row(ui, runtime, model, &settings.selected_model_id, false, is_ru);
-                ui.add_space(6.0);
+        let lbl = if view.show_other_whisper {
+            t("Скрыть остальные модели Whisper", "Hide other Whisper models")
+        } else {
+            t("Показать остальные модели Whisper", "Show other Whisper models")
+        };
+        root = root.child(secondary_btn(
+            "toggle-other-whisper",
+            Some(icon_p),
+            lbl,
+            cx.listener(|this, _, _, cx| {
+                this.show_other_whisper = !this.show_other_whisper;
+                cx.notify();
+            }),
+        ));
+
+        if view.show_other_whisper {
+            for m in &others {
+                root = root.child(render_model_card(view, m, &settings.selected_model_id, false, is_ru));
             }
         }
     }
 
-    ui.add_space(16.0);
-    section_title(ui, t("Встроенный локальный ИИ (llama-server + Qwen2.5)", "Built-in Local AI (llama-server + Qwen2.5)"));
-    ui.add_space(6.0);
+    root = root.child(
+        div()
+            .pt(px(6.0))
+            .child(section_title(t(
+                "Встроенный локальный ИИ (llama-server + Qwen2.5)",
+                "Built-in Local AI (llama-server + Qwen2.5)",
+            ))),
+    );
 
-    // Built-in llama-server runtime card
-    let rt_installed = runtime.is_local_ai_runtime_installed();
-    let rt_installing = runtime.installing_runtime.load(Ordering::Relaxed);
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(t("Встроенный ИИ-сервер (llama.cpp)", "Built-in AI Server (llama.cpp)"))
-                            .size(14.0)
-                            .strong()
-                            .color(TEXT_PRIMARY),
-                    );
-                    if rt_installed {
-                        pill_badge(ui, t("Установлен", "Installed"), EMERALD_SOFT, EMERALD);
-                    }
-                });
-                ui.label(
-                    RichText::new(t(
-                        "Запускается автоматически рядом с программой, Ollama не требуется",
-                        "Runs silently alongside SmoothSay — no external Ollama needed",
-                    ))
-                    .size(12.0)
-                    .color(TEXT_SECONDARY),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if rt_installing {
-                    ui.spinner();
-                    ui.label(RichText::new(t("Установка…", "Installing…")).size(12.0).color(TEXT_SECONDARY));
-                } else if !rt_installed && primary_button(ui, t("Установить сервер", "Install Server")).clicked() {
-                    runtime.install_local_ai_runtime_async();
-                }
-            });
-        });
-    });
+    let rt_installed = view.runtime.is_local_ai_runtime_installed();
+    let rt_installing = view.runtime.installing_runtime.load(Ordering::Relaxed);
+    let rt_inst = Arc::clone(&view.runtime);
 
-    ui.add_space(8.0);
-    for model in default_llm_catalog() {
-        render_model_row(ui, runtime, &model, &settings.selected_llm_model_id, true, is_ru);
-        ui.add_space(6.0);
+    root = root.child(card().child(
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .child(t("Встроенный ИИ-сервер (llama.cpp)", "Built-in AI Server (llama.cpp)")),
+                            )
+                            .when(rt_installed, |d| {
+                                d.child(pill_badge(t("Установлен", "Installed"), rgba(EMERALD_SOFT), rgb(EMERALD)))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child(t(
+                                "Запускается автоматически рядом с программой, Ollama не требуется",
+                                "Runs silently alongside SmoothSay — no external Ollama needed",
+                            )),
+                    ),
+            )
+            .child(if rt_installing {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(EMERALD))
+                    .child(t("Установка…", "Installing…"))
+                    .into_any_element()
+            } else if !rt_installed {
+                primary_btn(
+                    "install-llama",
+                    Some("icons/download.svg"),
+                    t("Установить сервер", "Install Server"),
+                    move |_, _, _| rt_inst.install_local_ai_runtime_async(),
+                )
+                .into_any_element()
+            } else {
+                div().into_any_element()
+            }),
+    ));
+
+    for m in default_llm_catalog() {
+        root = root.child(render_model_card(view, &m, &settings.selected_llm_model_id, true, is_ru));
     }
+
+    root
 }
 
-fn render_model_row(
-    ui: &mut Ui,
-    runtime: &Arc<AppRuntime>,
+fn render_model_card(
+    view: &SmoothSayView,
     model: &ModelDescriptor,
     selected_id: &str,
     is_llm: bool,
     is_ru: bool,
-) {
+) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let installed = runtime.is_model_installed(&model.id);
-    let is_active = selected_id == model.id && installed;
-    let progress = runtime
+    let installed = view.runtime.is_model_installed(&model.id);
+    let is_active = installed && selected_id == model.id;
+    let progress = view
+        .runtime
         .download_progress
         .lock()
         .ok()
         .and_then(|m| m.get(&model.id).copied());
 
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&model.display_name).size(14.0).strong().color(TEXT_PRIMARY));
-                    ui.label(
-                        RichText::new(format!("{} MB", model.approximate_size_mb))
-                            .size(11.5)
-                            .color(TEXT_MUTED),
-                    );
-                    if model.is_recommended {
-                        pill_badge(ui, t("Рекомендуется", "Recommended"), EMERALD_SOFT, EMERALD);
-                    }
-                    if is_active {
-                        pill_badge(
-                            ui,
-                            t("Активна", "Active"),
-                            Color32::from_rgba_unmultiplied(16, 185, 129, 64),
-                            EMERALD,
-                        );
-                    }
-                });
-                ui.label(RichText::new(&model.summary).size(12.0).color(TEXT_SECONDARY));
-            });
+    let rt_dl = Arc::clone(&view.runtime);
+    let rt_sel = Arc::clone(&view.runtime);
+    let rt_del = Arc::clone(&view.runtime);
+    let m_dl = model.clone();
+    let m_del = model.clone();
+    let m_id = model.id.clone();
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(p) = progress {
-                    ui.add(
-                        egui::ProgressBar::new(p)
-                            .desired_width(130.0)
-                            .text(format!("{}%", (p * 100.0).round() as u32)),
-                    );
-                } else if installed {
-                    if danger_button(ui, t("Удалить", "Delete")).clicked() {
-                        runtime.delete_model(model);
-                    }
-                    if !is_active && secondary_button(ui, t("Выбрать", "Select")).clicked() {
-                        let mut next = runtime.settings_snapshot();
+    let right_ctrl = if let Some(p) = progress {
+        let pct = (p.clamp(0.0, 1.0) * 100.0).round() as u32;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .w(px(120.0))
+                    .h(px(7.0))
+                    .rounded(px(99.0))
+                    .bg(rgb(BG_INPUT))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w(px(120.0 * p.clamp(0.02, 1.0)))
+                            .h_full()
+                            .bg(rgb(EMERALD)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(EMERALD))
+                    .child(format!("{pct}%")),
+            )
+            .into_any_element()
+    } else if installed {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .when(!is_active, |d| {
+                d.child(secondary_btn(
+                    SharedString::from(format!("sel-{}", model.id)),
+                    Some("icons/check.svg"),
+                    t("Выбрать", "Select"),
+                    move |_, _, _| {
+                        let mut next = rt_sel.settings_snapshot();
                         if is_llm {
-                            next.selected_llm_model_id = model.id.clone();
+                            next.selected_llm_model_id = m_id.clone();
                             next.ai_provider = "localLlama".into();
                         } else {
-                            next.selected_model_id = model.id.clone();
+                            next.selected_model_id = m_id.clone();
                         }
-                        runtime.save_settings(next);
-                    }
-                } else if primary_button(ui, t("Скачать", "Download")).clicked() {
-                    runtime.download_model_async(model.clone());
-                }
-            });
-        });
-    });
+                        rt_sel.save_settings(next);
+                    },
+                ))
+            })
+            .child(danger_btn(
+                SharedString::from(format!("del-{}", model.id)),
+                Some("icons/trash.svg"),
+                t("Удалить", "Delete"),
+                move |_, _, _| rt_del.delete_model(&m_del),
+            ))
+            .into_any_element()
+    } else {
+        primary_btn(
+            SharedString::from(format!("dl-{}", model.id)),
+            Some("icons/download.svg"),
+            t("Скачать", "Download"),
+            move |_, _, _| rt_dl.download_model_async(m_dl.clone()),
+        )
+        .into_any_element()
+    };
+
+    card().child(
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .child(model.display_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(rgb(TEXT_MUTED))
+                                    .child(format!("{} MB", model.approximate_size_mb)),
+                            )
+                            .when(model.is_recommended, |d| {
+                                d.child(pill_badge(
+                                    t("Рекомендуется", "Recommended"),
+                                    rgba(EMERALD_SOFT),
+                                    rgb(EMERALD),
+                                ))
+                            })
+                            .when(is_active, |d| {
+                                d.child(pill_badge(
+                                    t("Активна", "Active"),
+                                    rgba(0x10B98144),
+                                    rgb(EMERALD),
+                                ))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(TEXT_SECONDARY))
+                            .child(model.summary.clone()),
+                    ),
+            )
+            .child(right_ctrl),
+    )
 }

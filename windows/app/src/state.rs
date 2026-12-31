@@ -136,7 +136,7 @@ pub struct AppRuntime {
     pub file_ai_busy: AtomicBool,
     pub show_main_window_flag: AtomicBool,
     pub quit_requested_flag: AtomicBool,
-    pub egui_ctx: Mutex<Option<egui::Context>>,
+    pub ui_revision: AtomicU64,
 }
 
 /// Uses the app installation directory if writable (per-user install), otherwise `%LOCALAPPDATA%\SmoothSay`.
@@ -219,7 +219,7 @@ impl AppRuntime {
             file_ai_busy: AtomicBool::new(false),
             show_main_window_flag: AtomicBool::new(false),
             quit_requested_flag: AtomicBool::new(false),
-            egui_ctx: Mutex::new(None),
+            ui_revision: AtomicU64::new(1),
         });
 
         runtime.refresh_downloaded_models_cache();
@@ -264,18 +264,12 @@ impl AppRuntime {
         runtime
     }
 
-    pub fn set_egui_ctx(&self, ctx: egui::Context) {
-        if let Ok(mut g) = self.egui_ctx.lock() {
-            *g = Some(ctx);
-        }
+    pub fn ui_revision(&self) -> u64 {
+        self.ui_revision.load(Ordering::Relaxed)
     }
 
     pub fn request_repaint(&self) {
-        if let Ok(g) = self.egui_ctx.lock() {
-            if let Some(ctx) = g.as_ref() {
-                ctx.request_repaint();
-            }
-        }
+        self.ui_revision.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn settings_snapshot(&self) -> AppSettings {

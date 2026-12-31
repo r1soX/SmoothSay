@@ -1,587 +1,592 @@
-use crate::hud::draw_hud_capsule;
+use crate::hud::render_hud_capsule;
 use crate::logger;
 use crate::platform::open_file_in_default_app;
-use crate::state::{AppRuntime, HudPhase, HudVisualState};
+use crate::state::{HudPhase, HudVisualState};
 use crate::theme::{
-    keycap, page_header, pill_toggle, primary_button, secondary_button, section_title,
-    segmented_control, surface_card, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, chip_btn, divider, keycap, page_header, pill_toggle, primary_btn, secondary_btn,
+    section_title, setting_row, BG_INPUT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
-use crate::ui::UiLocalState;
-use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
+use crate::ui::{ActiveField, SmoothSayView};
+use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
 use smoothsay_core::domain::{PostProcessingTone, TranslationMode};
 use std::sync::Arc;
 
-pub fn render(ui: &mut Ui, runtime: &Arc<AppRuntime>, local: &mut UiLocalState, is_ru: bool) {
+pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
 
-    page_header(
-        ui,
-        t("Настройки", "Settings"),
-        t(
-            "Горячие клавиши, локальный ИИ-редактор, внешний вид HUD и поведение системы",
-            "Hotkeys, local AI editor, HUD appearance, and system behavior",
-        ),
-    );
+    let mut root = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(page_header(
+            t("Настройки", "Settings"),
+            t(
+                "Горячие клавиши, локальный ИИ-редактор, внешний вид HUD и поведение системы",
+                "Hotkeys, local AI editor, HUD appearance, and system behavior",
+            ),
+        ))
+        .child(view.segmented_tabs(
+            "set-tab",
+            &[
+                t("Диктовка", "Dictation"),
+                t("ИИ и перевод", "AI & Translation"),
+                t("Внешний вид HUD", "HUD Appearance"),
+                t("Основные", "General"),
+            ],
+            view.settings_subtab,
+            |this, idx| {
+                this.settings_subtab = idx;
+                this.capturing_hotkey = false;
+                this.active_field = None;
+            },
+            cx,
+        ));
 
-    segmented_control(
-        ui,
-        &mut local.settings_subtab,
-        &[
-            (0, t("Диктовка", "Dictation")),
-            (1, t("ИИ и перевод", "AI & Translation")),
-            (2, t("Внешний вид HUD", "HUD Appearance")),
-            (3, t("Основные", "General")),
-        ],
-    );
-    ui.add_space(12.0);
-
-    match local.settings_subtab {
-        0 => render_dictation_tab(ui, runtime, local, is_ru),
-        1 => render_ai_tab(ui, runtime, is_ru),
-        2 => render_hud_tab(ui, runtime, is_ru),
-        _ => render_general_tab(ui, runtime, is_ru),
+    match view.settings_subtab {
+        0 => root = root.child(render_dictation(view, is_ru, cx)),
+        1 => root = root.child(render_ai(view, is_ru, cx)),
+        2 => root = root.child(render_hud_settings(view, is_ru)),
+        _ => root = root.child(render_general(view, is_ru)),
     }
+
+    root
 }
 
-fn render_dictation_tab(ui: &mut Ui, runtime: &Arc<AppRuntime>, local: &mut UiLocalState, is_ru: bool) {
+fn render_dictation(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let mut settings = runtime.settings_snapshot();
-    let mut dirty = false;
+    let settings = view.runtime.settings_snapshot();
 
-    // Hotkey recorder card (keyboard + mouse!)
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(t("Горячая клавиша диктовки", "Dictation Hotkey"))
-                        .size(14.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
-                ui.label(
-                    RichText::new(t(
-                        "Зажми клавишу или кнопку мыши для записи, отпусти — для вставки текста",
-                        "Hold key or mouse button to record, release to transcribe and paste",
-                    ))
-                    .size(12.0)
-                    .color(TEXT_SECONDARY),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if local.capturing_hotkey {
-                    if primary_button(ui, t("Нажми клавишу или кнопку мыши…", "Press key or mouse button…")).clicked() {
-                        local.capturing_hotkey = false;
-                    }
-                } else if secondary_button(ui, t("Назначить клавишу", "Record Hotkey")).clicked() {
-                    local.capturing_hotkey = true;
-                }
-                keycap(ui, &settings.hotkey_label);
-            });
-        });
-
-        // Capture next key or mouse button inside egui
-        if local.capturing_hotkey {
-            let captured = capture_next_input(ui);
-            if let Some((trigger, vk, label)) = captured {
-                settings.hotkey_trigger = trigger;
-                settings.hotkey_vk = vk;
-                settings.hotkey_label = label;
-                local.capturing_hotkey = false;
-                dirty = true;
-            }
-        }
-
-        ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(t("Быстрый выбор:", "Presets:")).size(12.0).color(TEXT_MUTED));
-            let presets = [
-                ("rightAlt", 0xA5u32, "Right Alt"),
-                ("leftAlt", 0xA4, "Left Alt"),
-                ("f9", 0x78, "F9"),
-                ("mouse4", 0x05, "Mouse 4"),
-                ("mouse5", 0x06, "Mouse 5"),
-                ("mouseMiddle", 0x04, "Middle Mouse"),
-            ];
-            for (trig, vk, lbl) in presets {
-                let selected = settings.hotkey_trigger == trig;
-                if ui.selectable_label(selected, lbl).clicked() {
-                    settings.hotkey_trigger = trig.into();
-                    settings.hotkey_vk = vk;
-                    settings.hotkey_label = lbl.into();
-                    local.capturing_hotkey = false;
-                    dirty = true;
-                }
-            }
-        });
-    });
-
-    ui.add_space(10.0);
-
-    // Microphone & Speech Language
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Микрофон:", "Microphone:")).size(13.0).color(TEXT_PRIMARY));
-            let mics = runtime.microphones.lock().map(|g| g.clone()).unwrap_or_default();
-            let current_mic = settings
-                .selected_microphone
-                .clone()
-                .unwrap_or_else(|| t("Системный по умолчанию", "System Default").to_string());
-            egui::ComboBox::from_id_salt("mic_select")
-                .selected_text(&current_mic)
-                .width(260.0)
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(settings.selected_microphone.is_none(), t("Системный по умолчанию", "System Default"))
-                        .clicked()
-                    {
-                        settings.selected_microphone = None;
-                        dirty = true;
-                    }
-                    for mic in &mics {
-                        if ui
-                            .selectable_label(settings.selected_microphone.as_deref() == Some(mic.as_str()), mic)
-                            .clicked()
-                        {
-                            settings.selected_microphone = Some(mic.clone());
-                            dirty = true;
-                        }
-                    }
-                });
-            if secondary_button(ui, t("Обновить", "Refresh")).clicked() {
-                runtime.refresh_microphones_async();
-            }
-        });
-
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Язык речи:", "Speech language:")).size(13.0).color(TEXT_PRIMARY));
-            let langs = [
-                ("auto", t("Авто (TinyLID / автоопределение)", "Auto (TinyLID / auto-detect)")),
-                ("ru", "Русский (ru)"),
-                ("en", "English (en)"),
-            ];
-            let current_lbl = langs
-                .iter()
-                .find(|(code, _)| *code == settings.speech_language)
-                .map(|(_, l)| *l)
-                .unwrap_or("Auto");
-            egui::ComboBox::from_id_salt("speech_lang")
-                .selected_text(current_lbl)
-                .width(260.0)
-                .show_ui(ui, |ui| {
-                    for (code, lbl) in langs {
-                        if ui.selectable_label(settings.speech_language == code, lbl).clicked() {
-                            settings.speech_language = code.into();
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-    });
-
-    if dirty {
-        runtime.save_settings(settings);
+    let presets = [
+        ("rightAlt", 0xA5u32, "Right Alt"),
+        ("leftAlt", 0xA4, "Left Alt"),
+        ("f9", 0x78, "F9"),
+        ("mouse4", 0x05, "Mouse 4"),
+        ("mouse5", 0x06, "Mouse 5"),
+        ("mouseMiddle", 0x04, "Middle Mouse"),
+    ];
+    let mut preset_row = div().flex().flex_wrap().items_center().gap(px(6.0));
+    for (trig, vk, lbl) in presets {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        preset_row = preset_row.child(chip_btn(
+            SharedString::from(format!("hk-{trig}")),
+            lbl,
+            settings.hotkey_trigger == trig,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.hotkey_trigger = trig.into();
+                next.hotkey_vk = vk;
+                next.hotkey_label = lbl.into();
+                rt.save_settings(next);
+            },
+        ));
     }
-}
 
-fn render_ai_tab(ui: &mut Ui, runtime: &Arc<AppRuntime>, is_ru: bool) {
-    let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let mut settings = runtime.settings_snapshot();
-    let mut dirty = false;
-
-    surface_card(ui, |ui| {
-        section_title(ui, t("Локальный ИИ-редактор", "Local AI Editor"));
-        ui.add_space(8.0);
-
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Режим обработки:", "Processing mode:")).size(13.0).color(TEXT_PRIMARY));
-            let modes = [
-                ("rawOnly", t("Только текст (без ИИ)", "Raw text only")),
-                ("askInHUD", t("Спрашивать в HUD (1/2/3)", "Ask in HUD (1/2/3)")),
-                ("autoAI", t("Авто-улучшение ИИ", "Auto AI polish")),
-            ];
-            let cur = modes
-                .iter()
-                .find(|(id, _)| *id == settings.ai_mode)
-                .map(|(_, l)| *l)
-                .unwrap_or("Ask in HUD");
-            egui::ComboBox::from_id_salt("ai_mode")
-                .selected_text(cur)
-                .width(240.0)
-                .show_ui(ui, |ui| {
-                    for (id, lbl) in modes {
-                        if ui.selectable_label(settings.ai_mode == id, lbl).clicked() {
-                            settings.ai_mode = id.into();
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Провайдер ИИ:", "AI Provider:")).size(13.0).color(TEXT_PRIMARY));
-            let providers = [
-                ("localLlama", t("Встроенный llama-server (Qwen2.5)", "Built-in llama-server (Qwen2.5)")),
-                ("ollama", "Ollama (localhost:11434)"),
-                ("openai", t("OpenAI-совместимый API", "OpenAI-compatible API")),
-            ];
-            let cur = providers
-                .iter()
-                .find(|(id, _)| *id == settings.ai_provider)
-                .map(|(_, l)| *l)
-                .unwrap_or("Built-in llama-server");
-            egui::ComboBox::from_id_salt("ai_provider")
-                .selected_text(cur)
-                .width(260.0)
-                .show_ui(ui, |ui| {
-                    for (id, lbl) in providers {
-                        if ui.selectable_label(settings.ai_provider == id, lbl).clicked() {
-                            settings.ai_provider = id.into();
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-
-        if settings.ai_provider == "ollama" {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Ollama URL:").size(12.5).color(TEXT_SECONDARY));
-                if ui.text_edit_singleline(&mut settings.ollama_base_url).changed() {
-                    dirty = true;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Model:").size(12.5).color(TEXT_SECONDARY));
-                if ui.text_edit_singleline(&mut settings.ollama_model).changed() {
-                    dirty = true;
-                }
-            });
-        } else if settings.ai_provider == "openai" {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Base URL:").size(12.5).color(TEXT_SECONDARY));
-                if ui.text_edit_singleline(&mut settings.openai_base_url).changed() {
-                    dirty = true;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Model:").size(12.5).color(TEXT_SECONDARY));
-                if ui.text_edit_singleline(&mut settings.openai_model).changed() {
-                    dirty = true;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("API Key:").size(12.5).color(TEXT_SECONDARY));
-                if ui
-                    .add(egui::TextEdit::singleline(&mut settings.openai_api_key).password(true))
-                    .changed()
-                {
-                    dirty = true;
-                }
-            });
-        }
-
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(10.0);
-
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Стиль текста:", "Tone:")).size(13.0).color(TEXT_PRIMARY));
-            let tones = [
-                (PostProcessingTone::Auto, t("Авто (по приложению)", "Auto (per app)")),
-                (PostProcessingTone::Natural, t("Естественный", "Natural")),
-                (PostProcessingTone::Professional, t("Деловой", "Professional")),
-                (PostProcessingTone::Concise, t("Краткий", "Concise")),
-            ];
-            let cur = tones
-                .iter()
-                .find(|(v, _)| *v == settings.ai_tone)
-                .map(|(_, l)| *l)
-                .unwrap_or("Auto");
-            egui::ComboBox::from_id_salt("ai_tone")
-                .selected_text(cur)
-                .width(220.0)
-                .show_ui(ui, |ui| {
-                    for (v, lbl) in tones {
-                        if ui.selectable_label(settings.ai_tone == v, lbl).clicked() {
-                            settings.ai_tone = v;
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Автоперевод:", "Auto-translation:")).size(13.0).color(TEXT_PRIMARY));
-            let modes = [
-                (TranslationMode::Disabled, t("Отключён", "Disabled")),
-                (TranslationMode::ToEnglish, t("На английский (→ EN)", "To English (→ EN)")),
-                (TranslationMode::ToRussian, t("На русский (→ RU)", "To Russian (→ RU)")),
-            ];
-            let cur = modes
-                .iter()
-                .find(|(v, _)| *v == settings.translation_mode)
-                .map(|(_, l)| *l)
-                .unwrap_or("Disabled");
-            egui::ComboBox::from_id_salt("trans_mode")
-                .selected_text(cur)
-                .width(220.0)
-                .show_ui(ui, |ui| {
-                    for (v, lbl) in modes {
-                        if ui.selectable_label(settings.translation_mode == v, lbl).clicked() {
-                            settings.translation_mode = v;
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-    });
-
-    if dirty {
-        runtime.save_settings(settings);
-    }
-}
-
-fn render_hud_tab(ui: &mut Ui, runtime: &Arc<AppRuntime>, is_ru: bool) {
-    let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let mut settings = runtime.settings_snapshot();
-    let mut dirty = false;
-
-    // Live macOS-style HUD preview stage (animation-only pill, no "Listening" text!)
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            section_title(ui, t("Предпросмотр HUD", "HUD Preview"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, t("Проверить на экране", "Test on Screen")).clicked() {
-                    runtime.preview_hud_async();
-                }
-            });
-        });
-        ui.add_space(10.0);
-
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
-        let secs = ui.input(|i| i.time) as f32;
-        let sim_lv = if (secs * 2.4).sin() > -0.25 {
-            0.3 + 0.6 * (secs * 6.5).sin().abs()
-        } else {
-            0.06
-        };
-        let demo_hud = HudVisualState {
-            phase: HudPhase::Recording,
-            voice_edit: false,
-            started_at: Some(std::time::Instant::now()),
-            ..Default::default()
-        };
-
-        Frame::NONE
-            .fill(Color32::from_rgb(15, 15, 18))
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 18)))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::symmetric(16, 22))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.vertical_centered(|ui| {
-                    draw_hud_capsule(
-                        ui,
-                        &demo_hud,
-                        &settings.hud_animation,
-                        settings.show_recording_timer,
-                        is_ru,
-                        sim_lv,
+    let hotkey_card = card()
+        .child(setting_row(
+            t("Горячая клавиша диктовки", "Dictation Hotkey"),
+            Some(SharedString::from(t(
+                "Зажми клавишу или кнопку мыши для записи, отпусти — для вставки текста",
+                "Hold key or mouse button to record, release to transcribe and paste",
+            ))),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(keycap(settings.hotkey_label.clone()))
+                .child(if view.capturing_hotkey {
+                    primary_btn(
+                        "hk-capture-stop",
                         None,
-                    );
-                });
-            });
-    });
+                        t("Нажми клавишу или кнопку мыши…", "Press key or mouse button…"),
+                        cx.listener(|this, _, _, cx| {
+                            this.capturing_hotkey = false;
+                            cx.notify();
+                        }),
+                    )
+                } else {
+                    secondary_btn(
+                        "hk-capture-start",
+                        None,
+                        t("Назначить клавишу", "Record Hotkey"),
+                        cx.listener(|this, _, window, cx| {
+                            this.capturing_hotkey = true;
+                            this.active_field = None;
+                            window.focus(&this.focus_handle, cx);
+                            cx.notify();
+                        }),
+                    )
+                }),
+        ))
+        .child(divider())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(t("Быстрый выбор:", "Presets:")),
+                )
+                .child(preset_row),
+        );
 
-    ui.add_space(10.0);
-
-    surface_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Анимация записи:", "Recording animation:")).size(13.0).color(TEXT_PRIMARY));
-            let styles = [
-                ("classicBars", t("Классические полосы", "Classic Bars")),
-                ("voiceOrb", t("Сфера голоса", "Voice Orb")),
-                ("pulseDots", t("Пульсирующие точки", "Pulse Dots")),
-                ("fluidWave", t("Плавная волна", "Fluid Wave")),
-                ("spectrum", t("Спектр", "Spectrum")),
-            ];
-            let cur = styles
-                .iter()
-                .find(|(id, _)| *id == settings.hud_animation)
-                .map(|(_, l)| *l)
-                .unwrap_or("Classic Bars");
-            egui::ComboBox::from_id_salt("hud_anim")
-                .selected_text(cur)
-                .width(220.0)
-                .show_ui(ui, |ui| {
-                    for (id, lbl) in styles {
-                        if ui.selectable_label(settings.hud_animation == id, lbl).clicked() {
-                            settings.hud_animation = id.into();
-                            dirty = true;
-                        }
-                    }
-                });
-        });
-
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Позиция на экране:", "Screen position:")).size(13.0).color(TEXT_PRIMARY));
-            if ui.selectable_label(settings.hud_position == "top", t("Сверху", "Top")).clicked() {
-                settings.hud_position = "top".into();
-                dirty = true;
-            }
-            if ui.selectable_label(settings.hud_position == "bottom", t("Снизу", "Bottom")).clicked() {
-                settings.hud_position = "bottom".into();
-                dirty = true;
-            }
-        });
-
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Показывать таймер записи", "Show recording timer")).size(13.0).color(TEXT_PRIMARY));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_toggle(ui, &mut settings.show_recording_timer).changed() {
-                    dirty = true;
-                }
-            });
-        });
-    });
-
-    if dirty {
-        runtime.save_settings(settings);
+    // Microphone chips + refresh
+    let mics = view.runtime.microphones.lock().map(|g| g.clone()).unwrap_or_default();
+    let rt_ref = Arc::clone(&view.runtime);
+    let rt_def = Arc::clone(&view.runtime);
+    let s_def = settings.clone();
+    let mut mic_chips = div().flex().flex_wrap().items_center().gap(px(6.0)).child(chip_btn(
+        "mic-default",
+        t("Системный по умолчанию", "System Default"),
+        settings.selected_microphone.is_none(),
+        move |_, _, _| {
+            let mut next = s_def.clone();
+            next.selected_microphone = None;
+            rt_def.save_settings(next);
+        },
+    ));
+    for (idx, mic) in mics.iter().take(6).enumerate() {
+        let rt_m = Arc::clone(&view.runtime);
+        let s_m = settings.clone();
+        let m_name = mic.clone();
+        mic_chips = mic_chips.child(chip_btn(
+            SharedString::from(format!("mic-{idx}")),
+            mic.clone(),
+            settings.selected_microphone.as_deref() == Some(mic.as_str()),
+            move |_, _, _| {
+                let mut next = s_m.clone();
+                next.selected_microphone = Some(m_name.clone());
+                rt_m.save_settings(next);
+            },
+        ));
     }
+
+    let langs = [
+        ("auto", t("Авто (TinyLID)", "Auto (TinyLID)")),
+        ("ru", "Русский (ru)"),
+        ("en", "English (en)"),
+    ];
+    let mut lang_chips = div().flex().items_center().gap(px(6.0));
+    for (code, lbl) in langs {
+        let rt_l = Arc::clone(&view.runtime);
+        let s_l = settings.clone();
+        lang_chips = lang_chips.child(chip_btn(
+            SharedString::from(format!("slang-{code}")),
+            lbl,
+            settings.speech_language == code,
+            move |_, _, _| {
+                let mut next = s_l.clone();
+                next.speech_language = code.into();
+                rt_l.save_settings(next);
+            },
+        ));
+    }
+
+    let audio_card = card()
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(section_title(t("Микрофон", "Microphone")))
+                .child(secondary_btn(
+                    "mic-refresh",
+                    Some("icons/updates.svg"),
+                    t("Обновить", "Refresh"),
+                    move |_, _, _| rt_ref.refresh_microphones_async(),
+                )),
+        )
+        .child(mic_chips)
+        .child(divider())
+        .child(setting_row(t("Язык речи", "Speech Language"), None, lang_chips));
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(hotkey_card)
+        .child(audio_card)
 }
 
-fn render_general_tab(ui: &mut Ui, runtime: &Arc<AppRuntime>, is_ru: bool) {
+fn render_ai(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
-    let mut settings = runtime.settings_snapshot();
-    let mut dirty = false;
+    let settings = view.runtime.settings_snapshot();
 
-    surface_card(ui, |ui| {
-        section_title(ui, t("Язык интерфейса", "Interface Language"));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.selectable_label(settings.ui_language == "ru", "Русский").clicked() {
-                settings.ui_language = "ru".into();
-                dirty = true;
-            }
-            if ui.selectable_label(settings.ui_language == "en", "English").clicked() {
-                settings.ui_language = "en".into();
-                dirty = true;
-            }
-        });
+    let modes = [
+        ("rawOnly", t("Только текст", "Raw only")),
+        ("askInHUD", t("Спрашивать в HUD (1/2/3)", "Ask in HUD (1/2/3)")),
+        ("autoAI", t("Авто-ИИ", "Auto AI")),
+    ];
+    let mut mode_row = div().flex().items_center().gap(px(6.0));
+    for (id, lbl) in modes {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        mode_row = mode_row.child(chip_btn(
+            SharedString::from(format!("aimode-{id}")),
+            lbl,
+            settings.ai_mode == id,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.ai_mode = id.into();
+                rt.save_settings(next);
+            },
+        ));
+    }
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(10.0);
-        section_title(ui, t("Система и поведение", "System & Behavior"));
-        ui.add_space(8.0);
+    let providers = [
+        ("localLlama", t("Встроенный llama-server", "Built-in llama-server")),
+        ("ollama", "Ollama"),
+        ("openai", "OpenAI API"),
+    ];
+    let mut prov_row = div().flex().items_center().gap(px(6.0));
+    for (id, lbl) in providers {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        prov_row = prov_row.child(chip_btn(
+            SharedString::from(format!("aiprov-{id}")),
+            lbl,
+            settings.ai_provider == id,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.ai_provider = id.into();
+                rt.save_settings(next);
+            },
+        ));
+    }
 
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t("Запуск при входе в систему", "Launch at login"))
-                    .size(13.0)
-                    .color(TEXT_PRIMARY),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_toggle(ui, &mut settings.launch_at_login).changed() {
-                    dirty = true;
-                }
-            });
-        });
+    let tones = [
+        (PostProcessingTone::Auto, t("Авто", "Auto")),
+        (PostProcessingTone::Natural, t("Естественный", "Natural")),
+        (PostProcessingTone::Professional, t("Деловой", "Professional")),
+        (PostProcessingTone::Concise, t("Краткий", "Concise")),
+    ];
+    let mut tone_row = div().flex().items_center().gap(px(6.0));
+    for (i, (val, lbl)) in tones.into_iter().enumerate() {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        tone_row = tone_row.child(chip_btn(
+            SharedString::from(format!("tone-{i}")),
+            lbl,
+            settings.ai_tone == val,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.ai_tone = val;
+                rt.save_settings(next);
+            },
+        ));
+    }
 
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t("Звуки начала и конца записи", "Start & stop recording sounds"))
-                    .size(13.0)
-                    .color(TEXT_PRIMARY),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_toggle(ui, &mut settings.recording_sounds).changed() {
-                    dirty = true;
-                }
-            });
-        });
+    let trans = [
+        (TranslationMode::Disabled, t("Отключён", "Disabled")),
+        (TranslationMode::ToEnglish, "→ EN"),
+        (TranslationMode::ToRussian, "→ RU"),
+    ];
+    let mut trans_row = div().flex().items_center().gap(px(6.0));
+    for (i, (val, lbl)) in trans.into_iter().enumerate() {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        trans_row = trans_row.child(chip_btn(
+            SharedString::from(format!("tr-{i}")),
+            lbl,
+            settings.translation_mode == val,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.translation_mode = val;
+                rt.save_settings(next);
+            },
+        ));
+    }
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(10.0);
-        section_title(ui, t("Диагностика", "Diagnostics"));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t(
-                    "Лог-файл сохраняется в папке программы (Logs/smoothsay.log)",
-                    "Log file is saved in the app folder (Logs/smoothsay.log)",
+    let mut ai_card = card()
+        .child(section_title(t("Локальный ИИ-редактор", "Local AI Editor")))
+        .child(setting_row(t("Режим обработки", "Processing Mode"), None, mode_row))
+        .child(divider())
+        .child(setting_row(t("Провайдер ИИ", "AI Provider"), None, prov_row));
+
+    if settings.ai_provider == "ollama" {
+        ai_card = ai_card
+            .child(setting_row(
+                "Ollama URL",
+                None,
+                view.text_input_box(
+                    "in-ollama-url",
+                    ActiveField::OllamaUrl,
+                    &settings.ollama_base_url,
+                    "http://127.0.0.1:11434",
+                    false,
+                    260.0,
+                    cx,
+                ),
+            ))
+            .child(setting_row(
+                "Ollama Model",
+                None,
+                view.text_input_box(
+                    "in-ollama-model",
+                    ActiveField::OllamaModel,
+                    &settings.ollama_model,
+                    "qwen2.5:3b",
+                    false,
+                    260.0,
+                    cx,
+                ),
+            ));
+    } else if settings.ai_provider == "openai" {
+        ai_card = ai_card
+            .child(setting_row(
+                "Base URL",
+                None,
+                view.text_input_box(
+                    "in-oai-url",
+                    ActiveField::OpenAiUrl,
+                    &settings.openai_base_url,
+                    "https://api.openai.com",
+                    false,
+                    260.0,
+                    cx,
+                ),
+            ))
+            .child(setting_row(
+                "Model",
+                None,
+                view.text_input_box(
+                    "in-oai-model",
+                    ActiveField::OpenAiModel,
+                    &settings.openai_model,
+                    "gpt-4o-mini",
+                    false,
+                    260.0,
+                    cx,
+                ),
+            ))
+            .child(setting_row(
+                "API Key",
+                None,
+                view.text_input_box(
+                    "in-oai-key",
+                    ActiveField::OpenAiKey,
+                    &settings.openai_api_key,
+                    "sk-...",
+                    true,
+                    260.0,
+                    cx,
+                ),
+            ));
+    }
+
+    ai_card
+        .child(divider())
+        .child(setting_row(t("Стиль текста", "Tone"), None, tone_row))
+        .child(divider())
+        .child(setting_row(t("Автоперевод", "Auto-translation"), None, trans_row))
+}
+
+fn render_hud_settings(view: &SmoothSayView, is_ru: bool) -> Div {
+    let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
+    let settings = view.runtime.settings_snapshot();
+    let rt_prev = Arc::clone(&view.runtime);
+
+    let elapsed = view.anim_start.elapsed().as_secs_f32();
+    let sim_lv = if (elapsed * 2.4).sin() > -0.25 {
+        0.3 + 0.6 * (elapsed * 6.2).sin().abs()
+    } else {
+        0.06
+    };
+    let demo_hud = HudVisualState {
+        phase: HudPhase::Recording,
+        voice_edit: false,
+        started_at: Some(view.anim_start),
+        ..Default::default()
+    };
+
+    let preview_card = card()
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(section_title(t("Предпросмотр HUD", "HUD Preview")))
+                .child(primary_btn(
+                    "hud-test-screen",
+                    Some("icons/sparkles.svg"),
+                    t("Проверить на экране", "Test on Screen"),
+                    move |_, _, _| rt_prev.preview_hud_async(),
+                )),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(96.0))
+                .rounded(px(12.0))
+                .bg(rgb(BG_INPUT))
+                .border_1()
+                .border_color(rgba(BORDER_SUBTLE))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(render_hud_capsule(
+                    &demo_hud,
+                    &settings.hud_animation,
+                    settings.show_recording_timer,
+                    is_ru,
+                    sim_lv,
+                    None,
+                )),
+        );
+
+    let anims = [
+        ("classicBars", t("Полосы", "Classic Bars")),
+        ("voiceOrb", t("Сфера", "Voice Orb")),
+        ("pulseDots", t("Точки", "Pulse Dots")),
+        ("fluidWave", t("Волна", "Fluid Wave")),
+        ("spectrum", t("Спектр", "Spectrum")),
+    ];
+    let mut anim_row = div().flex().flex_wrap().items_center().gap(px(6.0));
+    for (id, lbl) in anims {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        anim_row = anim_row.child(chip_btn(
+            SharedString::from(format!("anim-{id}")),
+            lbl,
+            settings.hud_animation == id,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.hud_animation = id.into();
+                rt.save_settings(next);
+            },
+        ));
+    }
+
+    let rt_top = Arc::clone(&view.runtime);
+    let s_top = settings.clone();
+    let rt_bot = Arc::clone(&view.runtime);
+    let s_bot = settings.clone();
+    let rt_tmr = Arc::clone(&view.runtime);
+    let s_tmr = settings.clone();
+
+    let opts_card = card()
+        .child(setting_row(t("Анимация записи", "Recording Animation"), None, anim_row))
+        .child(divider())
+        .child(setting_row(
+            t("Позиция на экране", "Screen Position"),
+            None,
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(chip_btn(
+                    "pos-top",
+                    t("Сверху", "Top"),
+                    settings.hud_position != "bottom",
+                    move |_, _, _| {
+                        let mut next = s_top.clone();
+                        next.hud_position = "top".into();
+                        rt_top.save_settings(next);
+                    },
                 ))
-                .size(12.0)
-                .color(TEXT_SECONDARY),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if secondary_button(ui, t("Открыть лог", "Open Log File")).clicked() {
-                    if let Some(p) = logger::log_path() {
-                        let _ = open_file_in_default_app(&p);
-                    }
-                }
-            });
-        });
-    });
+                .child(chip_btn(
+                    "pos-bottom",
+                    t("Снизу", "Bottom"),
+                    settings.hud_position == "bottom",
+                    move |_, _, _| {
+                        let mut next = s_bot.clone();
+                        next.hud_position = "bottom".into();
+                        rt_bot.save_settings(next);
+                    },
+                )),
+        ))
+        .child(divider())
+        .child(setting_row(
+            t("Показывать таймер записи", "Show Recording Timer"),
+            None,
+            pill_toggle("hud-timer-toggle", settings.show_recording_timer, move |_, _, _| {
+                let mut next = s_tmr.clone();
+                next.show_recording_timer = !next.show_recording_timer;
+                rt_tmr.save_settings(next);
+            }),
+        ));
 
-    if dirty {
-        runtime.save_settings(settings);
-    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(preview_card)
+        .child(opts_card)
 }
 
-fn capture_next_input(ui: &Ui) -> Option<(String, u32, String)> {
-    ui.input(|i| {
-        if i.pointer.button_pressed(egui::PointerButton::Middle) {
-            return Some(("mouseMiddle".into(), 0x04, "Middle Mouse".into()));
-        }
-        if i.pointer.button_pressed(egui::PointerButton::Extra1) {
-            return Some(("mouse4".into(), 0x05, "Mouse 4".into()));
-        }
-        if i.pointer.button_pressed(egui::PointerButton::Extra2) {
-            return Some(("mouse5".into(), 0x06, "Mouse 5".into()));
-        }
-        for ev in &i.events {
-            if let egui::Event::Key { key, pressed: true, .. } = ev {
-                if let Some((vk, label)) = egui_key_to_win_vk(*key) {
-                    return Some(("custom".into(), vk, label.into()));
-                }
-            }
-        }
-        None
-    })
-}
+fn render_general(view: &SmoothSayView, is_ru: bool) -> Div {
+    let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
+    let settings = view.runtime.settings_snapshot();
+    let rt_ru = Arc::clone(&view.runtime);
+    let s_ru = settings.clone();
+    let rt_en = Arc::clone(&view.runtime);
+    let s_en = settings.clone();
+    let rt_login = Arc::clone(&view.runtime);
+    let s_login = settings.clone();
+    let rt_snd = Arc::clone(&view.runtime);
+    let s_snd = settings.clone();
 
-fn egui_key_to_win_vk(key: egui::Key) -> Option<(u32, &'static str)> {
-    use egui::Key;
-    match key {
-        Key::F1 => Some((0x70, "F1")),
-        Key::F2 => Some((0x71, "F2")),
-        Key::F3 => Some((0x72, "F3")),
-        Key::F4 => Some((0x73, "F4")),
-        Key::F5 => Some((0x74, "F5")),
-        Key::F6 => Some((0x75, "F6")),
-        Key::F7 => Some((0x76, "F7")),
-        Key::F8 => Some((0x77, "F8")),
-        Key::F9 => Some((0x78, "F9")),
-        Key::F10 => Some((0x79, "F10")),
-        Key::F11 => Some((0x7A, "F11")),
-        Key::F12 => Some((0x7B, "F12")),
-        Key::Space => Some((0x20, "Space")),
-        Key::Tab => Some((0x09, "Tab")),
-        Key::Insert => Some((0x2D, "Insert")),
-        Key::Home => Some((0x24, "Home")),
-        Key::End => Some((0x23, "End")),
-        Key::PageUp => Some((0x21, "PageUp")),
-        Key::PageDown => Some((0x22, "PageDown")),
-        Key::Backtick => Some((0xC0, "`")),
-        _ => None,
-    }
+    card()
+        .child(setting_row(
+            t("Язык интерфейса", "Interface Language"),
+            None,
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(chip_btn("ui-ru", "Русский", settings.ui_language == "ru", move |_, _, _| {
+                    let mut next = s_ru.clone();
+                    next.ui_language = "ru".into();
+                    rt_ru.save_settings(next);
+                }))
+                .child(chip_btn("ui-en", "English", settings.ui_language == "en", move |_, _, _| {
+                    let mut next = s_en.clone();
+                    next.ui_language = "en".into();
+                    rt_en.save_settings(next);
+                })),
+        ))
+        .child(divider())
+        .child(setting_row(
+            t("Запуск при входе в систему", "Launch at Login"),
+            Some(SharedString::from(t(
+                "Автоматически запускать SmoothSay при старте Windows",
+                "Automatically start SmoothSay when signing in to Windows",
+            ))),
+            pill_toggle("gen-login", settings.launch_at_login, move |_, _, _| {
+                let mut next = s_login.clone();
+                next.launch_at_login = !next.launch_at_login;
+                rt_login.save_settings(next);
+            }),
+        ))
+        .child(divider())
+        .child(setting_row(
+            t("Звуки начала и конца записи", "Recording Start & Stop Sounds"),
+            None,
+            pill_toggle("gen-sounds", settings.recording_sounds, move |_, _, _| {
+                let mut next = s_snd.clone();
+                next.recording_sounds = !next.recording_sounds;
+                rt_snd.save_settings(next);
+            }),
+        ))
+        .child(divider())
+        .child(setting_row(
+            t("Диагностика и лог-файл", "Diagnostics & Log File"),
+            Some(SharedString::from(t(
+                "Сохраняется рядом с программой (Logs/smoothsay.log)",
+                "Saved alongside the app (Logs/smoothsay.log)",
+            ))),
+            secondary_btn("open-log", Some("icons/files.svg"), t("Открыть лог", "Open Log File"), |_, _, _| {
+                if let Some(p) = logger::log_path() {
+                    let _ = open_file_in_default_app(&p);
+                }
+            }),
+        ))
 }
