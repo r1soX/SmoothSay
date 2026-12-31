@@ -223,7 +223,7 @@ fn render_ai(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>)
         ("askInHUD", t("Спрашивать в HUD (1/2/3)", "Ask in HUD (1/2/3)")),
         ("autoAI", t("Авто-ИИ", "Auto AI")),
     ];
-    let mut mode_row = div().flex().items_center().gap(px(6.0));
+    let mut mode_row = div().flex().flex_wrap().items_center().gap(px(6.0));
     for (id, lbl) in modes {
         let rt = Arc::clone(&view.runtime);
         let s = settings.clone();
@@ -244,7 +244,7 @@ fn render_ai(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>)
         ("ollama", "Ollama"),
         ("openai", "OpenAI API"),
     ];
-    let mut prov_row = div().flex().items_center().gap(px(6.0));
+    let mut prov_row = div().flex().flex_wrap().items_center().gap(px(6.0));
     for (id, lbl) in providers {
         let rt = Arc::clone(&view.runtime);
         let s = settings.clone();
@@ -266,7 +266,7 @@ fn render_ai(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>)
         (PostProcessingTone::Professional, t("Деловой", "Professional")),
         (PostProcessingTone::Concise, t("Краткий", "Concise")),
     ];
-    let mut tone_row = div().flex().items_center().gap(px(6.0));
+    let mut tone_row = div().flex().flex_wrap().items_center().gap(px(6.0));
     for (i, (val, lbl)) in tones.into_iter().enumerate() {
         let rt = Arc::clone(&view.runtime);
         let s = settings.clone();
@@ -287,7 +287,7 @@ fn render_ai(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>)
         (TranslationMode::ToEnglish, "→ EN"),
         (TranslationMode::ToRussian, "→ RU"),
     ];
-    let mut trans_row = div().flex().items_center().gap(px(6.0));
+    let mut trans_row = div().flex().flex_wrap().items_center().gap(px(6.0));
     for (i, (val, lbl)) in trans.into_iter().enumerate() {
         let rt = Arc::clone(&view.runtime);
         let s = settings.clone();
@@ -438,6 +438,7 @@ fn render_hud_settings(view: &SmoothSayView, is_ru: bool) -> Div {
                     is_ru,
                     sim_lv,
                     None,
+                    false,
                 )),
         );
 
@@ -534,6 +535,27 @@ fn render_general(view: &SmoothSayView, is_ru: bool) -> Div {
     let rt_snd = Arc::clone(&view.runtime);
     let s_snd = settings.clone();
 
+    let close_modes = [
+        ("ask", t("Спрашивать", "Ask")),
+        ("tray", t("В трей", "Minimize to tray")),
+        ("quit", t("Закрывать", "Quit")),
+    ];
+    let mut close_row = div().flex().flex_wrap().items_center().gap(px(6.0));
+    for (id, lbl) in close_modes {
+        let rt = Arc::clone(&view.runtime);
+        let s = settings.clone();
+        close_row = close_row.child(chip_btn(
+            SharedString::from(format!("close-beh-{id}")),
+            lbl,
+            settings.close_behavior == id,
+            move |_, _, _| {
+                let mut next = s.clone();
+                next.close_behavior = id.into();
+                rt.save_settings(next);
+            },
+        ));
+    }
+
     card()
         .child(setting_row(
             t("Язык интерфейса", "Interface Language"),
@@ -552,6 +574,15 @@ fn render_general(view: &SmoothSayView, is_ru: bool) -> Div {
                     next.ui_language = "en".into();
                     rt_en.save_settings(next);
                 })),
+        ))
+        .child(divider())
+        .child(setting_row(
+            t("При закрытии окна", "When Closing Window"),
+            Some(SharedString::from(t(
+                "Выход через системный трей всегда закрывает программу полностью",
+                "Quitting from the system tray always exits completely",
+            ))),
+            close_row,
         ))
         .child(divider())
         .child(setting_row(

@@ -8,8 +8,9 @@ pub mod updates;
 use crate::hud::HudWindowView;
 use crate::state::{AppRuntime, HudPhase};
 use crate::theme::{
-    icon, BG_CANVAS, BG_INPUT, BG_SIDEBAR, BORDER_STRONG, BORDER_SUBTLE, DANGER, DANGER_SOFT,
-    EMERALD, EMERALD_DARK_TEXT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
+    danger_btn, icon, primary_btn, secondary_btn, BG_CANVAS, BG_CARD, BG_INPUT, BG_SIDEBAR,
+    BORDER_STRONG, BORDER_SUBTLE, DANGER, DANGER_SOFT, EMERALD, EMERALD_DARK_TEXT, TEXT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
 };
 use gpui::{
     div, prelude::*, px, rgb, rgba, size, AnyWindowHandle, Bounds, Context, Div, ElementId,
@@ -57,6 +58,7 @@ pub struct SmoothSayView {
     pub capturing_hotkey: bool,
     pub selected_export_fmt: usize,
     pub active_field: Option<ActiveField>,
+    pub remember_close_choice: bool,
     pub hud_window: Option<AnyWindowHandle>,
     pub last_hud_phase: HudPhase,
     pub last_rev: u64,
@@ -118,6 +120,7 @@ impl SmoothSayView {
             capturing_hotkey: false,
             selected_export_fmt: 0,
             active_field: None,
+            remember_close_choice: false,
             hud_window: None,
             last_hud_phase: HudPhase::Hidden,
             last_rev: 0,
@@ -147,15 +150,15 @@ impl SmoothSayView {
         let settings = self.runtime.settings_snapshot();
         let is_review = phase == HudPhase::Review;
         let (w, h) = if is_review {
-            (460.0f32, 204.0f32)
+            (440.0f32, 184.0f32)
         } else if hud.voice_edit && phase == HudPhase::Recording {
-            (256.0, 92.0)
+            (236.0, 74.0)
         } else if phase == HudPhase::Transcribing || phase == HudPhase::Polishing {
-            (204.0, 56.0)
+            (188.0, 44.0)
         } else if settings.show_recording_timer {
-            (168.0, 56.0)
+            (152.0, 44.0)
         } else {
-            (122.0, 56.0)
+            (108.0, 44.0)
         };
 
         let display_bounds = window
@@ -181,7 +184,7 @@ impl SmoothSayView {
             show: true,
             kind: WindowKind::PopUp,
             is_movable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
 
@@ -372,6 +375,7 @@ impl SmoothSayView {
             .border_1()
             .border_color(rgba(BORDER_SUBTLE))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(4.0))
             .self_start();
@@ -557,54 +561,66 @@ impl Render for SmoothSayView {
         let main_pane = div()
             .id("main-scroll-pane")
             .flex_1()
+            .min_w_0()
             .h_full()
             .bg(rgb(BG_CANVAS))
             .overflow_y_scroll()
-            .px(px(28.0))
-            .py(px(22.0))
+            .px(px(24.0))
+            .py(px(20.0))
             .flex()
             .flex_col()
-            .gap(px(14.0))
-            .when_some(error_banner, |d, err| {
-                d.child(
-                    div()
-                        .w_full()
-                        .px(px(14.0))
-                        .py(px(10.0))
-                        .rounded(px(10.0))
-                        .bg(rgba(DANGER_SOFT))
-                        .border_1()
-                        .border_color(rgba(0xEF444455))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.0))
-                        .child(
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(940.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .when_some(error_banner, |d, err| {
+                        d.child(
                             div()
+                                .w_full()
+                                .px(px(14.0))
+                                .py(px(10.0))
+                                .rounded(px(10.0))
+                                .bg(rgba(DANGER_SOFT))
+                                .border_1()
+                                .border_color(rgba(0xEF444455))
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
-                                .child(icon("icons/alert.svg", 15.0, rgb(DANGER)))
+                                .justify_between()
+                                .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(0xFCA5A5))
-                                        .child(err),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(icon("icons/alert.svg", 15.0, rgb(DANGER)))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(0xFCA5A5))
+                                                .child(err),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("dismiss-err")
+                                        .p(px(4.0))
+                                        .cursor_pointer()
+                                        .on_click(move |_, _, _| rt_err.set_error(None))
+                                        .child(icon("icons/x.svg", 14.0, rgb(0xFCA5A5))),
                                 ),
                         )
-                        .child(
-                            div()
-                                .id("dismiss-err")
-                                .p(px(4.0))
-                                .cursor_pointer()
-                                .on_click(move |_, _, _| rt_err.set_error(None))
-                                .child(icon("icons/x.svg", 14.0, rgb(0xFCA5A5))),
-                        ),
-                )
-            })
-            .child(content_body);
+                    })
+                    .child(content_body),
+            );
+
+        let show_close_modal = self.runtime.close_prompt_open.load(Ordering::Relaxed);
 
         div()
+            .relative()
             .size_full()
             .font_family("Inter")
             .track_focus(&self.focus_handle)
@@ -622,10 +638,150 @@ impl Render for SmoothSayView {
             .bg(rgb(BG_CANVAS))
             .child(sidebar)
             .child(main_pane)
+            .when(show_close_modal, |d| d.child(self.render_close_modal(is_ru, cx)))
     }
 }
 
 impl SmoothSayView {
+    fn render_close_modal(&self, is_ru: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
+        let remember = self.remember_close_choice;
+
+        div()
+            .id("close-modal-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000A8))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(420.0))
+                    .bg(rgb(BG_CARD))
+                    .border_1()
+                    .border_color(rgba(BORDER_STRONG))
+                    .rounded(px(14.0))
+                    .p(px(20.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .text_size(px(16.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(TEXT_PRIMARY))
+                                    .child(t("Закрыть SmoothSay?", "Close SmoothSay?")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .child(t(
+                                        "Свернуть в системный трей (диктовка по горячей клавише продолжит работать) или закрыть программу полностью?",
+                                        "Minimize to the system tray (global dictation hotkey keeps working) or quit completely?",
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("close-remember-chk")
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.remember_close_choice = !this.remember_close_choice;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .w(px(16.0))
+                                    .h(px(16.0))
+                                    .rounded(px(4.0))
+                                    .bg(if remember { rgb(EMERALD) } else { rgb(BG_INPUT) })
+                                    .border_1()
+                                    .border_color(if remember {
+                                        rgb(EMERALD)
+                                    } else {
+                                        rgba(BORDER_STRONG)
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(remember, |d| {
+                                        d.child(icon("icons/check.svg", 11.0, rgb(EMERALD_DARK_TEXT)))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(TEXT_SECONDARY))
+                                    .child(t(
+                                        "Запомнить выбор (можно изменить в Настройках)",
+                                        "Remember my choice (can be changed in Settings)",
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .pt(px(4.0))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.0))
+                            .child(secondary_btn(
+                                "close-act-cancel",
+                                None,
+                                t("Отмена", "Cancel"),
+                                cx.listener(|this, _, _, cx| {
+                                    this.runtime.close_prompt_open.store(false, Ordering::SeqCst);
+                                    this.remember_close_choice = false;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(danger_btn(
+                                "close-act-quit",
+                                None,
+                                t("Выйти полностью", "Quit Completely"),
+                                cx.listener(|this, _, _, cx| {
+                                    if this.remember_close_choice {
+                                        let mut s = this.runtime.settings_snapshot();
+                                        s.close_behavior = "quit".into();
+                                        this.runtime.save_settings(s);
+                                    }
+                                    this.runtime.close_prompt_open.store(false, Ordering::SeqCst);
+                                    this.runtime.quit_requested_flag.store(true, Ordering::SeqCst);
+                                    this.runtime.shutdown();
+                                    cx.quit();
+                                }),
+                            ))
+                            .child(primary_btn(
+                                "close-act-tray",
+                                None,
+                                t("Свернуть в трей", "Minimize to Tray"),
+                                cx.listener(|this, _, window, _cx| {
+                                    if this.remember_close_choice {
+                                        let mut s = this.runtime.settings_snapshot();
+                                        s.close_behavior = "tray".into();
+                                        this.runtime.save_settings(s);
+                                    }
+                                    this.runtime.close_prompt_open.store(false, Ordering::SeqCst);
+                                    this.remember_close_choice = false;
+                                    window.remove_window();
+                                }),
+                            )),
+                    ),
+            )
+    }
+
     fn sidebar_nav_item(
         &self,
         tab: MainTab,

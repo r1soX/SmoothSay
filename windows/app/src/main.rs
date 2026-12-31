@@ -16,7 +16,7 @@ use crate::assets::SmoothSayAssets;
 use crate::state::AppRuntime;
 use crate::ui::SmoothSayView;
 use gpui::{
-    prelude::*, px, size, AnyWindowHandle, App, Bounds, TitlebarOptions, WindowBounds,
+    prelude::*, px, size, AnyWindowHandle, App, Bounds, QuitMode, TitlebarOptions, WindowBounds,
     WindowOptions,
 };
 use std::borrow::Cow;
@@ -68,7 +68,7 @@ fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon>
                     rt_menu.show_main_window_flag.store(true, Ordering::SeqCst);
                     rt_menu.request_repaint();
                 } else if ev.id == quit_id {
-                    logger::info("Tray menu: Quit SmoothSay");
+                    logger::info("Tray menu: Quit SmoothSay (immediate full exit)");
                     rt_menu.shutdown();
                     rt_menu.quit_requested_flag.store(true, Ordering::SeqCst);
                     rt_menu.request_repaint();
@@ -107,24 +107,52 @@ fn spawn_main_window(
             appears_transparent: false,
             ..Default::default()
         }),
-        window_min_size: Some(size(px(840.0), px(580.0))),
+        window_min_size: Some(size(px(760.0), px(540.0))),
         focus: true,
         show: true,
         ..Default::default()
     };
 
     logger::info("Opening GPUI main window...");
-    let opening = cx.open_window(opts, move |_, cx| cx.new(|cx| SmoothSayView::new(runtime, cx)));
-    cx.spawn(async move |cx| {
-        match opening.await {
-            Ok(handle) => {
-                logger::info("GPUI main window opened successfully");
-                *main_win_slot.borrow_mut() = Some(handle.into());
-                let _ = cx.update(|cx| cx.activate(true));
+    let rt_close = Arc::clone(&runtime);
+    let slot_close = Rc::clone(&main_win_slot);
+    let opening = cx.open_window(opts, move |window, cx| {
+        window.on_window_should_close(cx, move |_win, cx| {
+            if rt_close.quit_requested_flag.load(Ordering::SeqCst) {
+                return true;
             }
-            Err(err) => {
-                logger::error(&format!("Failed to open GPUI main window: {err:#}"));
+            let behavior = rt_close.settings_snapshot().close_behavior;
+            match behavior.as_str() {
+                "quit" => {
+                    logger::info("Window close -> quit completely");
+                    rt_close.shutdown();
+                    cx.quit();
+                    true
+                }
+                "tray" => {
+                    logger::info("Window close -> minimize to system tray");
+                    *slot_close.borrow_mut() = None;
+                    true
+                }
+                _ => {
+                    // "ask": show in-app close confirmation modal
+                    rt_close.close_prompt_open.store(true, Ordering::SeqCst);
+                    rt_close.request_repaint();
+                    false
+                }
             }
+        });
+        cx.new(|cx| SmoothSayView::new(runtime, cx))
+    });
+
+    cx.spawn(async move |cx| match opening.await {
+        Ok(handle) => {
+            logger::info("GPUI main window opened successfully");
+            *main_win_slot.borrow_mut() = Some(handle.into());
+            let _ = cx.update(|cx| cx.activate(true));
+        }
+        Err(err) => {
+            logger::error(&format!("Failed to open GPUI main window: {err:#}"));
         }
     })
     .detach();
@@ -139,6 +167,7 @@ fn main() {
     let _tray = create_windows_tray(&runtime);
 
     gpui_platform::application()
+        .with_quit_mode(QuitMode::Explicit)
         .with_assets(SmoothSayAssets)
         .run(move |cx: &mut App| {
             let inter_bytes: &'static [u8] = include_bytes!("../assets/Inter-Regular.ttf");

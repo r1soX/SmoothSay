@@ -136,6 +136,7 @@ pub struct AppRuntime {
     pub file_ai_busy: AtomicBool,
     pub show_main_window_flag: AtomicBool,
     pub quit_requested_flag: AtomicBool,
+    pub close_prompt_open: AtomicBool,
     pub ui_revision: AtomicU64,
 }
 
@@ -219,6 +220,7 @@ impl AppRuntime {
             file_ai_busy: AtomicBool::new(false),
             show_main_window_flag: AtomicBool::new(false),
             quit_requested_flag: AtomicBool::new(false),
+            close_prompt_open: AtomicBool::new(false),
             ui_revision: AtomicU64::new(1),
         });
 
@@ -283,32 +285,48 @@ impl AppRuntime {
         self.request_repaint();
     }
 
-    pub fn save_settings(&self, next: AppSettings) {
-        set_hotkey_trigger(&next.hotkey_trigger, next.hotkey_vk);
-        let _ = set_launch_at_login(next.launch_at_login);
-        if let Err(err) = next.save(&self.settings_path) {
-            logger::error(&format!("Failed to save settings: {err}"));
-            self.set_error(Some(err));
-            return;
-        }
-        let mut switched_stt = false;
-        let mut switched_llm = false;
-        if let Ok(mut guard) = self.settings.lock() {
-            switched_stt = guard.selected_model_id != next.selected_model_id;
-            switched_llm = guard.selected_llm_model_id != next.selected_llm_model_id;
-            *guard = next;
-        }
-        if switched_stt {
-            if let Ok(mut tiny) = self.tinyasr.lock() {
-                *tiny = None;
+    /// Non-blocking settings update: updates in-memory state immediately (0ms UI latency)
+    /// and performs disk write / registry / runtime cleanup on a background thread.
+    pub fn save_settings(self: &Arc<Self>, next: AppSettings) {
+        let (changed_hotkey, changed_login, switched_stt, switched_llm) = {
+            if let Ok(mut guard) = self.settings.lock() {
+                let hk = guard.hotkey_trigger != next.hotkey_trigger || guard.hotkey_vk != next.hotkey_vk;
+                let login = guard.launch_at_login != next.launch_at_login;
+                let stt = guard.selected_model_id != next.selected_model_id;
+                let llm = guard.selected_llm_model_id != next.selected_llm_model_id;
+                *guard = next.clone();
+                (hk, login, stt, llm)
+            } else {
+                (false, false, false, false)
             }
-        }
-        if switched_llm {
-            if let Ok(mut llama) = self.local_llama.lock() {
-                llama.stop();
-            }
-        }
+        };
+
+        // Wake UI immediately without waiting for disk/registry/process I/O!
         self.request_repaint();
+
+        let rt = Arc::clone(self);
+        std::thread::spawn(move || {
+            if changed_hotkey {
+                set_hotkey_trigger(&next.hotkey_trigger, next.hotkey_vk);
+            }
+            if changed_login {
+                let _ = set_launch_at_login(next.launch_at_login);
+            }
+            if let Err(err) = next.save(&rt.settings_path) {
+                logger::error(&format!("Failed to save settings: {err}"));
+                rt.set_error(Some(err));
+            }
+            if switched_stt {
+                if let Ok(mut tiny) = rt.tinyasr.lock() {
+                    *tiny = None;
+                }
+            }
+            if switched_llm {
+                if let Ok(mut llama) = rt.local_llama.lock() {
+                    llama.stop();
+                }
+            }
+        });
     }
 
     pub fn refresh_downloaded_models_cache(&self) {

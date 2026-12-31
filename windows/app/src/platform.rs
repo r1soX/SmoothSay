@@ -484,16 +484,20 @@ pub fn open_file_in_default_app(path: &std::path::Path) -> Result<(), String> {
 pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
         if enabled {
             let val = format!("\"{}\"", exe.to_string_lossy());
             let _ = std::process::Command::new("reg")
                 .args(["add", key, "/v", "SmoothSay", "/t", "REG_SZ", "/d", &val, "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output();
         } else {
             let _ = std::process::Command::new("reg")
                 .args(["delete", key, "/v", "SmoothSay", "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output();
         }
         Ok(())

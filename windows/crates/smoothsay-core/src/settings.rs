@@ -30,6 +30,8 @@ pub struct AppSettings {
     pub show_recording_timer: bool,
     pub recording_sounds: bool,
     pub launch_at_login: bool,
+    /// `"ask"`, `"tray"`, or `"quit"`.
+    pub close_behavior: String,
     pub auto_check_updates: bool,
     pub watch_folder_path: String,
     pub watch_folder_enabled: bool,
@@ -62,6 +64,7 @@ impl Default for AppSettings {
             show_recording_timer: true,
             recording_sounds: true,
             launch_at_login: false,
+            close_behavior: "ask".into(),
             auto_check_updates: true,
             watch_folder_path: String::new(),
             watch_folder_enabled: false,

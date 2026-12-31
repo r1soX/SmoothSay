@@ -149,6 +149,7 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
                         .child(view.text_input_box(

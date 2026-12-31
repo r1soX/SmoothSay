@@ -34,20 +34,17 @@ impl Render for HudWindowView {
         let settings = self.runtime.settings_snapshot();
         let level = self.runtime.audio_level();
 
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000000))
-            .child(render_hud_capsule(
-                &hud,
-                &settings.hud_animation,
-                settings.show_recording_timer,
-                settings.ui_language == "ru",
-                level,
-                Some(Arc::clone(&self.runtime)),
-            ))
+        let capsule = render_hud_capsule(
+            &hud,
+            &settings.hud_animation,
+            settings.show_recording_timer,
+            settings.ui_language == "ru",
+            level,
+            Some(Arc::clone(&self.runtime)),
+            true,
+        );
+
+        div().size_full().bg(rgb(0x111116)).child(capsule)
     }
 }
 
@@ -59,22 +56,27 @@ pub fn render_hud_capsule(
     is_ru: bool,
     level: f32,
     runtime: Option<Arc<AppRuntime>>,
+    fill_window: bool,
 ) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
     let is_review = hud.phase == HudPhase::Review;
 
     let mut capsule = div()
-        .bg(rgba(0x111116F2))
+        .bg(rgb(0x111116))
         .border_1()
-        .border_color(rgba(0xFFFFFF28))
-        .rounded(px(if is_review { 16.0 } else { 24.0 }))
-        .px(px(if is_review { 14.0 } else { 16.0 }))
-        .py(px(if is_review { 12.0 } else { 10.0 }))
+        .border_color(rgba(0xFFFFFF26))
+        .rounded(px(if fill_window { 10.0 } else if is_review { 16.0 } else { 24.0 }))
+        .px(px(if is_review { 14.0 } else { 14.0 }))
+        .py(px(if is_review { 11.0 } else { 8.0 }))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(8.0));
+        .gap(px(7.0));
+
+    if fill_window {
+        capsule = capsule.size_full();
+    }
 
     match hud.phase {
         HudPhase::Review => {
