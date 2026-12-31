@@ -368,6 +368,79 @@
       line-height: 1.55;
     }
 
+    /* Platforms */
+    .platforms-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .platform-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .platform-card.win {
+      border-color: rgba(56, 189, 248, 0.28);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.06) 0%, rgba(255, 255, 255, 0.03) 100%);
+    }
+
+    .platform-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .platform-header h3 {
+      font-size: 20px;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+    }
+
+    .badge-chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--green);
+      border: 1px solid rgba(52, 211, 153, 0.30);
+    }
+
+    .platform-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .platform-list li::before {
+      content: "✓ ";
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .platform-actions {
+      margin-top: auto;
+      padding-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @media (max-width: 860px) {
+      .platforms-grid { grid-template-columns: 1fr; }
+    }
+
     /* Footer */
     footer {
       margin-top: 56px;
@@ -436,6 +509,7 @@
         <span>SmoothSay</span>
       </a>
       <div class="nav-links">
+        <a class="hide-mobile" href="#platforms" data-i18n="nav_platforms">macOS &amp; Windows</a>
         <a class="hide-mobile" href="#features" data-i18n="nav_features">Features</a>
         <a class="hide-mobile" href="https://github.com/r1soX/SmoothSay/releases" data-i18n="nav_releases">Releases</a>
         <a class="hide-mobile" href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">GitHub</a>
@@ -465,9 +539,9 @@
           <span>⬇</span>
           <span data-i18n="cta_download">Download for macOS (.dmg)</span>
         </a>
-        <a id="download-win-btn" class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay/releases">
+        <a id="download-win-btn" class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay/releases/latest">
           <span>🪟</span>
-          <span data-i18n="cta_download_win">Download for Windows (.exe Beta)</span>
+          <span data-i18n="cta_download_win">Download for Windows (.exe)</span>
         </a>
         <a class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">
           <span data-i18n="cta_github">View on GitHub</span>
@@ -501,6 +575,53 @@
           <img src="./assets/screenshots/settings-hud.png" alt="HUD Appearance & Settings" data-zoom />
           <div class="shot-caption" data-i18n="cap_hud">5 Voice-Reactive HUD Animations & Settings</div>
         </div>
+      </div>
+    </section>
+
+    <section id="platforms">
+      <h2 class="section-title" data-i18n="plat_title">Native on macOS &amp; Windows</h2>
+      <p class="section-sub" data-i18n="plat_sub">
+        Two native apps built from scratch for their OS — zero Electron, zero WebView2, zero bloat.
+      </p>
+
+      <div class="platforms-grid">
+        <article class="platform-card">
+          <div class="platform-header">
+            <h3> macOS (Apple Silicon)</h3>
+            <span class="badge-chip">Swift 6 · SwiftUI</span>
+          </div>
+          <ul class="platform-list">
+            <li data-i18n="pm_1">macOS 14.0+ (Sonoma / Sequoia) · M1–M4</li>
+            <li data-i18n="pm_2">whisper.cpp Metal GPU + TinyASR 38 MB CPU</li>
+            <li data-i18n="pm_3">Native ScreenCaptureKit Meeting Recorder ([You]/[Other])</li>
+            <li data-i18n="pm_4">Sparkle 2 EdDSA-signed updates + Homebrew Cask</li>
+          </ul>
+          <div class="platform-actions">
+            <a id="card-download-mac" class="btn btn-primary" href="https://github.com/r1soX/SmoothSay/releases/latest">
+              <span>⬇</span>
+              <span data-i18n="cta_download">Download for macOS (.dmg)</span>
+            </a>
+          </div>
+        </article>
+
+        <article class="platform-card win">
+          <div class="platform-header">
+            <h3>🪟 Windows 10 / 11 (x64)</h3>
+            <span class="badge-chip">Pure Rust · GPUI</span>
+          </div>
+          <ul class="platform-list">
+            <li data-i18n="pw_1">100% Pure Rust + GPUI (Direct3D 11 + DirectWrite) — zero WebView2/Node</li>
+            <li data-i18n="pw_2">TinyASR 38 MB + whisper.cpp + built-in 1-click llama-server (Qwen2.5)</li>
+            <li data-i18n="pw_3">120 FPS oval floating HUD (1/2/3/Esc), keyboard &amp; mouse hotkeys, system tray</li>
+            <li data-i18n="pw_4">Standalone NSIS .exe installer (C:\SmoothSay) + in-app Stable/Beta updater</li>
+          </ul>
+          <div class="platform-actions">
+            <a id="card-download-win" class="btn btn-primary" href="https://github.com/r1soX/SmoothSay/releases/latest">
+              <span>⬇</span>
+              <span data-i18n="cta_download_win">Download for Windows (.exe)</span>
+            </a>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -571,12 +692,13 @@
   <script>
     const i18n = {
       en: {
+        nav_platforms: "macOS & Windows",
         nav_features: "Features",
         nav_releases: "Releases",
         hero_title: "Voice dictation & local AI that never leaves your device.",
         hero_sub: "Hold a key, speak naturally in English, Russian, or mixed RU+EN, or edit selected text with your voice. Powered by TinyASR (38 MB) + whisper.cpp, Meeting Recorder, and a 1-click local Qwen2.5 editor — natively on macOS (Swift) and Windows x64 (Pure Rust + GPUI).",
         cta_download: "Download for macOS (.dmg)",
-        cta_download_win: "Download for Windows (.exe Beta)",
+        cta_download_win: "Download for Windows (.exe)",
         cta_github: "View on GitHub",
         cta_sponsor: "Sponsor",
         meta_note: "Free & Open Source (MIT) · macOS Apple Silicon & Windows 10/11 x64 · No subscriptions, no cloud",
@@ -584,6 +706,16 @@
         copied: "Copied!",
         cap_files: "Files, Video, Meeting Recorder & Watch Folder",
         cap_hud: "5 Voice-Reactive HUD Animations & Settings",
+        plat_title: "Native on macOS & Windows",
+        plat_sub: "Two native apps built from scratch for their OS — zero Electron, zero WebView2, zero bloat.",
+        pm_1: "macOS 14.0+ (Sonoma / Sequoia) · M1–M4",
+        pm_2: "whisper.cpp Metal GPU + TinyASR 38 MB CPU",
+        pm_3: "Native ScreenCaptureKit Meeting Recorder ([You]/[Other])",
+        pm_4: "Sparkle 2 EdDSA-signed updates + Homebrew Cask",
+        pw_1: "100% Pure Rust + GPUI (Direct3D 11 + DirectWrite) — zero WebView2/Node",
+        pw_2: "TinyASR 38 MB + whisper.cpp + built-in 1-click llama-server (Qwen2.5)",
+        pw_3: "120 FPS oval floating HUD (1/2/3/Esc), keyboard & mouse hotkeys, system tray",
+        pw_4: "Standalone NSIS .exe installer (C:\\SmoothSay) + in-app Stable/Beta updater",
         features_title: "Everything you need, 100% on-device",
         features_sub: "All Pro features included out of the box — native Swift on macOS and Pure Rust + GPUI on Windows.",
         f1_t: "Dual STT: TinyASR (38 MB) + Whisper",
@@ -600,12 +732,13 @@
         f6_d: "Your voice and transcripts never leave your device. Local AI runs strictly on 127.0.0.1, with built-in Stable & Beta auto-updates on both macOS and Windows."
       },
       ru: {
+        nav_platforms: "macOS и Windows",
         nav_features: "Возможности",
         nav_releases: "Релизы",
         hero_title: "Голосовой ввод и локальный ИИ, который не покидает ваш компьютер.",
         hero_sub: "Зажмите клавишу, говорите на русском, английском или смешанной речи, или редактируйте выделенный текст голосом. TinyASR (38 МБ) + whisper.cpp, запись созвонов и локальный ИИ Qwen2.5 — нативно для macOS (Swift) и Windows x64 (Pure Rust + GPUI).",
         cta_download: "Скачать для macOS (.dmg)",
-        cta_download_win: "Скачать для Windows (.exe Бета)",
+        cta_download_win: "Скачать для Windows (.exe)",
         cta_github: "Открыть на GitHub",
         cta_sponsor: "Поддержать",
         meta_note: "Бесплатно и Open Source (MIT) · macOS Apple Silicon и Windows 10/11 x64 · Без подписок и облака",
@@ -613,6 +746,16 @@
         copied: "Скопировано!",
         cap_files: "Файлы, видео, запись созвонов и авто-папка",
         cap_hud: "5 живых анимаций HUD и настройки",
+        plat_title: "Нативно для macOS и Windows",
+        plat_sub: "Два полноценных нативных приложения под свою ОС — без Electron, без WebView2 и лишней нагрузки.",
+        pm_1: "macOS 14.0+ (Sonoma / Sequoia) · Apple Silicon M1–M4",
+        pm_2: "whisper.cpp Metal GPU + TinyASR 38 МБ на CPU",
+        pm_3: "Нативная запись созвонов через ScreenCaptureKit ([Вы]/[Собеседник])",
+        pm_4: "Обновления Sparkle 2 с EdDSA-подписью + Homebrew Cask",
+        pw_1: "100% Pure Rust + GPUI (Direct3D 11 + DirectWrite) — без WebView2 и Node.js",
+        pw_2: "TinyASR 38 МБ + whisper.cpp + встроенный llama-server (Qwen2.5) в 1 клик",
+        pw_3: "Овальный HUD 120 FPS (1/2/3/Esc), хоткеи клавиатуры и мыши, системный трей",
+        pw_4: "Установщик NSIS .exe (C:\\SmoothSay) + встроенный апдейтер (Стабильный / Бета)",
         features_title: "Всё необходимое — 100% локально",
         features_sub: "Все Pro-функции сразу из коробки — нативный Swift на macOS и чистый Rust + GPUI на Windows.",
         f1_t: "Два движка: TinyASR (38 МБ) + Whisper",
@@ -678,25 +821,26 @@
       .then((list) => {
         if (!Array.isArray(list)) return;
         const macRel = list.find((r) => !r.draft && !r.prerelease && r.tag_name && /^v\d/.test(r.tag_name));
-        const winRel = list.find((r) => !r.draft && r.tag_name && r.tag_name.startsWith("win-v"));
-        const parts = [];
+        const winRel = list.find((r) => !r.draft && (r.assets || []).some((a) => a.name && a.name.toLowerCase().endsWith(".exe")));
         if (macRel) {
-          parts.push(`macOS ${macRel.tag_name}`);
           const dmg = (macRel.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
           if (dmg && dmg.browser_download_url) {
             document.getElementById("download-btn").href = dmg.browser_download_url;
+            document.getElementById("card-download-mac").href = dmg.browser_download_url;
           }
         }
         if (winRel) {
-          const wVer = winRel.tag_name.replace(/^win-/, "");
-          parts.push(`Windows ${wVer}`);
-          const exe = (winRel.assets || []).find((a) => a.name && a.name.endsWith(".exe"));
+          const exe = (winRel.assets || []).find((a) => a.name && a.name.toLowerCase().endsWith(".exe"));
           if (exe && exe.browser_download_url) {
             document.getElementById("download-win-btn").href = exe.browser_download_url;
+            document.getElementById("card-download-win").href = exe.browser_download_url;
           }
         }
-        if (parts.length > 0) {
-          document.getElementById("version-badge").textContent = `${parts.join(" · ")} · 100% Offline`;
+        if (macRel && winRel && macRel.tag_name === winRel.tag_name) {
+          document.getElementById("version-badge").textContent = `${macRel.tag_name} · macOS & Windows x64 · 100% Offline`;
+        } else if (macRel) {
+          const wPart = winRel ? ` · Windows ${winRel.tag_name.replace(/^win-/, "")}` : "";
+          document.getElementById("version-badge").textContent = `macOS ${macRel.tag_name}${wPart} · 100% Offline`;
         }
       })
       .catch(() => {});

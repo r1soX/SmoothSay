@@ -1,6 +1,15 @@
 name: Deploy Landing Page
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "site/**"
+      - "CHANGELOG.md"
+      - "CHANGELOG.en.md"
+      - "windows/CHANGELOG.md"
+      - "windows/CHANGELOG.en.md"
   workflow_dispatch:
     inputs:
       sync_release_tag:
@@ -57,6 +66,24 @@ jobs:
               --version "$LATEST_EN_VERSION" \
               --repo "${{ github.repository }}" \
               --releases-json-out pages_site/releases.en.json
+          fi
+
+          LATEST_WIN_RU="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("windows/CHANGELOG.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_WIN_RU" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog windows/CHANGELOG.md \
+              --version "$LATEST_WIN_RU" \
+              --repo "${{ github.repository }}" \
+              --releases-json-out pages_site/releases-windows.json
+          fi
+
+          LATEST_WIN_EN="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("windows/CHANGELOG.en.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_WIN_EN" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog windows/CHANGELOG.en.md \
+              --version "$LATEST_WIN_EN" \
+              --repo "${{ github.repository }}" \
+              --releases-json-out pages_site/releases-windows.en.json
           fi
 
           cp site/index.html pages_site/index.html

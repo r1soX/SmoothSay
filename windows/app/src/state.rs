@@ -112,10 +112,6 @@ struct GitHubReleaseDto {
     #[serde(default)]
     draft: bool,
     #[serde(default)]
-    published_at: String,
-    #[serde(default)]
-    body: String,
-    #[serde(default)]
     assets: Vec<GitHubAssetDto>,
 }
 
@@ -123,6 +119,28 @@ struct GitHubReleaseDto {
 struct GitHubAssetDto {
     name: String,
     browser_download_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PagesReleasesFeed {
+    #[serde(default)]
+    releases: Vec<PagesReleaseEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PagesReleaseEntry {
+    version: String,
+    #[serde(default)]
+    date: String,
+    #[serde(default)]
+    sections: Vec<PagesReleaseSection>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PagesReleaseSection {
+    title: String,
+    #[serde(default)]
+    items: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1164,16 +1182,73 @@ impl AppRuntime {
                 "Checking Windows updates (channel={channel}, current={})",
                 env!("CARGO_PKG_VERSION")
             ));
-            let res = reqwest::blocking::Client::builder()
+            let client = match reqwest::blocking::Client::builder()
                 .user_agent("SmoothSay-Windows")
                 .timeout(Duration::from_secs(15))
                 .build()
-                .map_err(|e| e.to_string())
-                .and_then(|c| {
-                    c.get("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=25")
-                        .send()
-                        .map_err(|e| format!("Network error: {e}"))
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    rt.checking_updates.store(false, Ordering::SeqCst);
+                    if let Ok(mut st) = rt.update_state.lock() {
+                        *st = UpdateCheckState::Error(e.to_string());
+                    }
+                    rt.request_repaint();
+                    return;
+                }
+            };
+
+            // 1) Fetch Windows-only Version History from GitHub Pages (falls back to bundled changelog)
+            let feed_url = if lang == "en" {
+                "https://r1sox.github.io/SmoothSay/releases-windows.en.json"
+            } else {
+                "https://r1sox.github.io/SmoothSay/releases-windows.json"
+            };
+            let remote_history: Option<Vec<RemoteReleaseItem>> = client
+                .get(feed_url)
+                .send()
+                .ok()
+                .filter(|r| r.status().is_success())
+                .and_then(|r| r.json::<PagesReleasesFeed>().ok())
+                .map(|feed| {
+                    feed.releases
+                        .into_iter()
+                        .map(|entry| {
+                            let mut md = String::new();
+                            for sec in entry.sections {
+                                if !md.is_empty() {
+                                    md.push('\n');
+                                }
+                                md.push_str("### ");
+                                md.push_str(&sec.title);
+                                md.push('\n');
+                                for item in sec.items {
+                                    md.push_str("- ");
+                                    md.push_str(&item);
+                                    md.push('\n');
+                                }
+                            }
+                            RemoteReleaseItem {
+                                version: entry.version,
+                                date: entry.date,
+                                notes_markdown: md,
+                                notes: String::new(),
+                            }
+                        })
+                        .collect()
                 })
+                .filter(|v: &Vec<RemoteReleaseItem>| !v.is_empty());
+
+            let history_items = remote_history.unwrap_or_else(|| parse_bundled_windows_changelog(&lang));
+            if let Ok(mut g) = rt.releases_cache.lock() {
+                *g = history_items;
+            }
+
+            // 2) Check GitHub Releases for any unified (`v*`) or Windows (`win-v*`) release with a `.exe` asset
+            let res = client
+                .get("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=25")
+                .send()
+                .map_err(|e| format!("Network error: {e}"))
                 .and_then(|r| {
                     if !r.status().is_success() {
                         Err(format!("GitHub API HTTP {}", r.status()))
@@ -1185,53 +1260,37 @@ impl AppRuntime {
             rt.checking_updates.store(false, Ordering::SeqCst);
             match res {
                 Ok(all_releases) => {
-                    // Only consider Windows releases (`win-v*`)!
                     let win_releases: Vec<GitHubReleaseDto> = all_releases
                         .into_iter()
-                        .filter(|r| !r.draft && r.tag_name.starts_with("win-v"))
-                        .collect();
-
-                    // Merge remote Windows releases into Version History (fallback to bundled changelog)
-                    let mut history_items: Vec<RemoteReleaseItem> = win_releases
-                        .iter()
-                        .map(|r| {
-                            let ver = r.tag_name.trim_start_matches("win-v").to_string();
-                            let date = r.published_at.split('T').next().unwrap_or("").to_string();
-                            RemoteReleaseItem {
-                                version: ver,
-                                date,
-                                notes_markdown: r.body.clone(),
-                                notes: String::new(),
-                            }
+                        .filter(|r| {
+                            !r.draft
+                                && (r.tag_name.starts_with("win-v") || r.tag_name.starts_with('v'))
+                                && r.assets
+                                    .iter()
+                                    .any(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
                         })
                         .collect();
-                    if history_items.is_empty() {
-                        history_items = parse_bundled_windows_changelog(&lang);
-                    }
-                    if let Ok(mut g) = rt.releases_cache.lock() {
-                        *g = history_items;
-                    }
 
                     // Filter by selected channel ("stable" vs "beta")
                     let allow_beta = channel == "beta";
                     let best = win_releases
                         .into_iter()
                         .filter(|r| {
-                            let ver = r.tag_name.trim_start_matches("win-v");
+                            let ver = strip_win_tag_prefix(&r.tag_name);
                             let is_pre = r.prerelease || is_prerelease_ver(ver);
                             allow_beta || !is_pre
                         })
                         .max_by(|a, b| {
                             compare_semver(
-                                a.tag_name.trim_start_matches("win-v"),
-                                b.tag_name.trim_start_matches("win-v"),
+                                strip_win_tag_prefix(&a.tag_name),
+                                strip_win_tag_prefix(&b.tag_name),
                             )
                         });
 
                     let current = env!("CARGO_PKG_VERSION");
                     let next_state = match best {
                         Some(rel) => {
-                            let latest_ver = rel.tag_name.trim_start_matches("win-v").to_string();
+                            let latest_ver = strip_win_tag_prefix(&rel.tag_name).to_string();
                             let exe_url = rel
                                 .assets
                                 .into_iter()
@@ -1259,7 +1318,7 @@ impl AppRuntime {
                         }
                         None => {
                             logger::info(&format!(
-                                "No published win-v* releases on {channel} channel yet"
+                                "No published Windows releases on {channel} channel yet"
                             ));
                             UpdateCheckState::UpToDate
                         }
@@ -1474,6 +1533,12 @@ fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+fn strip_win_tag_prefix(tag: &str) -> &str {
+    tag.strip_prefix("win-v")
+        .or_else(|| tag.strip_prefix('v'))
+        .unwrap_or(tag)
+}
+
 fn parse_bundled_windows_changelog(lang: &str) -> Vec<RemoteReleaseItem> {
     let md = if lang == "en" {
         include_str!("../../CHANGELOG.en.md")
@@ -1489,29 +1554,39 @@ fn parse_bundled_windows_changelog(lang: &str) -> Vec<RemoteReleaseItem> {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("## [") {
             if let Some(ver) = cur_ver.take() {
-                items.push(RemoteReleaseItem {
-                    version: ver,
-                    date: cur_date.clone(),
-                    notes_markdown: cur_lines.join("\n").trim().to_string(),
-                    notes: String::new(),
-                });
+                if !ver.eq_ignore_ascii_case("unreleased") {
+                    items.push(RemoteReleaseItem {
+                        version: ver,
+                        date: cur_date.clone(),
+                        notes_markdown: cur_lines.join("\n").trim().to_string(),
+                        notes: String::new(),
+                    });
+                }
                 cur_lines.clear();
             }
             if let Some((v, after)) = rest.split_once(']') {
-                cur_ver = Some(v.trim().to_string());
-                cur_date = after.trim().trim_start_matches('-').trim().to_string();
+                let v_trim = v.trim();
+                if v_trim.eq_ignore_ascii_case("unreleased") {
+                    cur_ver = None;
+                    cur_date.clear();
+                } else {
+                    cur_ver = Some(v_trim.to_string());
+                    cur_date = after.trim().trim_start_matches('-').trim().to_string();
+                }
             }
         } else if cur_ver.is_some() && !trimmed.is_empty() {
             cur_lines.push(trimmed.to_string());
         }
     }
     if let Some(ver) = cur_ver {
-        items.push(RemoteReleaseItem {
-            version: ver,
-            date: cur_date,
-            notes_markdown: cur_lines.join("\n").trim().to_string(),
-            notes: String::new(),
-        });
+        if !ver.eq_ignore_ascii_case("unreleased") {
+            items.push(RemoteReleaseItem {
+                version: ver,
+                date: cur_date,
+                notes_markdown: cur_lines.join("\n").trim().to_string(),
+                notes: String::new(),
+            });
+        }
     }
     items
 }
