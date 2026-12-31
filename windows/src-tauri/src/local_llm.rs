@@ -1,3 +1,4 @@
+use crate::logger;
 use serde::Deserialize;
 use smoothsay_core::ai::AIConfig;
 use std::fs::{self, File};
@@ -64,8 +65,10 @@ impl LocalLlamaRuntime {
 
     pub fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
+            let pid = child.id();
             let _ = child.kill();
             let _ = child.wait();
+            logger::info(&format!("Stopped local llama-server (pid={pid})"));
         }
         self.active_model = None;
         self.port = 0;
@@ -148,6 +151,18 @@ impl LocalLlamaRuntime {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         drop(listener);
 
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        // Leave CPU headroom for Windows UI & WebView2 so the system never lags during local inference.
+        let threads = (cpus / 2).clamp(2, 6);
+
+        let started = Instant::now();
+        logger::info(&format!(
+            "Starting local llama-server on port {port} (threads={threads}, model={})",
+            model_path.display()
+        ));
+
         let mut cmd = Command::new(self.server_binary_path());
         cmd.args([
             "--model",
@@ -160,6 +175,8 @@ impl LocalLlamaRuntime {
             &self.api_key,
             "--ctx-size",
             "4096",
+            "--threads",
+            &threads.to_string(),
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -168,9 +185,11 @@ impl LocalLlamaRuntime {
         #[cfg(target_os = "windows")]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let child = cmd
-            .spawn()
-            .map_err(|e| format!("Failed to start llama-server: {e}"))?;
+        let child = cmd.spawn().map_err(|e| {
+            let msg = format!("Failed to start llama-server: {e}");
+            logger::error(&msg);
+            msg
+        })?;
         self.child = Some(child);
         self.active_model = Some(model_path.to_path_buf());
         self.port = port;
@@ -185,6 +204,10 @@ impl LocalLlamaRuntime {
         while Instant::now() < deadline {
             if let Ok(r) = client.get(&health_url).send() {
                 if r.status().is_success() {
+                    logger::info(&format!(
+                        "Local llama-server ready in {} ms (port {port})",
+                        started.elapsed().as_millis()
+                    ));
                     return Ok(AIConfig {
                         base_url: format!("http://127.0.0.1:{port}"),
                         model: "local-qwen".into(),
@@ -196,6 +219,7 @@ impl LocalLlamaRuntime {
         }
 
         self.stop();
+        logger::error("Local llama-server timed out while loading Qwen2.5 model.");
         Err("Local llama-server timed out while loading Qwen2.5 model.".into())
     }
 }

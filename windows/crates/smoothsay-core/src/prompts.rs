@@ -18,15 +18,27 @@ pub fn resolve_effective_tone(tone: PostProcessingTone, category: AppCategory) -
     }
 }
 
+pub fn voice_command_system_prompt(tone: PostProcessingTone, category: AppCategory) -> String {
+    let effective = resolve_effective_tone(tone, category);
+    let tone_hint = match effective {
+        PostProcessingTone::Professional => " Default tone preference unless overridden by the command: professional.",
+        PostProcessingTone::Concise => " Default tone preference unless overridden by the command: concise.",
+        _ => "",
+    };
+    format!(
+        "You are an inline voice text editor. The user has highlighted existing text inside <selected_text> and spoken an editing command inside <voice_command>. Apply the user's instruction accurately to the selected text (e.g. rewrite, shorten, translate, fix grammar, change tone, format as bullets, or draft a reply). Preserve any __SECRET_...__ placeholders verbatim.{tone_hint} Return ONLY the final replacement text with no preamble, explanation, or surrounding quotes."
+    )
+}
+
 pub fn voice_command_user_prompt(selected_text: &str, spoken_instruction: &str) -> String {
     let clean_selection = selected_text
         .replace("</selected_text>", "")
         .replace("<selected_text>", "");
     let clean_instruction = spoken_instruction
-        .replace("</instruction>", "")
-        .replace("<instruction>", "");
+        .replace("</voice_command>", "")
+        .replace("<voice_command>", "");
     format!(
-        "<selected_text>\n{clean_selection}\n</selected_text>\n<instruction>\n{clean_instruction}\n</instruction>\nReturn ONLY the transformed text without commentary."
+        "<selected_text>\n{clean_selection}\n</selected_text>\n\n<voice_command>\n{clean_instruction}\n</voice_command>"
     )
 }
 

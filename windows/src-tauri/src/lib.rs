@@ -15,13 +15,19 @@ use smoothsay_core::storage::Storage;
 use smoothsay_core::stt::TinyASREngine;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, Manager};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 #[derive(Debug, Clone)]
 pub struct PendingReview {
+    pub review_id: u64,
     pub raw_text: String,
     pub expanded_text: String,
+    pub selected_text: Option<String>,
+    pub ai_preview: Option<String>,
     pub engine_name: String,
     pub inject_to_active_app: bool,
 }
@@ -36,7 +42,9 @@ pub struct AppState {
     pub whisper: WhisperRuntime,
     pub local_llama: Mutex<LocalLlamaRuntime>,
     pub active_recording: Mutex<Option<ActiveRecording>>,
+    pub active_selected_text: Mutex<Option<String>>,
     pub pending_review: Mutex<Option<PendingReview>>,
+    pub review_seq: AtomicU64,
     pub platform: Box<dyn smoothsay_core::platform::PlatformAdapter>,
 }
 
@@ -56,8 +64,17 @@ fn resolve_writable_data_dir(fallback: PathBuf) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    logger::info("Main window hidden to system tray");
+                }
+            }
+        })
         .setup(|app| {
             let fallback_dir = app
                 .path()
@@ -76,6 +93,16 @@ pub fn run() {
             let settings = AppSettings::load(&settings_path);
             let trigger = settings.hotkey_trigger.clone();
             let vk = settings.hotkey_vk;
+            let is_ru = settings.ui_language == "ru";
+            logger::info(&format!(
+                "Config loaded: stt={}, llm={}, ai_mode={}, ai_provider={}, translation={:?}, lang={}",
+                settings.selected_model_id,
+                settings.selected_llm_model_id,
+                settings.ai_mode,
+                settings.ai_provider,
+                settings.translation_mode,
+                settings.ui_language
+            ));
 
             let db_path = data_dir.join("smoothsay.sqlite3");
             let storage = Storage::open_file(&db_path)
@@ -92,12 +119,71 @@ pub fn run() {
                 whisper: WhisperRuntime::new(runtime_dir.join("whisper")),
                 local_llama: Mutex::new(LocalLlamaRuntime::new(runtime_dir.join("llama"))),
                 active_recording: Mutex::new(None),
+                active_selected_text: Mutex::new(None),
                 pending_review: Mutex::new(None),
+                review_seq: AtomicU64::new(1),
                 platform: platform::default_platform_adapter(),
             });
 
             if let Some(hud) = app.get_webview_window("hud") {
                 let _ = hud.set_ignore_cursor_events(true);
+            }
+
+            // System tray icon so SmoothSay stays accessible when the window is closed
+            let show_label = if is_ru { "Открыть SmoothSay" } else { "Open SmoothSay" };
+            let quit_label = if is_ru { "Выход" } else { "Quit SmoothSay" };
+            if let (Ok(show_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "show", show_label, true, None::<&str>),
+                MenuItem::with_id(app, "quit", quit_label, true, None::<&str>),
+            ) {
+                if let Ok(tray_menu) = Menu::with_items(app, &[&show_item, &quit_item]) {
+                    let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                        .tooltip("SmoothSay")
+                        .menu(&tray_menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app, event| match event.id.as_ref() {
+                            "show" => {
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            "quit" => {
+                                logger::info("Quit requested from system tray");
+                                if let Some(state) = app.try_state::<AppState>() {
+                                    if let Ok(mut llama) = state.local_llama.lock() {
+                                        llama.stop();
+                                    }
+                                }
+                                app.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let app = tray.app_handle();
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon().cloned() {
+                        tray_builder = tray_builder.icon(icon);
+                    }
+                    if let Err(err) = tray_builder.build(app) {
+                        logger::error(&format!("Failed to create system tray icon: {err}"));
+                    } else {
+                        logger::info("System tray icon initialized");
+                    }
+                }
             }
 
             platform::set_hotkey_trigger(&trigger, vk);
@@ -117,6 +203,13 @@ pub fn run() {
                         logger::info("Global hotkey released");
                         if let Err(err) = commands::finish_dictation_internal(&h, true) {
                             logger::error(&format!("finish_dictation error: {err}"));
+                            let _ = h.emit("dictation-error", err);
+                        }
+                    }
+                    HotkeyEvent::ReviewAction(action) => {
+                        logger::info(&format!("Global HUD review shortcut pressed: {action}"));
+                        if let Err(err) = commands::choose_hud_action_internal(&h, action) {
+                            logger::error(&format!("choose_hud_action error: {err}"));
                             let _ = h.emit("dictation-error", err);
                         }
                     }
@@ -152,6 +245,17 @@ pub fn run() {
             commands::clear_history,
             commands::copy_to_clipboard,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SmoothSay for Windows");
+        .build(tauri::generate_context!())
+        .expect("error while building SmoothSay for Windows");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            logger::info("Application exiting — cleaning up background runtimes");
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                if let Ok(mut llama) = state.local_llama.lock() {
+                    llama.stop();
+                }
+            }
+        }
+    });
 }

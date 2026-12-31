@@ -52,15 +52,29 @@ pub fn info(msg: &str) {
     write_line("INFO", msg);
 }
 
+pub fn warn(msg: &str) {
+    write_line("WARN", msg);
+}
+
 pub fn error(msg: &str) {
     write_line("ERROR", msg);
 }
 
-fn write_line(level: &str, msg: &str) {
-    let ts = SystemTime::now()
+fn format_timestamp() -> String {
+    let dur = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let total_secs = dur.as_secs();
+    let millis = dur.subsec_millis();
+    let secs_of_day = total_secs % 86_400;
+    let hours = secs_of_day / 3600;
+    let mins = (secs_of_day % 3600) / 60;
+    let secs = secs_of_day % 60;
+    format!("{hours:02}:{mins:02}:{secs:02}.{millis:03}Z")
+}
+
+fn write_line(level: &str, msg: &str) {
+    let ts = format_timestamp();
     let line = format!("[{ts}] [{level}] {msg}\n");
 
     let Some(lock) = LOGGER.get() else {

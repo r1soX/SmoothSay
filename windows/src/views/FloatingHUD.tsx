@@ -9,7 +9,11 @@ interface HudStatePayload {
   show_timer: boolean;
   ui_language: "ru" | "en";
   ai_available: boolean;
-  preview_text?: string | null;
+  voice_edit?: boolean;
+  raw_text?: string | null;
+  ai_preview?: string | null;
+  is_ai_preparing?: boolean;
+  ai_error?: string | null;
 }
 
 export function FloatingHUD() {
@@ -19,6 +23,11 @@ export function FloatingHUD() {
     show_timer: true,
     ui_language: "ru",
     ai_available: false,
+    voice_edit: false,
+    raw_text: null,
+    ai_preview: null,
+    is_ai_preparing: false,
+    ai_error: null,
   });
   const [elapsed, setElapsed] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -68,6 +77,11 @@ export function FloatingHUD() {
         elapsedSeconds={elapsed}
         audioLevel={audioLevel}
         uiLanguage={payload.ui_language}
+        voiceEdit={Boolean(payload.voice_edit)}
+        rawText={payload.raw_text ?? undefined}
+        aiPreview={payload.ai_preview ?? undefined}
+        isAiPreparing={Boolean(payload.is_ai_preparing)}
+        aiError={payload.ai_error ?? undefined}
         onReviewAction={(action) => {
           chooseHudAction(action).catch(() => {});
         }}

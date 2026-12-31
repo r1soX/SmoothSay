@@ -1,3 +1,4 @@
+use crate::logger;
 use smoothsay_core::domain::AppCategory;
 use smoothsay_core::platform::PlatformAdapter;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -7,6 +8,7 @@ use std::sync::Arc;
 pub enum HotkeyEvent {
     Pressed,
     Released,
+    ReviewAction(&'static str),
 }
 
 #[cfg(target_os = "windows")]
@@ -18,24 +20,39 @@ mod win32 {
     use std::time::Duration;
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_F9, VK_LMENU, VK_MBUTTON, VK_RMENU, VK_V, VK_XBUTTON1, VK_XBUTTON2,
+        VK_C, VK_CONTROL, VK_F9, VK_LMENU, VK_MBUTTON, VK_MENU, VK_RMENU, VK_V, VK_XBUTTON1,
+        VK_XBUTTON2,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
-        GetWindowThreadProcessId, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT, MSG,
-        MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN,
-        WM_MBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+        GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL,
+        WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_SYSKEYDOWN,
+        WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
+
+    const WM_SYNC_MOUSE_HOOK: u32 = WM_APP + 1;
 
     static TARGET_VK: AtomicU32 = AtomicU32::new(VK_RMENU.0 as u32);
     static KEY_IS_DOWN: AtomicBool = AtomicBool::new(false);
+    static REVIEW_MODE_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
     static HOTKEY_TX: OnceLock<Sender<HotkeyEvent>> = OnceLock::new();
+
+    fn is_mouse_vk(vk: u32) -> bool {
+        vk == VK_MBUTTON.0 as u32 || vk == VK_XBUTTON1.0 as u32 || vk == VK_XBUTTON2.0 as u32
+    }
+
+    pub fn set_review_mode_active(active: bool) {
+        REVIEW_MODE_ACTIVE.store(active, Ordering::SeqCst);
+    }
 
     pub fn set_hotkey_trigger_vk(trigger: &str, custom_vk: u32) {
         let vk = match trigger {
@@ -49,6 +66,17 @@ mod win32 {
         };
         KEY_IS_DOWN.store(false, Ordering::SeqCst);
         TARGET_VK.store(vk, Ordering::SeqCst);
+        logger::info(&format!(
+            "Hotkey configured: trigger={trigger}, vk=0x{vk:02X}, mouse_hook_needed={}",
+            is_mouse_vk(vk)
+        ));
+
+        let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
+        if tid != 0 {
+            unsafe {
+                let _ = PostThreadMessageW(tid, WM_SYNC_MOUSE_HOOK, WPARAM(0), LPARAM(0));
+            }
+        }
     }
 
     pub fn start_global_hotkey_listener(on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {
@@ -63,13 +91,46 @@ mod win32 {
         });
 
         std::thread::spawn(|| unsafe {
+            let tid = GetCurrentThreadId();
+            HOOK_THREAD_ID.store(tid, Ordering::SeqCst);
+
             let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0);
-            let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0);
-            if kb_hook.is_err() && ms_hook.is_err() {
-                return;
+            if let Err(ref e) = kb_hook {
+                logger::error(&format!("Failed to install WH_KEYBOARD_LL: {e}"));
+            } else {
+                logger::info("Installed WH_KEYBOARD_LL global keyboard hook");
             }
+
+            // Only install WH_MOUSE_LL when a mouse button is actually assigned as hotkey!
+            // Avoiding WH_MOUSE_LL for keyboard hotkeys completely eliminates mouse-move overhead on Windows.
+            let mut mouse_hook: Option<HHOOK> = None;
+            if is_mouse_vk(TARGET_VK.load(Ordering::Relaxed)) {
+                match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0) {
+                    Ok(h) => {
+                        mouse_hook = Some(h);
+                        logger::info("Installed WH_MOUSE_LL hook for mouse hotkey");
+                    }
+                    Err(e) => logger::error(&format!("Failed to install WH_MOUSE_LL: {e}")),
+                }
+            }
+
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_SYNC_MOUSE_HOOK {
+                    let need_mouse = is_mouse_vk(TARGET_VK.load(Ordering::Relaxed));
+                    if need_mouse && mouse_hook.is_none() {
+                        if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0) {
+                            mouse_hook = Some(h);
+                            logger::info("Attached WH_MOUSE_LL hook");
+                        }
+                    } else if !need_mouse {
+                        if let Some(h) = mouse_hook.take() {
+                            let _ = UnhookWindowsHookEx(h);
+                            logger::info("Detached WH_MOUSE_LL hook (keyboard hotkey active)");
+                        }
+                    }
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -83,9 +144,28 @@ mod win32 {
     ) -> LRESULT {
         if code >= 0 {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            let msg = wparam.0 as u32;
+
+            // Global 1/2/3/Esc interception while HUD review card is visible (no window focus needed!)
+            if REVIEW_MODE_ACTIVE.load(Ordering::Relaxed) && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+                let action = match kb.vkCode {
+                    0x31 => Some("raw"),       // '1'
+                    0x32 => Some("ai"),        // '2'
+                    0x33 => Some("translate"), // '3'
+                    0x1B => Some("cancel"),    // Esc
+                    _ => None,
+                };
+                if let Some(act) = action {
+                    REVIEW_MODE_ACTIVE.store(false, Ordering::SeqCst);
+                    if let Some(tx) = HOTKEY_TX.get() {
+                        let _ = tx.send(HotkeyEvent::ReviewAction(act));
+                    }
+                    return LRESULT(1);
+                }
+            }
+
             let target = TARGET_VK.load(Ordering::Relaxed);
             if kb.vkCode == target {
-                let msg = wparam.0 as u32;
                 if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
                     if !KEY_IS_DOWN.swap(true, Ordering::SeqCst) {
                         if let Some(tx) = HOTKEY_TX.get() {
@@ -194,8 +274,48 @@ mod win32 {
             }
         }
 
+        /// Reads currently selected text in the active Windows app by probing Ctrl+C and
+        /// checking `GetClipboardSequenceNumber()` so the user's clipboard is preserved cleanly.
         fn read_selected_text(&self) -> Option<String> {
-            None
+            let mut clipboard = arboard::Clipboard::new().ok()?;
+            let previous = clipboard.get_text().ok();
+            let seq_before = unsafe { GetClipboardSequenceNumber() };
+
+            // Release Alt modifiers momentarily if user is holding Right/Left Alt as hotkey,
+            // so Windows receives a clean Ctrl+C instead of Ctrl+Alt+C.
+            unsafe {
+                let inputs = [
+                    key_input(VK_RMENU, true),
+                    key_input(VK_LMENU, true),
+                    key_input(VK_MENU, true),
+                    key_input(VK_CONTROL, false),
+                    key_input(VK_C, false),
+                    key_input(VK_C, true),
+                    key_input(VK_CONTROL, true),
+                ];
+                SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+            }
+
+            // Poll up to 90ms for the foreground app to update the clipboard
+            let mut changed = false;
+            for _ in 0..9 {
+                std::thread::sleep(Duration::from_millis(10));
+                if unsafe { GetClipboardSequenceNumber() } != seq_before {
+                    changed = true;
+                    break;
+                }
+            }
+
+            if !changed {
+                return None;
+            }
+
+            let copied = clipboard.get_text().ok().map(|s| s.trim().to_string());
+            if let Some(prev) = previous {
+                let _ = clipboard.set_text(prev);
+            }
+
+            copied.filter(|s| !s.is_empty())
         }
 
         fn inject_text(&self, text: &str) -> Result<(), String> {
@@ -252,6 +372,7 @@ mod win32 {
 mod stub {
     use super::*;
 
+    pub fn set_review_mode_active(_active: bool) {}
     pub fn set_hotkey_trigger_vk(_trigger: &str, _custom_vk: u32) {}
     pub fn start_global_hotkey_listener(_on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {}
 
@@ -277,6 +398,13 @@ mod stub {
             Ok(())
         }
     }
+}
+
+pub fn set_review_mode(active: bool) {
+    #[cfg(target_os = "windows")]
+    win32::set_review_mode_active(active);
+    #[cfg(not(target_os = "windows"))]
+    stub::set_review_mode_active(active);
 }
 
 pub fn set_hotkey_trigger(trigger: &str, custom_vk: u32) {

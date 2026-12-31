@@ -2,12 +2,12 @@ use crate::audio::{list_input_devices, ActiveRecording};
 use crate::logger;
 use crate::platform::{
     open_file_in_default_app, open_folder_in_explorer, open_url_in_browser, set_hotkey_trigger,
-    set_launch_at_login,
+    set_launch_at_login, set_review_mode,
 };
 use crate::sounds::{play_start_sound, play_stop_sound};
 use crate::{AppState, PendingReview};
 use serde::{Deserialize, Serialize};
-use smoothsay_core::ai::{polish_text, run_meeting_template, AIConfig};
+use smoothsay_core::ai::{apply_voice_command, polish_text, run_meeting_template, AIConfig};
 use smoothsay_core::audio_decode::decode_to_16khz_mono;
 use smoothsay_core::domain::{
     DictationHistoryEntry, DictionaryEntry, STTEngineKind, TranscriptSegment, TranslationMode,
@@ -23,9 +23,10 @@ use smoothsay_core::settings::AppSettings;
 use smoothsay_core::snippets::expand_snippets;
 use smoothsay_core::stt::{TinyASREngine, TranscriptResult};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State};
 
 #[derive(Debug, Serialize)]
 pub struct AppSnapshot {
@@ -59,7 +60,11 @@ struct HudStatePayload {
     show_timer: bool,
     ui_language: String,
     ai_available: bool,
-    preview_text: Option<String>,
+    voice_edit: bool,
+    raw_text: Option<String>,
+    ai_preview: Option<String>,
+    is_ai_preparing: bool,
+    ai_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,6 +148,14 @@ pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Resul
     set_hotkey_trigger(&settings.hotkey_trigger, settings.hotkey_vk);
     let _ = set_launch_at_login(settings.launch_at_login);
     settings.save(&state.settings_path)?;
+    logger::info(&format!(
+        "Settings saved: stt={}, llm={}, ai_mode={}, ai_provider={}, translation={:?}",
+        settings.selected_model_id,
+        settings.selected_llm_model_id,
+        settings.ai_mode,
+        settings.ai_provider,
+        settings.translation_mode
+    ));
     let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
     let switched_stt = guard.selected_model_id != settings.selected_model_id;
     let switched_llm = guard.selected_llm_model_id != settings.selected_llm_model_id;
@@ -273,36 +286,29 @@ pub async fn check_for_updates(lang: String) -> Result<Vec<RemoteReleaseItem>, S
     .map_err(|e| e.to_string())?
 }
 
-fn show_hud(
-    app: &AppHandle,
-    state_label: &str,
-    settings: &AppSettings,
-    ai_available: bool,
-    preview_text: Option<String>,
-    interactive: bool,
-) {
-    let _ = app.emit(
-        "hud-state",
-        HudStatePayload {
-            state: state_label.to_string(),
-            animation: settings.hud_animation.clone(),
-            show_timer: settings.show_recording_timer,
-            ui_language: settings.ui_language.clone(),
-            ai_available,
-            preview_text,
-        },
-    );
+fn show_hud(app: &AppHandle, payload: HudStatePayload, settings: &AppSettings, interactive: bool) {
+    let (logical_w, logical_h) = if payload.state == "review" {
+        (450.0, 200.0)
+    } else if payload.voice_edit && payload.state == "recording" {
+        (340.0, 100.0)
+    } else {
+        (340.0, 72.0)
+    };
+
+    let _ = app.emit_to("hud", "hud-state", payload);
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.set_ignore_cursor_events(!interactive);
+        let _ = hud.set_size(LogicalSize::new(logical_w, logical_h));
         if let Ok(Some(monitor)) = hud.primary_monitor() {
+            let scale = monitor.scale_factor();
             let size = monitor.size();
-            let hud_w = 380i32;
-            let hud_h = 76i32;
+            let hud_w = (logical_w * scale) as i32;
+            let hud_h = (logical_h * scale) as i32;
             let x = (size.width as i32 - hud_w) / 2;
             let y = if settings.hud_position == "bottom" {
-                size.height as i32 - hud_h - 68
+                size.height as i32 - hud_h - (68.0 * scale) as i32
             } else {
-                36
+                (36.0 * scale) as i32
             };
             let _ = hud.set_position(PhysicalPosition::new(x, y));
         }
@@ -311,6 +317,7 @@ fn show_hud(
 }
 
 fn hide_hud(app: &AppHandle) {
+    set_review_mode(false);
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.set_ignore_cursor_events(true);
         let _ = hud.hide();
@@ -321,7 +328,23 @@ fn hide_hud(app: &AppHandle) {
 pub fn preview_hud(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    show_hud(&app, "recording", &settings, true, None, false);
+    show_hud(
+        &app,
+        HudStatePayload {
+            state: "recording".into(),
+            animation: settings.hud_animation.clone(),
+            show_timer: settings.show_recording_timer,
+            ui_language: settings.ui_language.clone(),
+            ai_available: true,
+            voice_edit: false,
+            raw_text: None,
+            ai_preview: None,
+            is_ai_preparing: false,
+            ai_error: None,
+        },
+        &settings,
+        false,
+    );
     let app_clone = app.clone();
     std::thread::spawn(move || {
         for tick in 0..45 {
@@ -330,7 +353,7 @@ pub fn preview_hud(app: AppHandle) -> Result<(), String> {
             } else {
                 0.05
             };
-            let _ = app_clone.emit("hud-level", lv);
+            let _ = app_clone.emit_to("hud", "hud-level", lv);
             std::thread::sleep(Duration::from_millis(65));
         }
         hide_hud(&app_clone);
@@ -342,17 +365,44 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     if !settings.is_enabled {
+        logger::info("Dictation ignored: SmoothSay is paused.");
         return Ok(());
     }
     let mut rec_guard = state.active_recording.lock().map_err(|e| e.to_string())?;
     if rec_guard.is_some() {
         return Ok(());
     }
+
+    // Cancel any previous pending review before starting a new recording
+    set_review_mode(false);
+    if let Ok(mut pending) = state.pending_review.lock() {
+        *pending = None;
+    }
+
+    // Capture currently selected text for Voice Command Mode (inline voice editing) when AI is available
+    let ai_ready = is_ai_configured(&state, &settings);
+    let selected_text = if ai_ready {
+        let sel = state.platform.read_selected_text();
+        if let Some(ref text) = sel {
+            logger::info(&format!(
+                "Voice Edit mode active: captured {} chars of selected text",
+                text.chars().count()
+            ));
+        }
+        sel
+    } else {
+        None
+    };
+    let is_voice_edit = selected_text.is_some();
+    if let Ok(mut sel_guard) = state.active_selected_text.lock() {
+        *sel_guard = selected_text;
+    }
+
     let level_app = app.clone();
     let rec = ActiveRecording::start(
         settings.selected_microphone.as_deref(),
         Arc::new(move |level| {
-            let _ = level_app.emit("hud-level", level);
+            let _ = level_app.emit_to("hud", "hud-level", level);
         }),
     )?;
     *rec_guard = Some(rec);
@@ -361,7 +411,23 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
     if settings.recording_sounds {
         play_start_sound();
     }
-    show_hud(app, "recording", &settings, false, None, false);
+    show_hud(
+        app,
+        HudStatePayload {
+            state: "recording".into(),
+            animation: settings.hud_animation.clone(),
+            show_timer: settings.show_recording_timer,
+            ui_language: settings.ui_language.clone(),
+            ai_available: ai_ready,
+            voice_edit: is_voice_edit,
+            raw_text: None,
+            ai_preview: None,
+            is_ai_preparing: false,
+            ai_error: None,
+        },
+        &settings,
+        false,
+    );
     let _ = app.emit("dictation-state", "recording");
     Ok(())
 }
@@ -377,12 +443,33 @@ pub fn finish_dictation_internal(
             .take()
             .ok_or_else(|| "No active recording.".to_string())?
     };
+    let selected_text = state
+        .active_selected_text
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take());
 
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     if settings.recording_sounds {
         play_stop_sound();
     }
-    show_hud(app, "transcribing", &settings, false, None, false);
+    show_hud(
+        app,
+        HudStatePayload {
+            state: "transcribing".into(),
+            animation: settings.hud_animation.clone(),
+            show_timer: settings.show_recording_timer,
+            ui_language: settings.ui_language.clone(),
+            ai_available: false,
+            voice_edit: selected_text.is_some(),
+            raw_text: None,
+            ai_preview: None,
+            is_ai_preparing: false,
+            ai_error: None,
+        },
+        &settings,
+        false,
+    );
     let _ = app.emit("dictation-state", "transcribing");
 
     let samples = recording.stop();
@@ -393,13 +480,15 @@ pub fn finish_dictation_internal(
         .list_dictionary_entries()
         .unwrap_or_default();
 
+    let stt_started = Instant::now();
     let result = match transcribe_with_active_engine(&state, &samples, &settings, &dictionary) {
         Ok(res) => {
             logger::info(&format!(
-                "Transcribed {:.2}s via {} ({} chars)",
+                "Transcribed {:.2}s audio via {} in {} ms ({} chars)",
                 res.duration_seconds,
                 res.engine_name,
-                res.text.len()
+                stt_started.elapsed().as_millis(),
+                res.text.chars().count()
             ));
             res
         }
@@ -421,36 +510,226 @@ pub fn finish_dictation_internal(
 
     let expanded = expand_snippets(&result.text, &dictionary);
     let ai_ready = is_ai_configured(&state, &settings);
+    let category = state.platform.active_app_category();
 
-    // Ask-in-HUD review mode: show clickable 1 (As is) / 2 (AI) / 3 (Translate) / Esc capsule!
+    // Ask-in-HUD review mode: immediately show raw text AND pre-compute AI rewrite in background!
     if settings.ai_mode == "askInHUD" && ai_ready {
+        let review_id = state.review_seq.fetch_add(1, Ordering::SeqCst);
+        let is_voice_edit = selected_text.is_some();
+        let display_raw = if let Some(ref sel) = selected_text {
+            format!("⚡ {expanded}  ←  {sel}")
+        } else {
+            expanded.clone()
+        };
+
         if let Ok(mut pending) = state.pending_review.lock() {
             *pending = Some(PendingReview {
+                review_id,
                 raw_text: result.text.clone(),
                 expanded_text: expanded.clone(),
+                selected_text: selected_text.clone(),
+                ai_preview: None,
                 engine_name: result.engine_name.clone(),
                 inject_to_active_app,
             });
         }
-        show_hud(app, "review", &settings, true, Some(expanded), true);
+
+        set_review_mode(true);
+        show_hud(
+            app,
+            HudStatePayload {
+                state: "review".into(),
+                animation: settings.hud_animation.clone(),
+                show_timer: settings.show_recording_timer,
+                ui_language: settings.ui_language.clone(),
+                ai_available: true,
+                voice_edit: is_voice_edit,
+                raw_text: Some(display_raw.clone()),
+                ai_preview: None,
+                is_ai_preparing: true,
+                ai_error: None,
+            },
+            &settings,
+            true,
+        );
         let _ = app.emit("dictation-state", "review");
+
+        // Pre-compute AI rewrite in background so the HUD shows BOTH AI and Raw previews!
+        let bg_app = app.clone();
+        let bg_settings = settings.clone();
+        let bg_expanded = expanded.clone();
+        let bg_selected = selected_text.clone();
+        std::thread::spawn(move || {
+            let ai_started = Instant::now();
+            let bg_state = bg_app.state::<AppState>();
+            let outcome: Result<String, String> = match resolve_ai_config(&bg_state, &bg_settings) {
+                Ok(Some(ai_cfg)) => {
+                    if let Some(ref sel) = bg_selected {
+                        apply_voice_command(&ai_cfg, sel, &bg_expanded, bg_settings.ai_tone, category)
+                    } else {
+                        polish_text(
+                            &ai_cfg,
+                            &bg_expanded,
+                            bg_settings.ai_tone,
+                            category,
+                            bg_settings.translation_mode,
+                        )
+                    }
+                }
+                Ok(None) => Err("AI model not downloaded.".into()),
+                Err(e) => Err(e),
+            };
+
+            // Only update HUD if this exact review is still pending
+            let mut still_active = false;
+            if let Ok(mut guard) = bg_state.pending_review.lock() {
+                if let Some(ref mut pending) = *guard {
+                    if pending.review_id == review_id {
+                        still_active = true;
+                        if let Ok(ref polished) = outcome {
+                            if !polished.trim().is_empty() {
+                                pending.ai_preview = Some(polished.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            if !still_active {
+                return;
+            }
+
+            match outcome {
+                Ok(polished) => {
+                    logger::info(&format!(
+                        "HUD AI preview ready in {} ms ({} chars)",
+                        ai_started.elapsed().as_millis(),
+                        polished.chars().count()
+                    ));
+                    show_hud(
+                        &bg_app,
+                        HudStatePayload {
+                            state: "review".into(),
+                            animation: bg_settings.hud_animation.clone(),
+                            show_timer: bg_settings.show_recording_timer,
+                            ui_language: bg_settings.ui_language.clone(),
+                            ai_available: true,
+                            voice_edit: is_voice_edit,
+                            raw_text: Some(display_raw),
+                            ai_preview: Some(polished),
+                            is_ai_preparing: false,
+                            ai_error: None,
+                        },
+                        &bg_settings,
+                        true,
+                    );
+                }
+                Err(err) => {
+                    logger::error(&format!("HUD AI preview failed: {err}"));
+                    show_hud(
+                        &bg_app,
+                        HudStatePayload {
+                            state: "review".into(),
+                            animation: bg_settings.hud_animation.clone(),
+                            show_timer: bg_settings.show_recording_timer,
+                            ui_language: bg_settings.ui_language.clone(),
+                            ai_available: true,
+                            voice_edit: is_voice_edit,
+                            raw_text: Some(display_raw),
+                            ai_preview: None,
+                            is_ai_preparing: false,
+                            ai_error: Some(err),
+                        },
+                        &bg_settings,
+                        true,
+                    );
+                }
+            }
+        });
+
         return Ok(None);
     }
 
     let mut final_text = expanded.clone();
     let mut used_ai = false;
 
-    if settings.ai_mode == "autoAI" && ai_ready {
-        if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
-            let category = state.platform.active_app_category();
-            if let Ok(polished) =
-                polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode)
-            {
-                if !polished.trim().is_empty() {
-                    final_text = polished;
-                    used_ai = true;
+    // Voice Command Mode (selected text + spoken instruction) runs even in rawOnly/autoAI when AI is configured!
+    if let Some(sel) = selected_text {
+        if ai_ready {
+            show_hud(
+                app,
+                HudStatePayload {
+                    state: "polishing".into(),
+                    animation: settings.hud_animation.clone(),
+                    show_timer: settings.show_recording_timer,
+                    ui_language: settings.ui_language.clone(),
+                    ai_available: true,
+                    voice_edit: true,
+                    raw_text: None,
+                    ai_preview: None,
+                    is_ai_preparing: true,
+                    ai_error: None,
+                },
+                &settings,
+                false,
+            );
+            let ai_started = Instant::now();
+            match resolve_ai_config(&state, &settings) {
+                Ok(Some(ai_cfg)) => {
+                    match apply_voice_command(&ai_cfg, &sel, &expanded, settings.ai_tone, category) {
+                        Ok(rewritten) if !rewritten.trim().is_empty() => {
+                            logger::info(&format!(
+                                "Voice Edit completed in {} ms ({} chars)",
+                                ai_started.elapsed().as_millis(),
+                                rewritten.chars().count()
+                            ));
+                            final_text = rewritten;
+                            used_ai = true;
+                        }
+                        Ok(_) => logger::warn("Voice Edit returned empty text; falling back to transcript"),
+                        Err(err) => logger::error(&format!("Voice Edit AI failed: {err}")),
+                    }
+                }
+                Ok(None) => logger::warn("Voice Edit skipped: AI config not resolved"),
+                Err(err) => logger::error(&format!("Voice Edit AI setup error: {err}")),
+            }
+        }
+    } else if settings.ai_mode == "autoAI" && ai_ready {
+        show_hud(
+            app,
+            HudStatePayload {
+                state: "polishing".into(),
+                animation: settings.hud_animation.clone(),
+                show_timer: settings.show_recording_timer,
+                ui_language: settings.ui_language.clone(),
+                ai_available: true,
+                voice_edit: false,
+                raw_text: None,
+                ai_preview: None,
+                is_ai_preparing: true,
+                ai_error: None,
+            },
+            &settings,
+            false,
+        );
+        let ai_started = Instant::now();
+        match resolve_ai_config(&state, &settings) {
+            Ok(Some(ai_cfg)) => {
+                match polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode) {
+                    Ok(polished) if !polished.trim().is_empty() => {
+                        logger::info(&format!(
+                            "Auto-AI polished in {} ms ({} chars)",
+                            ai_started.elapsed().as_millis(),
+                            polished.chars().count()
+                        ));
+                        final_text = polished;
+                        used_ai = true;
+                    }
+                    Ok(_) => logger::warn("Auto-AI returned empty text; using raw"),
+                    Err(err) => logger::error(&format!("Auto-AI failed: {err}")),
                 }
             }
+            Ok(None) => {}
+            Err(err) => logger::error(&format!("Auto-AI setup error: {err}")),
         }
     }
 
@@ -466,51 +745,69 @@ pub fn finish_dictation_internal(
     Ok(Some(entry))
 }
 
-#[tauri::command]
-pub async fn choose_hud_action(
-    app: AppHandle,
-    action: String,
+pub fn choose_hud_action_internal(
+    app: &AppHandle,
+    action: &str,
 ) -> Result<Option<DictationHistoryEntry>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let pending = {
-            let mut guard = state.pending_review.lock().map_err(|e| e.to_string())?;
-            guard.take()
-        };
-        let Some(pending) = pending else {
-            hide_hud(&app);
-            return Ok(None);
-        };
+    set_review_mode(false);
+    let state = app.state::<AppState>();
+    let pending = {
+        let mut guard = state.pending_review.lock().map_err(|e| e.to_string())?;
+        guard.take()
+    };
+    let Some(pending) = pending else {
+        hide_hud(app);
+        return Ok(None);
+    };
 
-        if action == "cancel" {
-            hide_hud(&app);
-            let _ = app.emit("dictation-state", "idle");
-            return Ok(None);
-        }
+    if action == "cancel" {
+        logger::info("HUD review cancelled by user");
+        hide_hud(app);
+        let _ = app.emit("dictation-state", "idle");
+        return Ok(None);
+    }
 
-        let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-        let mut final_text = pending.expanded_text.clone();
-        let mut used_ai = false;
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    let mut final_text = pending.expanded_text.clone();
+    let mut used_ai = false;
 
-        if action == "ai" || action == "translate" {
-            show_hud(&app, "transcribing", &settings, true, None, false);
+    if action == "ai" {
+        if let Some(precomputed) = pending.ai_preview.filter(|s| !s.trim().is_empty()) {
+            logger::info("HUD action 'ai': using instant precomputed AI preview");
+            final_text = precomputed;
+            used_ai = true;
+        } else {
+            show_hud(
+                app,
+                HudStatePayload {
+                    state: "polishing".into(),
+                    animation: settings.hud_animation.clone(),
+                    show_timer: settings.show_recording_timer,
+                    ui_language: settings.ui_language.clone(),
+                    ai_available: true,
+                    voice_edit: pending.selected_text.is_some(),
+                    raw_text: None,
+                    ai_preview: None,
+                    is_ai_preparing: true,
+                    ai_error: None,
+                },
+                &settings,
+                false,
+            );
             if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
                 let category = state.platform.active_app_category();
-                let trans_mode = if action == "translate" {
-                    // Auto-detect direction: Cyrillic -> English, Latin -> Russian
-                    let has_cyrillic = pending
-                        .expanded_text
-                        .chars()
-                        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
-                    if has_cyrillic {
-                        TranslationMode::ToEnglish
-                    } else {
-                        TranslationMode::ToRussian
-                    }
+                let res = if let Some(ref sel) = pending.selected_text {
+                    apply_voice_command(&ai_cfg, sel, &pending.expanded_text, settings.ai_tone, category)
                 } else {
-                    settings.translation_mode
+                    polish_text(
+                        &ai_cfg,
+                        &pending.expanded_text,
+                        settings.ai_tone,
+                        category,
+                        settings.translation_mode,
+                    )
                 };
-                match polish_text(&ai_cfg, &pending.expanded_text, settings.ai_tone, category, trans_mode) {
+                match res {
                     Ok(polished) if !polished.trim().is_empty() => {
                         final_text = polished;
                         used_ai = true;
@@ -520,20 +817,69 @@ pub async fn choose_hud_action(
                 }
             }
         }
-
-        let entry = finalize_and_save(
-            &app,
-            &state,
-            pending.raw_text,
-            final_text,
-            used_ai,
-            pending.engine_name,
-            pending.inject_to_active_app,
+    } else if action == "translate" {
+        show_hud(
+            app,
+            HudStatePayload {
+                state: "polishing".into(),
+                animation: settings.hud_animation.clone(),
+                show_timer: settings.show_recording_timer,
+                ui_language: settings.ui_language.clone(),
+                ai_available: true,
+                voice_edit: false,
+                raw_text: None,
+                ai_preview: None,
+                is_ai_preparing: true,
+                ai_error: None,
+            },
+            &settings,
+            false,
         );
-        Ok(Some(entry))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
+            let category = state.platform.active_app_category();
+            let source_text = pending
+                .selected_text
+                .as_deref()
+                .unwrap_or(&pending.expanded_text);
+            let has_cyrillic = source_text
+                .chars()
+                .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+            let trans_mode = if has_cyrillic {
+                TranslationMode::ToEnglish
+            } else {
+                TranslationMode::ToRussian
+            };
+            match polish_text(&ai_cfg, source_text, settings.ai_tone, category, trans_mode) {
+                Ok(polished) if !polished.trim().is_empty() => {
+                    final_text = polished;
+                    used_ai = true;
+                }
+                Err(err) => logger::error(&format!("HUD translate failed: {err}")),
+                _ => {}
+            }
+        }
+    }
+
+    let entry = finalize_and_save(
+        app,
+        &state,
+        pending.raw_text,
+        final_text,
+        used_ai,
+        pending.engine_name,
+        pending.inject_to_active_app,
+    );
+    Ok(Some(entry))
+}
+
+#[tauri::command]
+pub async fn choose_hud_action(
+    app: AppHandle,
+    action: String,
+) -> Result<Option<DictationHistoryEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || choose_hud_action_internal(&app, &action))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn finalize_and_save(
@@ -547,7 +893,13 @@ fn finalize_and_save(
 ) -> DictationHistoryEntry {
     hide_hud(app);
     if inject_to_active_app && !final_text.trim().is_empty() {
-        let _ = state.platform.inject_text(&final_text);
+        match state.platform.inject_text(&final_text) {
+            Ok(()) => logger::info(&format!(
+                "Injected {} chars (used_ai={used_ai})",
+                final_text.chars().count()
+            )),
+            Err(err) => logger::error(&format!("Text injection failed: {err}")),
+        }
     }
 
     let now = SystemTime::now()
@@ -613,6 +965,7 @@ fn transcribe_with_active_engine(
                 .map(|e| e.bundle_dir() != bundle_dir.as_path())
                 .unwrap_or(true);
             if needs_load {
+                logger::info(&format!("Loading TinyASR bundle from {}", bundle_dir.display()));
                 *engine_guard = Some(TinyASREngine::load_bundle(&bundle_dir)?);
             }
             let engine = engine_guard.as_ref().ok_or_else(|| "TinyASR not loaded.".to_string())?;

@@ -1,5 +1,8 @@
 use crate::domain::{AppCategory, PostProcessingTone, TranslationMode};
-use crate::prompts::{meeting_template_prompt, resolve_effective_tone, MeetingAITemplate};
+use crate::prompts::{
+    meeting_template_prompt, resolve_effective_tone, voice_command_system_prompt,
+    voice_command_user_prompt, MeetingAITemplate,
+};
 use crate::redactor::{redact_secrets, restore_secrets};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -69,6 +72,18 @@ pub fn run_meeting_template(
     template: MeetingAITemplate,
 ) -> Result<String, String> {
     run_chat_completion(config, meeting_template_prompt(template), transcript)
+}
+
+pub fn apply_voice_command(
+    config: &AIConfig,
+    selected_text: &str,
+    spoken_instruction: &str,
+    tone: PostProcessingTone,
+    category: AppCategory,
+) -> Result<String, String> {
+    let system = voice_command_system_prompt(tone, category);
+    let user = voice_command_user_prompt(selected_text, spoken_instruction);
+    run_chat_completion(config, &system, &user)
 }
 
 pub fn run_chat_completion(config: &AIConfig, system_prompt: &str, user_text: &str) -> Result<String, String> {
