@@ -52,12 +52,16 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                 div()
                     .w_full()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(px(12.0))
                     .child(
                         div()
+                            .min_w(px(220.0))
+                            .flex_1()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(10.0))
                             .child(pill_badge(
@@ -67,6 +71,8 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                             ))
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .flex_1()
                                     .text_size(px(12.5))
                                     .text_color(rgb(TEXT_PRIMARY))
                                     .child(t(

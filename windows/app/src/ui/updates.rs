@@ -30,19 +30,14 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                 "Check for updates, release notes, and information about SmoothSay",
             ),
         ))
-        .child(card().child(
-            div()
-                .w_full()
-                .flex()
-                .items_start()
-                .justify_between()
-                .gap(px(16.0))
+        .child(
+            card()
                 .child(
                     div()
-                        .flex_1()
+                        .w_full()
                         .flex()
                         .flex_col()
-                        .gap(px(5.0))
+                        .gap(px(6.0))
                         .child(
                             div()
                                 .flex()
@@ -83,9 +78,11 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                 )
                 .child(
                     div()
+                        .pt(px(2.0))
                         .flex()
+                        .flex_wrap()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(px(8.0))
                         .child(secondary_btn("open-gh", Some("icons/globe.svg"), "GitHub", |_, _, _| {
                             let _ = open_url_in_browser("https://github.com/r1soX/SmoothSay");
                         }))
@@ -98,7 +95,7 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                             },
                         )),
                 ),
-        ))
+        )
         .child(card().child(setting_row(
             t("Автоматически проверять обновления", "Automatically check for updates"),
             None,

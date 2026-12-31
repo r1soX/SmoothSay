@@ -99,7 +99,7 @@ fn spawn_main_window(
     main_win_slot: Rc<RefCell<Option<AnyWindowHandle>>>,
     cx: &mut App,
 ) {
-    let bounds = Bounds::centered(None, size(px(1020.0), px(700.0)), cx);
+    let bounds = Bounds::centered(None, size(px(1180.0), px(720.0)), cx);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
@@ -107,7 +107,7 @@ fn spawn_main_window(
             appears_transparent: false,
             ..Default::default()
         }),
-        window_min_size: Some(size(px(760.0), px(540.0))),
+        window_min_size: Some(size(px(960.0), px(600.0))),
         focus: true,
         show: true,
         ..Default::default()
