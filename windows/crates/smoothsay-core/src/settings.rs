@@ -68,7 +68,7 @@ impl Default for AppSettings {
             launch_at_login: false,
             close_behavior: "ask".into(),
             auto_check_updates: true,
-            update_channel: "beta".into(),
+            update_channel: "stable".into(),
             watch_folder_path: String::new(),
             watch_folder_enabled: false,
             watch_folder_format: "md".into(),

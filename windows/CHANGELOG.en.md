@@ -2,6 +2,18 @@
 
 All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 
+## [Unreleased]
+
+## [1.5.0] - 2026-12-31
+
+### Added
+- **First Stable Unified Windows x64 Release (`v1.5.0`):** ships alongside macOS as a 100% native Pure Rust + GPUI app (Direct3D 11 + DirectWrite, zero WebView2/Electron) with standalone NSIS `.exe` installer.
+- **Dedicated About tab** in the sidebar (matching macOS) with app icon, version/build metadata, system info, and GitHub/website links.
+- **In-app updater with Stable / Beta channels:** checks GitHub Releases automatically, downloads `.exe` with a progress bar, stops `llama-server`, and launches the upgrade in 1 click.
+
+### Changed
+- **Auto-collapsed Version History:** only the latest release is expanded by default, keeping older versions neatly collapsed until clicked.
+
 ## [1.0.0-beta.3] - 2026-12-31
 
 ### Added

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-31
+
+### Added
+- **Dedicated About Tab:** moved app version, build info, system specs, GitHub, and website links out of Updates into its own **About** sidebar tab under System.
+- **Unified Cross-Platform Releases (macOS + Windows):** starting with `v1.5.0`, macOS (`arm64 .dmg`) and native Windows x64 (`Pure Rust + GPUI .exe`) ship together in a single GitHub Release while keeping clean platform-specific changelogs and update channels.
+
+### Changed
+- **Cleaner Version History:** only the latest release is expanded by default — all older versions start collapsed automatically and expand on click.
+
 ## [1.4.0] - 2026-12-31
 
 ### Added

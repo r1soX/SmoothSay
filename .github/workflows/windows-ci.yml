@@ -35,13 +35,13 @@ jobs:
         with:
           workspaces: windows
 
-      - name: Resolve Windows version and build number from win-v* Git tag
+      - name: Resolve Windows version and build number from v* Git tag
         id: ver
         shell: pwsh
         run: |
-          $tag = (git describe --tags --match "win-v*" --abbrev=0 2>$null)
-          if (-not $tag) { $tag = "win-v1.0.0-beta.3" }
-          $ver = $tag -replace '^win-v', ''
+          $tag = (git describe --tags --match "v*" --abbrev=0 2>$null)
+          if (-not $tag) { $tag = "v1.5.0" }
+          $ver = $tag -replace '^(win-)?v', ''
           $commits = (git rev-list --count HEAD).Trim()
           $sha = (git rev-parse --short HEAD).Trim()
           $build = "$commits-$sha"
