@@ -192,6 +192,8 @@ impl AppRuntime {
         let local_llama = LocalLlamaRuntime::new(runtime_dir.join("llama"));
         let llama_installed_now = local_llama.is_installed();
 
+        let initial_releases = parse_bundled_windows_changelog(&settings.ui_language);
+
         let runtime = Arc::new(Self {
             data_dir,
             models_dir,
@@ -217,7 +219,7 @@ impl AppRuntime {
             dictionary_cache: Mutex::new(dictionary),
             downloaded_ids_cache: Mutex::new(Vec::new()),
             total_storage_mb: AtomicU32::new(0),
-            releases_cache: Mutex::new(Vec::new()),
+            releases_cache: Mutex::new(initial_releases),
             checking_updates: AtomicBool::new(false),
             file_busy: AtomicBool::new(false),
             file_result: Mutex::new(None),
@@ -293,18 +295,26 @@ impl AppRuntime {
     /// Non-blocking settings update: updates in-memory state immediately (0ms UI latency)
     /// and performs disk write / registry / runtime cleanup on a background thread.
     pub fn save_settings(self: &Arc<Self>, next: AppSettings) {
-        let (changed_hotkey, changed_login, switched_stt, switched_llm) = {
+        let (changed_hotkey, changed_login, switched_stt, switched_llm, changed_lang) = {
             if let Ok(mut guard) = self.settings.lock() {
                 let hk = guard.hotkey_trigger != next.hotkey_trigger || guard.hotkey_vk != next.hotkey_vk;
                 let login = guard.launch_at_login != next.launch_at_login;
                 let stt = guard.selected_model_id != next.selected_model_id;
                 let llm = guard.selected_llm_model_id != next.selected_llm_model_id;
+                let lang = guard.ui_language != next.ui_language;
                 *guard = next.clone();
-                (hk, login, stt, llm)
+                (hk, login, stt, llm, lang)
             } else {
-                (false, false, false, false)
+                (false, false, false, false, false)
             }
         };
+
+        if changed_lang {
+            let items = parse_bundled_windows_changelog(&next.ui_language);
+            if let Ok(mut g) = self.releases_cache.lock() {
+                *g = items;
+            }
+        }
 
         // Wake UI immediately without waiting for disk/registry/process I/O!
         self.request_repaint();
@@ -1111,9 +1121,9 @@ impl AppRuntime {
         let rt = Arc::clone(self);
         std::thread::spawn(move || {
             let url = if lang == "en" {
-                "https://r1sox.github.io/SmoothSay/releases.en.json"
+                "https://r1sox.github.io/SmoothSay/releases-windows.en.json"
             } else {
-                "https://r1sox.github.io/SmoothSay/releases.json"
+                "https://r1sox.github.io/SmoothSay/releases-windows.json"
             };
             let res = reqwest::blocking::Client::builder()
                 .user_agent("SmoothSay-Windows")
@@ -1121,12 +1131,20 @@ impl AppRuntime {
                 .build()
                 .map_err(|e| e.to_string())
                 .and_then(|c| c.get(url).send().map_err(|e| e.to_string()))
-                .and_then(|r| r.json::<RemoteReleasesFeed>().map_err(|e| e.to_string()));
+                .and_then(|r| {
+                    if !r.status().is_success() {
+                        Err(format!("HTTP {}", r.status()))
+                    } else {
+                        r.json::<RemoteReleasesFeed>().map_err(|e| e.to_string())
+                    }
+                });
             rt.checking_updates.store(false, Ordering::SeqCst);
-            if let Ok(feed) = res {
-                if let Ok(mut g) = rt.releases_cache.lock() {
-                    *g = feed.releases;
-                }
+            let items = match res {
+                Ok(feed) if !feed.releases.is_empty() => feed.releases,
+                _ => parse_bundled_windows_changelog(&lang),
+            };
+            if let Ok(mut g) = rt.releases_cache.lock() {
+                *g = items;
             }
             rt.request_repaint();
         });
@@ -1201,4 +1219,46 @@ impl AppRuntime {
             llama.stop();
         }
     }
+}
+
+fn parse_bundled_windows_changelog(lang: &str) -> Vec<RemoteReleaseItem> {
+    let md = if lang == "en" {
+        include_str!("../../CHANGELOG.en.md")
+    } else {
+        include_str!("../../CHANGELOG.md")
+    };
+    let mut items = Vec::new();
+    let mut cur_ver: Option<String> = None;
+    let mut cur_date = String::new();
+    let mut cur_lines: Vec<String> = Vec::new();
+
+    for line in md.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("## [") {
+            if let Some(ver) = cur_ver.take() {
+                items.push(RemoteReleaseItem {
+                    version: ver,
+                    date: cur_date.clone(),
+                    notes_markdown: cur_lines.join("\n").trim().to_string(),
+                    notes: String::new(),
+                });
+                cur_lines.clear();
+            }
+            if let Some((v, after)) = rest.split_once(']') {
+                cur_ver = Some(v.trim().to_string());
+                cur_date = after.trim().trim_start_matches('-').trim().to_string();
+            }
+        } else if cur_ver.is_some() && !trimmed.is_empty() {
+            cur_lines.push(trimmed.to_string());
+        }
+    }
+    if let Some(ver) = cur_ver {
+        items.push(RemoteReleaseItem {
+            version: ver,
+            date: cur_date,
+            notes_markdown: cur_lines.join("\n").trim().to_string(),
+            notes: String::new(),
+        });
+    }
+    items
 }

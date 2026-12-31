@@ -35,19 +35,19 @@ jobs:
         with:
           workspaces: windows
 
-      - name: Resolve version and build number from Git tag
+      - name: Resolve Windows version and build number from win-v* Git tag
         id: ver
         shell: pwsh
         run: |
-          $tag = (git describe --tags --abbrev=0 2>$null)
-          if (-not $tag) { $tag = "v1.4.0" }
-          $ver = $tag.TrimStart("v")
+          $tag = (git describe --tags --match "win-v*" --abbrev=0 2>$null)
+          if (-not $tag) { $tag = "win-v1.0.0" }
+          $ver = $tag -replace '^win-v', ''
           $commits = (git rev-list --count HEAD).Trim()
           $sha = (git rev-parse --short HEAD).Trim()
           $build = "$commits-$sha"
           echo "version=$ver" >> $env:GITHUB_OUTPUT
           echo "build=$build" >> $env:GITHUB_OUTPUT
-          python scripts/release/sync_windows_version.py --windows-root windows --version "$tag"
+          python scripts/release/sync_windows_version.py --windows-root windows --version "$ver"
 
       - name: Run smoothsay-core unit tests
         working-directory: windows
