@@ -432,53 +432,53 @@ pub fn default_platform_adapter() -> Box<dyn PlatformAdapter> {
     }
 }
 
-pub fn open_folder_in_explorer(path: &std::path::Path) -> Result<(), String> {
-    let _ = std::fs::create_dir_all(path);
+pub fn apply_pill_window_region(hwnd_raw: isize, width_px: i32, height_px: i32, radius_px: i32) {
     #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open Explorer: {e}"))?;
-        Ok(())
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+        let ellipse = (radius_px * 2).max(2);
+        let rgn = CreateRoundRectRgn(0, 0, width_px + 1, height_px + 1, ellipse, ellipse);
+        if !rgn.is_invalid() {
+            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+        }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "windows"))]
     {
-        std::process::Command::new("open")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open Finder: {e}"))?;
-        Ok(())
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        let _ = path;
-        Ok(())
+        let _ = (hwnd_raw, width_px, height_px, radius_px);
     }
 }
 
+pub fn open_folder_in_explorer(path: &std::path::Path) -> Result<(), String> {
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&p);
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("explorer").arg(&p).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&p).spawn();
+        }
+    });
+    Ok(())
+}
+
 pub fn open_file_in_default_app(path: &std::path::Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("notepad")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open log in Notepad: {e}"))?;
-        Ok(())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open log: {e}"))?;
-        Ok(())
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        let _ = path;
-        Ok(())
-    }
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("notepad").arg(&p).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&p).spawn();
+        }
+    });
+    Ok(())
 }
 
 pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
@@ -510,25 +510,21 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
 }
 
 pub fn open_url_in_browser(url: &str) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        let _ = url;
-        Ok(())
-    }
+    let u = url.to_string();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", &u])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&u).spawn();
+        }
+    });
+    Ok(())
 }

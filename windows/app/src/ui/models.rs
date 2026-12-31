@@ -270,7 +270,7 @@ fn render_model_card(
                 SharedString::from(format!("del-{}", model.id)),
                 Some("icons/trash.svg"),
                 t("Удалить", "Delete"),
-                move |_, _, _| rt_del.delete_model(&m_del),
+                move |_, _, _| rt_del.delete_model_async(m_del.clone()),
             ))
             .into_any_element()
     } else {

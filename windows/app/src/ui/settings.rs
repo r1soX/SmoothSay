@@ -437,6 +437,7 @@ fn render_hud_settings(view: &SmoothSayView, is_ru: bool) -> Div {
                     settings.show_recording_timer,
                     is_ru,
                     sim_lv,
+                    elapsed,
                     None,
                     false,
                 )),

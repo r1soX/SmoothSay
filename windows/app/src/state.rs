@@ -123,6 +123,7 @@ pub struct AppRuntime {
     pub last_error: Mutex<Option<String>>,
     pub download_progress: Mutex<HashMap<String, f32>>,
     pub installing_runtime: AtomicBool,
+    pub local_ai_runtime_installed: AtomicBool,
     pub microphones: Mutex<Vec<String>>,
     pub history_cache: Mutex<Vec<DictationHistoryEntry>>,
     pub dictionary_cache: Mutex<Vec<DictionaryEntry>>,
@@ -188,6 +189,9 @@ impl AppRuntime {
         let history = storage.list_history(200).unwrap_or_default();
         let dictionary = storage.list_dictionary_entries().unwrap_or_default();
 
+        let local_llama = LocalLlamaRuntime::new(runtime_dir.join("llama"));
+        let llama_installed_now = local_llama.is_installed();
+
         let runtime = Arc::new(Self {
             data_dir,
             models_dir,
@@ -196,7 +200,7 @@ impl AppRuntime {
             storage: Mutex::new(storage),
             tinyasr: Mutex::new(None),
             whisper: WhisperRuntime::new(runtime_dir.join("whisper")),
-            local_llama: Mutex::new(LocalLlamaRuntime::new(runtime_dir.join("llama"))),
+            local_llama: Mutex::new(local_llama),
             active_recording: Mutex::new(None),
             active_selected_text: Mutex::new(None),
             pending_review: Mutex::new(None),
@@ -207,6 +211,7 @@ impl AppRuntime {
             last_error: Mutex::new(None),
             download_progress: Mutex::new(HashMap::new()),
             installing_runtime: AtomicBool::new(false),
+            local_ai_runtime_installed: AtomicBool::new(llama_installed_now),
             microphones: Mutex::new(Vec::new()),
             history_cache: Mutex::new(history),
             dictionary_cache: Mutex::new(dictionary),
@@ -378,10 +383,7 @@ impl AppRuntime {
     }
 
     pub fn is_local_ai_runtime_installed(&self) -> bool {
-        self.local_llama
-            .lock()
-            .map(|g| g.is_installed())
-            .unwrap_or(false)
+        self.local_ai_runtime_installed.load(Ordering::Relaxed)
     }
 
     pub fn is_ai_configured(&self, settings: &AppSettings) -> bool {
@@ -974,21 +976,24 @@ impl AppRuntime {
         });
     }
 
-    pub fn delete_model(&self, model: &ModelDescriptor) {
-        if model.engine_kind == STTEngineKind::TinyASR {
-            if let Ok(mut guard) = self.tinyasr.lock() {
-                *guard = None;
+    pub fn delete_model_async(self: &Arc<Self>, model: ModelDescriptor) {
+        let rt = Arc::clone(self);
+        std::thread::spawn(move || {
+            if model.engine_kind == STTEngineKind::TinyASR {
+                if let Ok(mut guard) = rt.tinyasr.lock() {
+                    *guard = None;
+                }
+            } else if model.engine_kind == STTEngineKind::LocalLLM {
+                if let Ok(mut guard) = rt.local_llama.lock() {
+                    guard.stop();
+                }
             }
-        } else if model.engine_kind == STTEngineKind::LocalLLM {
-            if let Ok(mut guard) = self.local_llama.lock() {
-                guard.stop();
+            if let Err(err) = core_delete_model(&rt.models_dir, &model) {
+                rt.set_error(Some(err));
+            } else {
+                rt.refresh_downloaded_models_cache();
             }
-        }
-        if let Err(err) = core_delete_model(&self.models_dir, model) {
-            self.set_error(Some(err));
-        } else {
-            self.refresh_downloaded_models_cache();
-        }
+        });
     }
 
     pub fn install_local_ai_runtime_async(self: &Arc<Self>) {
@@ -1008,6 +1013,7 @@ impl AppRuntime {
                 logger::error(&format!("llama-server install failed: {err}"));
                 rt.set_error(Some(err));
             } else {
+                rt.local_ai_runtime_installed.store(true, Ordering::Relaxed);
                 logger::info("Local llama-server runtime installed");
             }
             rt.request_repaint();
@@ -1114,37 +1120,56 @@ impl AppRuntime {
     }
 
     pub fn copy_to_clipboard(&self, text: &str) {
-        if let Ok(mut cb) = arboard::Clipboard::new() {
-            let _ = cb.set_text(text.to_string());
-        }
+        let owned = text.to_string();
+        std::thread::spawn(move || {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(owned);
+            }
+        });
     }
 
-    pub fn upsert_dictionary(&self, spoken: &str, replacement: &str) {
-        if let Ok(storage) = self.storage.lock() {
-            let _ = storage.upsert_dictionary_entry(spoken, replacement);
-        }
-        self.refresh_storage_caches();
+    pub fn upsert_dictionary(self: &Arc<Self>, spoken: &str, replacement: &str) {
+        let rt = Arc::clone(self);
+        let s = spoken.to_string();
+        let r = replacement.to_string();
+        std::thread::spawn(move || {
+            if let Ok(storage) = rt.storage.lock() {
+                let _ = storage.upsert_dictionary_entry(&s, &r);
+            }
+            rt.refresh_storage_caches();
+        });
     }
 
-    pub fn delete_dictionary(&self, id: &str) {
-        if let Ok(storage) = self.storage.lock() {
-            let _ = storage.delete_dictionary_entry(id);
-        }
-        self.refresh_storage_caches();
+    pub fn delete_dictionary(self: &Arc<Self>, id: &str) {
+        let rt = Arc::clone(self);
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            if let Ok(storage) = rt.storage.lock() {
+                let _ = storage.delete_dictionary_entry(&id);
+            }
+            rt.refresh_storage_caches();
+        });
     }
 
-    pub fn delete_history(&self, id: &str) {
-        if let Ok(storage) = self.storage.lock() {
-            let _ = storage.delete_history_entry(id);
-        }
-        self.refresh_storage_caches();
+    pub fn delete_history(self: &Arc<Self>, id: &str) {
+        let rt = Arc::clone(self);
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            if let Ok(storage) = rt.storage.lock() {
+                let _ = storage.delete_history_entry(&id);
+            }
+            rt.refresh_storage_caches();
+        });
     }
 
-    pub fn clear_history(&self) {
-        if let Ok(storage) = self.storage.lock() {
-            let _ = storage.clear_history();
-        }
-        self.refresh_storage_caches();
+    pub fn clear_history(self: &Arc<Self>) {
+        let rt = Arc::clone(self);
+        std::thread::spawn(move || {
+            if let Ok(storage) = rt.storage.lock() {
+                let _ = storage.clear_history();
+            }
+            rt.refresh_storage_caches();
+        });
     }
 
     pub fn shutdown(&self) {

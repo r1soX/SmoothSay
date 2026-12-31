@@ -80,12 +80,15 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                             Some("icons/folder.svg"),
                             t("Выбрать файл…", "Choose File…"),
                             move |_, _, _| {
-                                if let Some(path) = rfd::FileDialog::new()
-                                    .add_filter("Audio / Video", &["wav", "mp3", "m4a", "mp4", "ogg", "flac"])
-                                    .pick_file()
-                                {
-                                    rt_pick.transcribe_file_async(path);
-                                }
+                                let rt = Arc::clone(&rt_pick);
+                                std::thread::spawn(move || {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .add_filter("Audio / Video", &["wav", "mp3", "m4a", "mp4", "ogg", "flac"])
+                                        .pick_file()
+                                    {
+                                        rt.transcribe_file_async(path);
+                                    }
+                                });
                             },
                         )
                         .into_any_element()
@@ -362,11 +365,15 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                             Some("icons/folder.svg"),
                             t("Выбрать папку…", "Choose Folder…"),
                             move |_, _, _| {
-                                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                                    let mut next = s_p.clone();
-                                    next.watch_folder_path = dir.to_string_lossy().to_string();
-                                    rt_p.save_settings(next);
-                                }
+                                let rt = Arc::clone(&rt_p);
+                                let s = s_p.clone();
+                                std::thread::spawn(move || {
+                                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                        let mut next = s;
+                                        next.watch_folder_path = dir.to_string_lossy().to_string();
+                                        rt.save_settings(next);
+                                    }
+                                });
                             },
                         ),
                     ))

@@ -16,6 +16,7 @@ cpal = "0.15"
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rfd = "0.15"
 serde = { version = "1.0", features = ["derive"] }
@@ -28,6 +29,7 @@ zip = { version = "2.2", default-features = false, features = ["deflate"] }
 tray-icon = "0.19"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_System_DataExchange",
     "Win32_System_Threading",

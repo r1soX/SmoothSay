@@ -69,10 +69,13 @@ impl SmoothSayView {
     pub fn new(runtime: Arc<AppRuntime>, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
 
-        // Lightweight background refresh ticker (60ms when active/previewing, 160ms when idle)
+        // Smooth background refresh ticker: 12ms (~83 FPS) when HUD live preview is visible, 60ms otherwise.
         cx.spawn(async move |this, cx| loop {
+            let fast = this
+                .read_with(cx, |v, _| v.active_tab == MainTab::Settings && v.settings_subtab == 2)
+                .unwrap_or(false);
             cx.background_executor()
-                .timer(Duration::from_millis(75))
+                .timer(Duration::from_millis(if fast { 12 } else { 60 }))
                 .await;
             let ok = this
                 .update(cx, |view, cx| {
@@ -174,6 +177,13 @@ impl SmoothSayView {
         };
 
         let rt = Arc::clone(&self.runtime);
+        let radius_logical = if is_review {
+            16.0f32
+        } else if hud.voice_edit && phase == HudPhase::Recording {
+            20.0
+        } else {
+            h * 0.5
+        };
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 Point { x, y },
@@ -188,7 +198,22 @@ impl SmoothSayView {
             ..Default::default()
         };
 
-        let open_task = cx.open_window(opts, |_, cx| cx.new(|cx| HudWindowView::new(rt, cx)));
+        let open_task = cx.open_window(opts, move |win, cx| {
+            // Cut a true macOS oval/pill Win32 window region (zero ghost rectangle!)
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(wh) = HasWindowHandle::window_handle(win) {
+                if let RawWindowHandle::Win32(h) = wh.as_raw() {
+                    let scale = win.scale_factor();
+                    crate::platform::apply_pill_window_region(
+                        h.hwnd.get(),
+                        (w * scale).round() as i32,
+                        (h * scale).round() as i32,
+                        (radius_logical * scale).round() as i32,
+                    );
+                }
+            }
+            cx.new(|cx| HudWindowView::new(rt, cx))
+        });
         cx.spawn(async move |this, cx| {
             if let Ok(handle) = open_task.await {
                 let _ = this.update(cx, |view, _| {

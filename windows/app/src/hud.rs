@@ -6,25 +6,37 @@ use gpui::{
     div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, IntoElement, Render, Window,
 };
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct HudWindowView {
     runtime: Arc<AppRuntime>,
+    smoothed_level: f32,
+    anim_start: Instant,
 }
 
 impl HudWindowView {
     pub fn new(runtime: Arc<AppRuntime>, cx: &mut Context<Self>) -> Self {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
-                .timer(Duration::from_millis(33))
+                .timer(Duration::from_millis(8))
                 .await;
-            let ok = this.update(cx, |_, cx| cx.notify()).is_ok();
+            let ok = this
+                .update(cx, |view, cx| {
+                    let target = view.runtime.audio_level();
+                    view.smoothed_level += (target - view.smoothed_level) * 0.24;
+                    cx.notify();
+                })
+                .is_ok();
             if !ok {
                 break;
             }
         })
         .detach();
-        Self { runtime }
+        Self {
+            runtime,
+            smoothed_level: 0.0,
+            anim_start: Instant::now(),
+        }
     }
 }
 
@@ -32,14 +44,15 @@ impl Render for HudWindowView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let hud = self.runtime.hud.lock().map(|g| g.clone()).unwrap_or_default();
         let settings = self.runtime.settings_snapshot();
-        let level = self.runtime.audio_level();
+        let phase = self.anim_start.elapsed().as_secs_f32();
 
         let capsule = render_hud_capsule(
             &hud,
             &settings.hud_animation,
             settings.show_recording_timer,
             settings.ui_language == "ru",
-            level,
+            self.smoothed_level,
+            phase,
             Some(Arc::clone(&self.runtime)),
             true,
         );
@@ -48,25 +61,34 @@ impl Render for HudWindowView {
     }
 }
 
-/// Renders the macOS frosted-glass HUD capsule (used both in the real floating HUD and Settings live preview!).
+/// Renders the macOS oval/pill HUD capsule (used both in the real floating HUD and Settings live preview!).
+#[allow(clippy::too_many_arguments)]
 pub fn render_hud_capsule(
     hud: &HudVisualState,
     animation: &str,
     show_timer: bool,
     is_ru: bool,
     level: f32,
+    phase: f32,
     runtime: Option<Arc<AppRuntime>>,
     fill_window: bool,
 ) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
     let is_review = hud.phase == HudPhase::Review;
+    let pill_radius = if is_review {
+        16.0
+    } else if hud.voice_edit && hud.phase == HudPhase::Recording {
+        20.0
+    } else {
+        22.0
+    };
 
     let mut capsule = div()
         .bg(rgb(0x111116))
         .border_1()
-        .border_color(rgba(0xFFFFFF26))
-        .rounded(px(if fill_window { 10.0 } else if is_review { 16.0 } else { 24.0 }))
-        .px(px(if is_review { 14.0 } else { 14.0 }))
+        .border_color(rgba(0xFFFFFF2A))
+        .rounded(px(pill_radius))
+        .px(px(14.0))
         .py(px(if is_review { 11.0 } else { 8.0 }))
         .flex()
         .flex_col()
@@ -134,7 +156,7 @@ pub fn render_hud_capsule(
                 .items_center()
                 .gap(px(10.0))
                 .child(div().w(px(8.0)).h(px(8.0)).rounded(px(99.0)).bg(rgb(DANGER)))
-                .child(render_voice_animation(animation, level));
+                .child(render_voice_animation(animation, level, phase));
 
             if show_timer {
                 let secs = hud.started_at.map(|s| s.elapsed().as_secs()).unwrap_or(0);
@@ -393,14 +415,15 @@ fn hud_keycap(label: &'static str, on_light: bool) -> Div {
         .child(label)
 }
 
-pub fn render_voice_animation(style: &str, level: f32) -> Div {
+pub fn render_voice_animation(style: &str, level: f32, phase: f32) -> Div {
     let lv = level.clamp(0.0, 1.0);
     let container = div().h(px(22.0)).flex().items_center().justify_center();
 
     match style {
         "voiceOrb" => {
-            let core = 10.0 + lv * 8.0;
-            let halo = core + 6.0;
+            let breathe = 0.5 * (phase * 5.0).sin();
+            let core = 9.5 + lv * 8.0 + breathe * 0.8;
+            let halo = core + 5.5 + lv * 2.5;
             container.w(px(32.0)).child(
                 div()
                     .w(px(halo))
@@ -416,8 +439,9 @@ pub fn render_voice_animation(style: &str, level: f32) -> Div {
         "pulseDots" => {
             let weights = [0.65f32, 1.0, 0.88, 0.6];
             let mut row = container.gap(px(5.0));
-            for w in weights {
-                let d = 5.0 + lv * w * 4.5;
+            for (i, w) in weights.iter().enumerate() {
+                let wave = ((phase * 7.0 - i as f32 * 0.7).sin() * 0.5 + 0.5) * (0.25 + lv * 0.75);
+                let d = 4.8 + wave * *w * 5.2;
                 row = row.child(
                     div()
                         .w(px(d))
@@ -429,10 +453,11 @@ pub fn render_voice_animation(style: &str, level: f32) -> Div {
             row
         }
         "fluidWave" => {
-            let weights = [0.25f32, 0.55, 0.85, 1.0, 0.9, 1.0, 0.85, 0.55, 0.25];
+            let weights = [0.28f32, 0.58, 0.85, 1.0, 0.92, 1.0, 0.85, 0.58, 0.28];
             let mut row = container.gap(px(2.5));
-            for w in weights {
-                let h = 3.5 + lv * w * 16.5;
+            for (i, w) in weights.iter().enumerate() {
+                let ripple = (phase * 9.0 + i as f32 * 0.65).sin() * 0.35 + 0.65;
+                let h = 3.5 + lv * *w * ripple * 17.0;
                 row = row.child(
                     div()
                         .w(px(2.5))
@@ -447,7 +472,8 @@ pub fn render_voice_animation(style: &str, level: f32) -> Div {
             let weights = [0.42f32, 0.68, 0.92, 1.0, 0.88, 0.64, 0.45];
             let mut row = container.gap(px(3.0));
             for (idx, w) in weights.iter().enumerate() {
-                let h = 4.0 + lv * *w * 17.0;
+                let ripple = (phase * 10.5 + idx as f32 * 0.9).sin() * 0.28 + 0.72;
+                let h = 4.0 + lv * *w * ripple * 17.5;
                 row = row.child(
                     div()
                         .w(px(3.0))
@@ -461,8 +487,9 @@ pub fn render_voice_animation(style: &str, level: f32) -> Div {
         _ => {
             let weights = [0.55f32, 0.85, 1.0, 0.82, 0.58];
             let mut row = container.gap(px(3.5));
-            for w in weights {
-                let h = 4.0 + lv * w * 17.0;
+            for (i, w) in weights.iter().enumerate() {
+                let ripple = (phase * 9.5 + i as f32 * 0.85).sin() * 0.25 + 0.75;
+                let h = 4.0 + lv * *w * ripple * 17.5;
                 row = row.child(
                     div()
                         .w(px(3.5))

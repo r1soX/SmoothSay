@@ -5508,6 +5508,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "raw-window-handle",
  "reqwest",
  "rfd",
  "serde",

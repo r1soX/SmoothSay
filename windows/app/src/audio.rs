@@ -72,7 +72,7 @@ impl ActiveRecording {
         let latest_level = Arc::new(AtomicU32::new(0.0f32.to_bits()));
         let stop_flag = Arc::new(AtomicBool::new(false));
 
-        // Dedicated 18 FPS HUD level emitter thread so the real-time WASAPI audio callback NEVER does IPC!
+        // Dedicated ~60 Hz HUD level emitter thread so the real-time WASAPI audio callback NEVER blocks!
         {
             let level_reader = Arc::clone(&latest_level);
             let stop_reader = Arc::clone(&stop_flag);
@@ -81,7 +81,7 @@ impl ActiveRecording {
                 while !stop_reader.load(Ordering::Relaxed) {
                     let lv = f32::from_bits(level_reader.load(Ordering::Relaxed));
                     cb(lv);
-                    std::thread::sleep(Duration::from_millis(55));
+                    std::thread::sleep(Duration::from_millis(16));
                 }
             });
         }
