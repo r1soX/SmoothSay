@@ -1,11 +1,15 @@
 use crate::audio::{list_input_devices, ActiveRecording};
 use crate::platform::{open_folder_in_explorer, set_hotkey_trigger};
+use crate::sounds::{play_start_sound, play_stop_sound};
 use crate::AppState;
 use serde::Serialize;
 use smoothsay_core::ai::{polish_text, run_meeting_template, AIConfig};
 use smoothsay_core::audio_decode::decode_to_16khz_mono;
-use smoothsay_core::domain::{DictationHistoryEntry, DictionaryEntry, TranscriptSegment};
-use smoothsay_core::downloader::{delete_model as core_delete_model, download_model as core_download_model, is_model_downloaded, model_local_path};
+use smoothsay_core::domain::{DictationHistoryEntry, DictionaryEntry, STTEngineKind, TranscriptSegment};
+use smoothsay_core::downloader::{
+    delete_model as core_delete_model, download_model as core_download_model, is_model_downloaded,
+    model_local_path,
+};
 use smoothsay_core::exporter::{export_srt, export_vtt};
 use smoothsay_core::models::{default_llm_catalog, default_stt_catalog, ModelDescriptor};
 use smoothsay_core::prompts::MeetingAITemplate;
@@ -13,8 +17,8 @@ use smoothsay_core::settings::AppSettings;
 use smoothsay_core::snippets::expand_snippets;
 use smoothsay_core::stt::{TinyASREngine, TranscriptResult};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State};
 
 #[derive(Debug, Serialize)]
 pub struct AppSnapshot {
@@ -25,6 +29,8 @@ pub struct AppSnapshot {
     pub llm_models: Vec<ModelDescriptor>,
     pub downloaded_model_ids: Vec<String>,
     pub total_storage_mb: u32,
+    pub local_ai_runtime_installed: bool,
+    pub whisper_runtime_installed: bool,
     pub microphones: Vec<String>,
     pub dictionary: Vec<DictionaryEntry>,
     pub history: Vec<DictationHistoryEntry>,
@@ -35,6 +41,14 @@ pub struct AppSnapshot {
 struct DownloadProgressPayload {
     model_id: String,
     progress: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct HudStatePayload {
+    state: String,
+    animation: String,
+    show_timer: bool,
+    engine: String,
 }
 
 #[tauri::command]
@@ -52,6 +66,12 @@ pub fn get_app_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Strin
         }
     }
 
+    let local_ai_runtime_installed = state
+        .local_llama
+        .lock()
+        .map(|g| g.is_installed())
+        .unwrap_or(false);
+    let whisper_runtime_installed = state.whisper.is_installed();
     let storage = state.storage.lock().map_err(|e| e.to_string())?;
     let dictionary = storage.list_dictionary_entries().unwrap_or_default();
     let history = storage.list_history(200).unwrap_or_default();
@@ -65,6 +85,8 @@ pub fn get_app_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Strin
         llm_models,
         downloaded_model_ids,
         total_storage_mb,
+        local_ai_runtime_installed,
+        whisper_runtime_installed,
         microphones: list_input_devices(),
         dictionary,
         history,
@@ -74,10 +96,24 @@ pub fn get_app_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Strin
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<(), String> {
-    set_hotkey_trigger(&settings.hotkey_trigger);
+    set_hotkey_trigger(&settings.hotkey_trigger, settings.hotkey_vk);
     settings.save(&state.settings_path)?;
     let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
+    let switched_stt = guard.selected_model_id != settings.selected_model_id;
+    let switched_llm = guard.selected_llm_model_id != settings.selected_llm_model_id;
     *guard = settings;
+    drop(guard);
+
+    if switched_stt {
+        if let Ok(mut tiny) = state.tinyasr.lock() {
+            *tiny = None;
+        }
+    }
+    if switched_llm {
+        if let Ok(mut llama) = state.local_llama.lock() {
+            llama.stop();
+        }
+    }
     Ok(())
 }
 
@@ -125,17 +161,78 @@ pub fn delete_model(state: State<'_, AppState>, model_id: String) -> Result<(), 
         .find(|m| m.id == model_id)
         .ok_or_else(|| format!("Unknown model: {model_id}"))?;
 
-    if model_id.starts_with("tinyasr") {
+    if model.engine_kind == STTEngineKind::TinyASR {
         if let Ok(mut guard) = state.tinyasr.lock() {
             *guard = None;
+        }
+    } else if model.engine_kind == STTEngineKind::LocalLLM {
+        if let Ok(mut guard) = state.local_llama.lock() {
+            guard.stop();
         }
     }
     core_delete_model(&state.models_dir, &model)
 }
 
 #[tauri::command]
+pub async fn install_local_ai_runtime(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let guard = state.local_llama.lock().map_err(|e| e.to_string())?;
+        guard.install_windows_runtime().map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn reveal_models_folder(state: State<'_, AppState>) -> Result<(), String> {
     open_folder_in_explorer(&state.models_dir)
+}
+
+fn show_hud(app: &AppHandle, state_label: &str, settings: &AppSettings) {
+    let _ = app.emit(
+        "hud-state",
+        HudStatePayload {
+            state: state_label.to_string(),
+            animation: settings.hud_animation.clone(),
+            show_timer: settings.show_recording_timer,
+            engine: settings.selected_model_id.clone(),
+        },
+    );
+    if let Some(hud) = app.get_webview_window("hud") {
+        if let Ok(Some(monitor)) = hud.primary_monitor() {
+            let size = monitor.size();
+            let hud_w = 320i32;
+            let hud_h = 72i32;
+            let x = (size.width as i32 - hud_w) / 2;
+            let y = if settings.hud_position == "bottom" {
+                size.height as i32 - hud_h - 68
+            } else {
+                36
+            };
+            let _ = hud.set_position(PhysicalPosition::new(x, y));
+        }
+        let _ = hud.show();
+    }
+}
+
+fn hide_hud(app: &AppHandle) {
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+    }
+}
+
+#[tauri::command]
+pub fn preview_hud(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    show_hud(&app, "recording", &settings);
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        hide_hud(&app_clone);
+    });
+    Ok(())
 }
 
 pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
@@ -150,11 +247,20 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
     }
     let rec = ActiveRecording::start(settings.selected_microphone.as_deref())?;
     *rec_guard = Some(rec);
+    drop(rec_guard);
+
+    if settings.recording_sounds {
+        play_start_sound();
+    }
+    show_hud(app, "recording", &settings);
     let _ = app.emit("dictation-state", "recording");
     Ok(())
 }
 
-pub fn finish_dictation_internal(app: &AppHandle, inject_to_active_app: bool) -> Result<DictationHistoryEntry, String> {
+pub fn finish_dictation_internal(
+    app: &AppHandle,
+    inject_to_active_app: bool,
+) -> Result<DictationHistoryEntry, String> {
     let state = app.state::<AppState>();
     let recording = {
         let mut rec_guard = state.active_recording.lock().map_err(|e| e.to_string())?;
@@ -163,9 +269,14 @@ pub fn finish_dictation_internal(app: &AppHandle, inject_to_active_app: bool) ->
             .ok_or_else(|| "No active recording.".to_string())?
     };
 
-    let _ = app.emit("dictation-state", "transcribing");
-    let samples = recording.stop();
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    if settings.recording_sounds {
+        play_stop_sound();
+    }
+    show_hud(app, "transcribing", &settings);
+    let _ = app.emit("dictation-state", "transcribing");
+
+    let samples = recording.stop();
     let dictionary = state
         .storage
         .lock()
@@ -173,20 +284,32 @@ pub fn finish_dictation_internal(app: &AppHandle, inject_to_active_app: bool) ->
         .list_dictionary_entries()
         .unwrap_or_default();
 
-    let result = transcribe_pcm_with_tinyasr(&state, &samples, &settings.speech_language, &dictionary)?;
+    let result = match transcribe_with_active_engine(&state, &samples, &settings, &dictionary) {
+        Ok(res) => res,
+        Err(err) => {
+            hide_hud(app);
+            let _ = app.emit("dictation-state", "idle");
+            return Err(err);
+        }
+    };
+
     let expanded = expand_snippets(&result.text, &dictionary);
     let mut final_text = expanded.clone();
     let mut used_ai = false;
 
-    if let Some(ai_cfg) = build_ai_config(&settings) {
+    if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
         let category = state.platform.active_app_category();
-        if let Ok(polished) = polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode) {
+        if let Ok(polished) =
+            polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode)
+        {
             if !polished.trim().is_empty() {
                 final_text = polished;
                 used_ai = true;
             }
         }
     }
+
+    hide_hud(app);
 
     if inject_to_active_app && !final_text.trim().is_empty() {
         let _ = state.platform.inject_text(&final_text);
@@ -217,52 +340,92 @@ pub fn finish_dictation_internal(app: &AppHandle, inject_to_active_app: bool) ->
     Ok(entry)
 }
 
-fn transcribe_pcm_with_tinyasr(
+/// Routes transcription to whichever STT model (`TinyASR` or `Whisper`) the user selected!
+fn transcribe_with_active_engine(
     state: &AppState,
     samples_16k: &[f32],
-    speech_language: &str,
+    settings: &AppSettings,
     dictionary: &[DictionaryEntry],
 ) -> Result<TranscriptResult, String> {
-    let tiny = default_stt_catalog()
-        .into_iter()
-        .find(|m| m.id == "tinyasr-en-ru-uk")
-        .ok_or_else(|| "TinyASR descriptor missing.".to_string())?;
-    if !is_model_downloaded(&state.models_dir, &tiny) {
-        return Err("Download TinyASR Ultra-Fast (38 MB) in Models & AI first.".into());
-    }
-    let bundle_dir = model_local_path(&state.models_dir, &tiny);
+    let catalog = default_stt_catalog();
+    let active = catalog
+        .iter()
+        .find(|m| m.id == settings.selected_model_id && is_model_downloaded(&state.models_dir, m))
+        .or_else(|| catalog.iter().find(|m| is_model_downloaded(&state.models_dir, m)))
+        .ok_or_else(|| "Download TinyASR or a Whisper model in Models & AI first.".to_string())?;
 
-    let mut engine_guard = state.tinyasr.lock().map_err(|e| e.to_string())?;
-    let needs_load = engine_guard
-        .as_ref()
-        .map(|e| e.bundle_dir() != bundle_dir.as_path())
-        .unwrap_or(true);
-    if needs_load {
-        *engine_guard = Some(TinyASREngine::load_bundle(&bundle_dir)?);
-    }
-    let engine = engine_guard.as_ref().ok_or_else(|| "TinyASR not loaded.".to_string())?;
-    let phrases: Vec<String> = dictionary.iter().map(|d| d.replacement.clone()).collect();
-    let hint = if speech_language.eq_ignore_ascii_case("auto") {
+    let hint = if settings.speech_language.eq_ignore_ascii_case("auto") {
         None
     } else {
-        Some(speech_language)
+        Some(settings.speech_language.as_str())
     };
-    engine.transcribe(samples_16k, hint, &phrases)
+
+    match active.engine_kind {
+        STTEngineKind::TinyASR => {
+            let bundle_dir = model_local_path(&state.models_dir, active);
+            let mut engine_guard = state.tinyasr.lock().map_err(|e| e.to_string())?;
+            let needs_load = engine_guard
+                .as_ref()
+                .map(|e| e.bundle_dir() != bundle_dir.as_path())
+                .unwrap_or(true);
+            if needs_load {
+                *engine_guard = Some(TinyASREngine::load_bundle(&bundle_dir)?);
+            }
+            let engine = engine_guard.as_ref().ok_or_else(|| "TinyASR not loaded.".to_string())?;
+            let phrases: Vec<String> = dictionary.iter().map(|d| d.replacement.clone()).collect();
+            engine.transcribe(samples_16k, hint, &phrases)
+        }
+        STTEngineKind::Whisper => {
+            // Unload TinyASR from RAM when switching to Whisper
+            if let Ok(mut guard) = state.tinyasr.lock() {
+                *guard = None;
+            }
+            let model_path = model_local_path(&state.models_dir, active);
+            let prompt = if dictionary.is_empty() {
+                None
+            } else {
+                Some(
+                    dictionary
+                        .iter()
+                        .map(|d| d.replacement.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            };
+            state
+                .whisper
+                .transcribe(&model_path, samples_16k, hint, prompt.as_deref())
+        }
+        STTEngineKind::LocalLLM => Err("Selected model is not a speech recognition model.".into()),
+    }
 }
 
-fn build_ai_config(settings: &AppSettings) -> Option<AIConfig> {
+fn resolve_ai_config(state: &AppState, settings: &AppSettings) -> Result<Option<AIConfig>, String> {
     match settings.ai_provider.as_str() {
-        "ollama" => Some(AIConfig {
+        "localLlama" => {
+            let catalog = default_llm_catalog();
+            let model = catalog
+                .iter()
+                .find(|m| m.id == settings.selected_llm_model_id && is_model_downloaded(&state.models_dir, m))
+                .or_else(|| catalog.iter().find(|m| is_model_downloaded(&state.models_dir, m)));
+            let Some(model) = model else {
+                return Ok(None);
+            };
+            let path = model_local_path(&state.models_dir, model);
+            let mut llama = state.local_llama.lock().map_err(|e| e.to_string())?;
+            Ok(Some(llama.ensure_running(&path)?))
+        }
+        "ollama" => Ok(Some(AIConfig {
             base_url: settings.ollama_base_url.clone(),
             model: settings.ollama_model.clone(),
             api_key: None,
-        }),
-        "openai" => Some(AIConfig {
+        })),
+        "openai" => Ok(Some(AIConfig {
             base_url: settings.openai_base_url.clone(),
             model: settings.openai_model.clone(),
             api_key: Some(settings.openai_api_key.clone()),
-        }),
-        _ => None,
+        })),
+        _ => Ok(None),
     }
 }
 
@@ -293,7 +456,7 @@ pub async fn transcribe_audio_file(app: AppHandle, file_path: String) -> Result<
             .list_dictionary_entries()
             .unwrap_or_default();
         let pcm = decode_to_16khz_mono(Path::new(&file_path))?;
-        transcribe_pcm_with_tinyasr(&state, &pcm, &settings.speech_language, &dictionary)
+        transcribe_with_active_engine(&state, &pcm, &settings, &dictionary)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -308,8 +471,8 @@ pub async fn run_ai_template(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-        let cfg = build_ai_config(&settings)
-            .ok_or_else(|| "Enable Ollama or OpenAI-compatible AI in Settings → AI & Translation first.".to_string())?;
+        let cfg = resolve_ai_config(&state, &settings)?
+            .ok_or_else(|| "Download a Qwen2.5 model in Models & AI (or configure AI in Settings) first.".to_string())?;
         let tpl = match template.as_str() {
             "actionItems" => MeetingAITemplate::ActionItems,
             "followUpEmail" => MeetingAITemplate::FollowUpEmail,

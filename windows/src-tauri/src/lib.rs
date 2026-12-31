@@ -1,9 +1,14 @@
 mod audio;
 mod commands;
+mod local_llm;
 mod platform;
+mod sounds;
+mod whisper;
 
 use crate::audio::ActiveRecording;
+use crate::local_llm::LocalLlamaRuntime;
 use crate::platform::HotkeyEvent;
+use crate::whisper::WhisperRuntime;
 use smoothsay_core::settings::AppSettings;
 use smoothsay_core::storage::Storage;
 use smoothsay_core::stt::TinyASREngine;
@@ -17,6 +22,8 @@ pub struct AppState {
     pub settings_path: PathBuf,
     pub models_dir: PathBuf,
     pub tinyasr: Mutex<Option<TinyASREngine>>,
+    pub whisper: WhisperRuntime,
+    pub local_llama: Mutex<LocalLlamaRuntime>,
     pub active_recording: Mutex<Option<ActiveRecording>>,
     pub platform: Box<dyn smoothsay_core::platform::PlatformAdapter>,
 }
@@ -32,10 +39,13 @@ pub fn run() {
                 .unwrap_or_else(|_| std::env::temp_dir().join("SmoothSay"));
             let _ = std::fs::create_dir_all(&data_dir);
             let models_dir = data_dir.join("Models");
+            let runtime_dir = data_dir.join("Runtime");
             let _ = std::fs::create_dir_all(&models_dir);
+            let _ = std::fs::create_dir_all(&runtime_dir);
+
             let settings_path = data_dir.join("settings.json");
             let settings = AppSettings::load(&settings_path);
-            platform::set_hotkey_trigger(&settings.hotkey_trigger);
+            platform::set_hotkey_trigger(&settings.hotkey_trigger, settings.hotkey_vk);
 
             let db_path = data_dir.join("smoothsay.sqlite3");
             let storage = Storage::open_file(&db_path)
@@ -47,6 +57,8 @@ pub fn run() {
                 settings_path,
                 models_dir,
                 tinyasr: Mutex::new(None),
+                whisper: WhisperRuntime::new(runtime_dir.join("whisper")),
+                local_llama: Mutex::new(LocalLlamaRuntime::new(runtime_dir.join("llama"))),
                 active_recording: Mutex::new(None),
                 platform: platform::default_platform_adapter(),
             });
@@ -73,7 +85,9 @@ pub fn run() {
             commands::list_microphones,
             commands::download_model,
             commands::delete_model,
+            commands::install_local_ai_runtime,
             commands::reveal_models_folder,
+            commands::preview_hud,
             commands::start_recording,
             commands::stop_recording_and_transcribe,
             commands::transcribe_audio_file,

@@ -35,10 +35,11 @@ mod win32 {
     static KEY_IS_DOWN: AtomicBool = AtomicBool::new(false);
     static HOTKEY_CALLBACK: OnceLock<Arc<dyn Fn(HotkeyEvent) + Send + Sync>> = OnceLock::new();
 
-    pub fn set_hotkey_trigger_vk(trigger: &str) {
+    pub fn set_hotkey_trigger_vk(trigger: &str, custom_vk: u32) {
         let vk = match trigger {
             "leftAlt" => VK_LMENU.0 as u32,
             "f9" => VK_F9.0 as u32,
+            "custom" if custom_vk > 0 => custom_vk,
             _ => VK_RMENU.0 as u32,
         };
         TARGET_VK.store(vk, Ordering::SeqCst);
@@ -188,7 +189,7 @@ mod win32 {
 mod stub {
     use super::*;
 
-    pub fn set_hotkey_trigger_vk(_trigger: &str) {}
+    pub fn set_hotkey_trigger_vk(_trigger: &str, _custom_vk: u32) {}
     pub fn start_global_hotkey_listener(_on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {}
 
     pub struct StubPlatformAdapter;
@@ -215,11 +216,11 @@ mod stub {
     }
 }
 
-pub fn set_hotkey_trigger(trigger: &str) {
+pub fn set_hotkey_trigger(trigger: &str, custom_vk: u32) {
     #[cfg(target_os = "windows")]
-    win32::set_hotkey_trigger_vk(trigger);
+    win32::set_hotkey_trigger_vk(trigger, custom_vk);
     #[cfg(not(target_os = "windows"))]
-    stub::set_hotkey_trigger_vk(trigger);
+    stub::set_hotkey_trigger_vk(trigger, custom_vk);
 }
 
 pub fn start_hotkey_listener(on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {

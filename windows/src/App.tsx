@@ -13,6 +13,7 @@ import {
   deleteModel,
   downloadModel,
   fetchAppSnapshot,
+  installLocalAIRuntime,
   listMicrophones,
   onDictationCompleted,
   onDictationState,
@@ -35,6 +36,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [dictationState, setDictationState] = useState("idle");
   const [progressByModel, setProgressByModel] = useState<Record<string, number>>({});
+  const [installingRuntime, setInstallingRuntime] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -104,6 +106,19 @@ export function App() {
         delete next[modelId];
         return next;
       });
+    }
+  }
+
+  async function handleInstallRuntime() {
+    setError(null);
+    setInstallingRuntime(true);
+    try {
+      await installLocalAIRuntime();
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setInstallingRuntime(false);
     }
   }
 
@@ -223,11 +238,16 @@ export function App() {
         <ModelsView
           snapshot={snapshot}
           progressByModel={progressByModel}
+          installingRuntime={installingRuntime}
           error={error}
           t={t}
           onDownload={handleDownload}
-          onSelect={(selected_model_id) => handleUpdateSettings({ ...snapshot.settings, selected_model_id })}
+          onSelectSTT={(selected_model_id) => handleUpdateSettings({ ...snapshot.settings, selected_model_id })}
+          onSelectLLM={(selected_llm_model_id) =>
+            handleUpdateSettings({ ...snapshot.settings, selected_llm_model_id, ai_provider: "localLlama" })
+          }
           onDelete={handleDeleteModel}
+          onInstallRuntime={handleInstallRuntime}
         />
       )}
 
@@ -235,12 +255,14 @@ export function App() {
         <SettingsView
           settings={snapshot.settings}
           microphones={snapshot.microphones}
+          localAIRuntimeInstalled={snapshot.local_ai_runtime_installed}
           t={t}
           onUpdate={handleUpdateSettings}
           onRefreshMics={async () => {
             const mics = await listMicrophones();
             setSnapshot((prev) => (prev ? { ...prev, microphones: mics } : prev));
           }}
+          onOpenModels={() => setTab("models")}
         />
       )}
 

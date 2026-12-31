@@ -1,21 +1,90 @@
-import { useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { AppSettings } from "../lib/tauri";
+import { useEffect, useState } from "react";
+import { Eye, Keyboard, RefreshCw } from "lucide-react";
+import { AppSettings, previewHud } from "../lib/tauri";
+import { HUDCapsule } from "../components/HUDCapsule";
 
 type SubTab = "dictation" | "ai" | "hud" | "general";
 
 interface Props {
   settings: AppSettings;
   microphones: string[];
+  localAIRuntimeInstalled: boolean;
   t: (ru: string, en: string) => string;
   onUpdate: (next: AppSettings) => void;
   onRefreshMics: () => void;
+  onOpenModels: () => void;
 }
 
-export function SettingsView({ settings, microphones, t, onUpdate, onRefreshMics }: Props) {
+/** Maps a browser KeyboardEvent to a Windows Virtual-Key code (`VK_*`) + human-readable label. */
+function mapKeyboardEventToWinVK(e: KeyboardEvent): { vk: number; label: string } | null {
+  const code = e.code;
+  if (code === "AltRight") return { vk: 0xa5, label: "Right Alt" };
+  if (code === "AltLeft") return { vk: 0xa4, label: "Left Alt" };
+  if (code === "ControlRight") return { vk: 0xa3, label: "Right Ctrl" };
+  if (code === "ControlLeft") return { vk: 0xa2, label: "Left Ctrl" };
+  if (code === "ShiftRight") return { vk: 0xa1, label: "Right Shift" };
+  if (code === "ShiftLeft") return { vk: 0xa0, label: "Left Shift" };
+  if (code === "CapsLock") return { vk: 0x14, label: "Caps Lock" };
+  if (code === "Insert") return { vk: 0x2d, label: "Insert" };
+  if (code === "Pause") return { vk: 0x13, label: "Pause" };
+  if (code === "ScrollLock") return { vk: 0x91, label: "Scroll Lock" };
+  if (code === "Backquote") return { vk: 0xc0, label: "` / ~" };
+  const fMatch = /^F([1-9]|1[0-2])$/.exec(code);
+  if (fMatch) {
+    const n = Number(fMatch[1]);
+    return { vk: 0x6f + n, label: `F${n}` };
+  }
+  if (e.keyCode >= 0x20 && e.keyCode <= 0xde) {
+    return { vk: e.keyCode, label: e.key.length === 1 ? e.key.toUpperCase() : code };
+  }
+  return null;
+}
+
+export function SettingsView({
+  settings,
+  microphones,
+  localAIRuntimeInstalled,
+  t,
+  onUpdate,
+  onRefreshMics,
+  onOpenModels,
+}: Props) {
   const [subTab, setSubTab] = useState<SubTab>("dictation");
+  const [isRecordingKey, setIsRecordingKey] = useState(false);
 
   const patch = (partial: Partial<AppSettings>) => onUpdate({ ...settings, ...partial });
+
+  useEffect(() => {
+    if (!isRecordingKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        setIsRecordingKey(false);
+        return;
+      }
+      const mapped = mapKeyboardEventToWinVK(e);
+      if (mapped) {
+        patch({
+          hotkey_trigger: "custom",
+          hotkey_vk: mapped.vk,
+          hotkey_label: mapped.label,
+        });
+        setIsRecordingKey(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
+
+  const displayHotkey =
+    settings.hotkey_trigger === "custom" && settings.hotkey_label
+      ? settings.hotkey_label
+      : settings.hotkey_trigger === "leftAlt"
+      ? "Left Alt"
+      : settings.hotkey_trigger === "f9"
+      ? "F9"
+      : "Right Alt";
 
   return (
     <div className="detail-scroll">
@@ -42,26 +111,48 @@ export function SettingsView({ settings, microphones, t, onUpdate, onRefreshMics
           <div className="surface-card vstack">
             <div className="section-header" style={{ marginBottom: 0 }}>
               <h3>{t("Клавиша диктовки", "Dictation Hotkey")}</h3>
-              <span className="keycap">
-                {settings.hotkey_trigger === "leftAlt"
-                  ? "Left Alt"
-                  : settings.hotkey_trigger === "f9"
-                  ? "F9"
-                  : "Right Alt"}
-              </span>
+              <span className="keycap">{displayHotkey}</span>
             </div>
+
             <div className="hstack">
-              <span className="muted" style={{ minWidth: 140 }}>{t("Клавиша (удержание)", "Hold Trigger")}</span>
+              <span className="muted" style={{ minWidth: 140 }}>{t("Быстрый выбор", "Preset")}</span>
               <select
                 className="select"
                 style={{ flex: 1 }}
                 value={settings.hotkey_trigger}
-                onChange={(e) => patch({ hotkey_trigger: e.target.value })}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "rightAlt") patch({ hotkey_trigger: v, hotkey_vk: 0xa5, hotkey_label: "Right Alt" });
+                  else if (v === "leftAlt") patch({ hotkey_trigger: v, hotkey_vk: 0xa4, hotkey_label: "Left Alt" });
+                  else if (v === "f9") patch({ hotkey_trigger: v, hotkey_vk: 0x78, hotkey_label: "F9" });
+                  else setIsRecordingKey(true);
+                }}
               >
                 <option value="rightAlt">{t("Правый Alt — по умолчанию", "Right Alt — Default")}</option>
                 <option value="leftAlt">{t("Левый Alt", "Left Alt")}</option>
                 <option value="f9">F9</option>
+                <option value="custom">
+                  {t(`Своя клавиша (${displayHotkey})`, `Custom Key (${displayHotkey})`)}
+                </option>
               </select>
+            </div>
+
+            <div className="inset-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t("Назначить свою клавишу", "Record Custom Key")}</div>
+                <div className="caption">
+                  {isRecordingKey
+                    ? t("Нажмите любую клавишу (F1–F12, Right Ctrl, CapsLock, Insert…) или Esc для отмены", "Press any key (F1–F12, Right Ctrl, CapsLock, Insert…) or Esc to cancel")
+                    : t("Поддерживаются любые одиночные клавиши клавиатуры Windows.", "Supports any single Windows keyboard key.")}
+                </div>
+              </div>
+              <button
+                className={`btn ${isRecordingKey ? "danger" : "primary"}`}
+                onClick={() => setIsRecordingKey((v) => !v)}
+              >
+                <Keyboard size={14} />
+                {isRecordingKey ? t("Нажмите клавишу…", "Press a key…") : t("Записать клавишу", "Record Key")}
+              </button>
             </div>
           </div>
 
@@ -115,11 +206,35 @@ export function SettingsView({ settings, microphones, t, onUpdate, onRefreshMics
               value={settings.ai_provider}
               onChange={(e) => patch({ ai_provider: e.target.value })}
             >
+              <option value="localLlama">
+                {t("Встроенный локальный ИИ (Qwen2.5 — без Ollama)", "Built-in Local AI (Qwen2.5 — No Ollama)")}
+              </option>
               <option value="disabled">{t("Выключен (чистый текст STT)", "Disabled (Raw STT)")}</option>
-              <option value="ollama">Ollama (Local 127.0.0.1)</option>
+              <option value="ollama">Ollama (127.0.0.1)</option>
               <option value="openai">OpenAI-Compatible API</option>
             </select>
           </div>
+
+          {settings.ai_provider === "localLlama" && (
+            <div className="inset-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  {localAIRuntimeInstalled
+                    ? t("Встроенный движок llama-server.exe установлен", "Built-in llama-server.exe runtime installed")
+                    : t("Движок и модель Qwen2.5 скачиваются в 1 клик внутри приложения", "Engine & Qwen2.5 model install in 1 click inside the app")}
+                </div>
+                <div className="caption">
+                  {t(
+                    "Никакой ручной установки Ollama не требуется — всё управляется во вкладке «Модели и ИИ».",
+                    "No manual Ollama setup needed — manage everything in Models & AI."
+                  )}
+                </div>
+              </div>
+              <button className="btn primary" onClick={onOpenModels}>
+                {t("Открыть Модели →", "Open Models →")}
+              </button>
+            </div>
+          )}
 
           <div className="hstack">
             <span className="muted" style={{ minWidth: 150 }}>{t("Стиль текста", "Writing Tone")}</span>
@@ -211,7 +326,30 @@ export function SettingsView({ settings, microphones, t, onUpdate, onRefreshMics
       )}
 
       {subTab === "hud" && (
-        <div className="surface-card vstack" style={{ gap: 12 }}>
+        <div className="surface-card vstack" style={{ gap: 14 }}>
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <div>
+              <h3>{t("Предпросмотр плавающего HUD", "Floating HUD Live Preview")}</h3>
+              <div className="caption">
+                {t("Так капсула выглядит поверх окон во время записи.", "How the glass capsule looks over your windows while recording.")}
+              </div>
+            </div>
+            <button className="btn primary" onClick={() => previewHud()}>
+              <Eye size={14} />
+              {t("Проверить на экране (3 с)", "Preview on Screen (3s)")}
+            </button>
+          </div>
+
+          <div className="hud-preview-backdrop">
+            <HUDCapsule
+              state="recording"
+              animation={settings.hud_animation}
+              showTimer={settings.show_recording_timer}
+              elapsedSeconds={12}
+              label={t("Слушаю…", "Listening…")}
+            />
+          </div>
+
           <div className="hstack">
             <span className="muted" style={{ minWidth: 150 }}>{t("Анимация записи", "Animation Style")}</span>
             <select

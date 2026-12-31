@@ -64,6 +64,48 @@ pub fn default_stt_catalog() -> Vec<ModelDescriptor> {
                 approximate_size_mb: 574,
             }],
         },
+        ModelDescriptor {
+            id: "medium-q5_0".into(),
+            display_name: "Whisper Medium (Q5_0)".into(),
+            engine_kind: STTEngineKind::Whisper,
+            approximate_size_mb: 539,
+            is_recommended: false,
+            summary: "Balanced multilingual accuracy".into(),
+            bundle_assets: vec![ModelBundleAsset {
+                filename: "ggml-medium-q5_0.bin".into(),
+                download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin".into(),
+                is_gzipped: false,
+                approximate_size_mb: 539,
+            }],
+        },
+        ModelDescriptor {
+            id: "small-q5_1".into(),
+            display_name: "Whisper Small (Q5_1, Fast)".into(),
+            engine_kind: STTEngineKind::Whisper,
+            approximate_size_mb: 190,
+            is_recommended: false,
+            summary: "Fast Whisper model for everyday notes".into(),
+            bundle_assets: vec![ModelBundleAsset {
+                filename: "ggml-small-q5_1.bin".into(),
+                download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin".into(),
+                is_gzipped: false,
+                approximate_size_mb: 190,
+            }],
+        },
+        ModelDescriptor {
+            id: "base".into(),
+            display_name: "Whisper Base (Lightweight)".into(),
+            engine_kind: STTEngineKind::Whisper,
+            approximate_size_mb: 142,
+            is_recommended: false,
+            summary: "Lightweight Whisper fallback".into(),
+            bundle_assets: vec![ModelBundleAsset {
+                filename: "ggml-base.bin".into(),
+                download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin".into(),
+                is_gzipped: false,
+                approximate_size_mb: 142,
+            }],
+        },
     ]
 }
 
@@ -71,12 +113,17 @@ pub fn default_llm_catalog() -> Vec<ModelDescriptor> {
     vec![
         ModelDescriptor {
             id: "qwen2.5-3b-instruct-q4_k_m".into(),
-            display_name: "Qwen2.5 3B Instruct (Q4_K_M)".into(),
+            display_name: "Qwen2.5 3B Instruct (Q4_K_M, Recommended)".into(),
             engine_kind: STTEngineKind::LocalLLM,
             approximate_size_mb: 2000,
             is_recommended: true,
-            summary: "Local AI editor, Voice Commands & offline RU/EN translation".into(),
-            bundle_assets: vec![],
+            summary: "Built-in Local AI editor, Voice Commands & offline RU/EN translation".into(),
+            bundle_assets: vec![ModelBundleAsset {
+                filename: "qwen2.5-3b-instruct-q4_k_m.gguf".into(),
+                download_url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf".into(),
+                is_gzipped: false,
+                approximate_size_mb: 2000,
+            }],
         },
         ModelDescriptor {
             id: "qwen2.5-1.5b-instruct-q4_k_m".into(),
@@ -84,8 +131,13 @@ pub fn default_llm_catalog() -> Vec<ModelDescriptor> {
             engine_kind: STTEngineKind::LocalLLM,
             approximate_size_mb: 1120,
             is_recommended: false,
-            summary: "Lightweight local AI editor for low-RAM laptops".into(),
-            bundle_assets: vec![],
+            summary: "Fast built-in Local AI for 8 GB laptops".into(),
+            bundle_assets: vec![ModelBundleAsset {
+                filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf".into(),
+                download_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf".into(),
+                is_gzipped: false,
+                approximate_size_mb: 1120,
+            }],
         },
     ]
 }

@@ -45,8 +45,11 @@ export interface AppSettings {
   ui_language: "ru" | "en";
   is_enabled: boolean;
   selected_model_id: string;
+  selected_llm_model_id: string;
   speech_language: string;
   hotkey_trigger: string;
+  hotkey_vk: number;
+  hotkey_label: string;
   selected_microphone: string | null;
   ai_provider: string;
   ai_tone: "auto" | "natural" | "professional" | "concise";
@@ -70,6 +73,8 @@ export interface AppSnapshot {
   llm_models: ModelDescriptor[];
   downloaded_model_ids: string[];
   total_storage_mb: number;
+  local_ai_runtime_installed: boolean;
+  whisper_runtime_installed: boolean;
   microphones: string[];
   dictionary: DictionaryEntry[];
   history: DictationHistoryEntry[];
@@ -81,6 +86,8 @@ export const saveSettings = (settings: AppSettings) => invoke<void>("save_settin
 export const listMicrophones = () => invoke<string[]>("list_microphones");
 export const downloadModel = (modelId: string) => invoke<void>("download_model", { modelId });
 export const deleteModel = (modelId: string) => invoke<void>("delete_model", { modelId });
+export const installLocalAIRuntime = () => invoke<void>("install_local_ai_runtime");
+export const previewHud = () => invoke<void>("preview_hud");
 export const revealModelsFolder = () => invoke<void>("reveal_models_folder");
 export const startRecording = () => invoke<void>("start_recording");
 export const stopRecordingAndTranscribe = (inject: boolean) =>

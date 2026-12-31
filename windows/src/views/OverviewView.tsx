@@ -13,8 +13,11 @@ interface Props {
   onOpenFiles: () => void;
 }
 
-function hotkeyLabel(trigger: string, t: (ru: string, en: string) => string): string {
-  switch (trigger) {
+function hotkeyLabel(settings: AppSnapshot["settings"], t: (ru: string, en: string) => string): string {
+  if (settings.hotkey_trigger === "custom" && settings.hotkey_label) {
+    return settings.hotkey_label;
+  }
+  switch (settings.hotkey_trigger) {
     case "leftAlt":
       return t("Левый Alt", "Left Alt");
     case "f9":
@@ -38,7 +41,7 @@ export function OverviewView({
   const hasModel = snapshot.downloaded_model_ids.length > 0;
   const isRecording = dictationState === "recording" || snapshot.is_recording;
   const isTranscribing = dictationState === "transcribing";
-  const keycap = hotkeyLabel(snapshot.settings.hotkey_trigger, t);
+  const keycap = hotkeyLabel(snapshot.settings, t);
 
   const totalDictations = snapshot.history.length;
   const totalWords = snapshot.history.reduce(
