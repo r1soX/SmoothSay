@@ -68,10 +68,14 @@ pub fn run() {
                 let h = handle.clone();
                 std::thread::spawn(move || match ev {
                     HotkeyEvent::Pressed => {
-                        let _ = commands::begin_dictation_internal(&h);
+                        if let Err(err) = commands::begin_dictation_internal(&h) {
+                            let _ = h.emit("dictation-error", err);
+                        }
                     }
                     HotkeyEvent::Released => {
-                        let _ = commands::finish_dictation_internal(&h, true);
+                        if let Err(err) = commands::finish_dictation_internal(&h, true) {
+                            let _ = h.emit("dictation-error", err);
+                        }
                     }
                 });
             }));

@@ -22,6 +22,12 @@ function hotkeyLabel(settings: AppSnapshot["settings"], t: (ru: string, en: stri
       return t("Левый Alt", "Left Alt");
     case "f9":
       return "F9";
+    case "mouse4":
+      return "Mouse 4";
+    case "mouse5":
+      return "Mouse 5";
+    case "mouseMiddle":
+      return "Middle Mouse";
     default:
       return t("Правый Alt", "Right Alt");
   }

@@ -17,6 +17,7 @@ use smoothsay_core::settings::AppSettings;
 use smoothsay_core::snippets::expand_snippets;
 use smoothsay_core::stt::{TinyASREngine, TranscriptResult};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State};
 
@@ -252,7 +253,13 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
     if rec_guard.is_some() {
         return Ok(());
     }
-    let rec = ActiveRecording::start(settings.selected_microphone.as_deref())?;
+    let level_app = app.clone();
+    let rec = ActiveRecording::start(
+        settings.selected_microphone.as_deref(),
+        Arc::new(move |level| {
+            let _ = level_app.emit("hud-level", level);
+        }),
+    )?;
     *rec_guard = Some(rec);
     drop(rec_guard);
 

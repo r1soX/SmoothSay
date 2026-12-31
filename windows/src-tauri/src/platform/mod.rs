@@ -23,12 +23,13 @@ mod win32 {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_F9, VK_LMENU, VK_RMENU, VK_V,
+        VK_CONTROL, VK_F9, VK_LMENU, VK_MBUTTON, VK_RMENU, VK_V, VK_XBUTTON1, VK_XBUTTON2,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
         GetWindowThreadProcessId, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT, MSG,
-        WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN,
+        WM_MBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
 
     static TARGET_VK: AtomicU32 = AtomicU32::new(VK_RMENU.0 as u32);
@@ -39,17 +40,22 @@ mod win32 {
         let vk = match trigger {
             "leftAlt" => VK_LMENU.0 as u32,
             "f9" => VK_F9.0 as u32,
+            "mouse4" => VK_XBUTTON1.0 as u32,
+            "mouse5" => VK_XBUTTON2.0 as u32,
+            "mouseMiddle" => VK_MBUTTON.0 as u32,
             "custom" if custom_vk > 0 => custom_vk,
             _ => VK_RMENU.0 as u32,
         };
+        KEY_IS_DOWN.store(false, Ordering::SeqCst);
         TARGET_VK.store(vk, Ordering::SeqCst);
     }
 
     pub fn start_global_hotkey_listener(on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {
         let _ = HOTKEY_CALLBACK.set(on_event);
         std::thread::spawn(|| unsafe {
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0);
-            if hook.is_err() {
+            let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0);
+            let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0);
+            if kb_hook.is_err() && ms_hook.is_err() {
                 return;
             }
             let mut msg = MSG::default();
@@ -83,6 +89,52 @@ mod win32 {
                         }
                     }
                 }
+            }
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    unsafe extern "system" fn low_level_mouse_proc(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if code >= 0 {
+            let target = TARGET_VK.load(Ordering::Relaxed);
+            let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let msg = wparam.0 as u32;
+
+            let (matched_vk, is_down) = match msg {
+                WM_MBUTTONDOWN => (Some(VK_MBUTTON.0 as u32), true),
+                WM_MBUTTONUP => (Some(VK_MBUTTON.0 as u32), false),
+                WM_XBUTTONDOWN | WM_XBUTTONUP => {
+                    let xbutton = (ms.mouseData >> 16) & 0xFFFF;
+                    let vk = if xbutton == 1 {
+                        Some(VK_XBUTTON1.0 as u32)
+                    } else if xbutton == 2 {
+                        Some(VK_XBUTTON2.0 as u32)
+                    } else {
+                        None
+                    };
+                    (vk, msg == WM_XBUTTONDOWN)
+                }
+                _ => (None, false),
+            };
+
+            if matched_vk == Some(target) {
+                if is_down {
+                    if !KEY_IS_DOWN.swap(true, Ordering::SeqCst) {
+                        if let Some(cb) = HOTKEY_CALLBACK.get() {
+                            cb(HotkeyEvent::Pressed);
+                        }
+                    }
+                } else if KEY_IS_DOWN.swap(false, Ordering::SeqCst) {
+                    if let Some(cb) = HOTKEY_CALLBACK.get() {
+                        cb(HotkeyEvent::Released);
+                    }
+                }
+                // Swallow bound side/middle mouse button so it doesn't trigger browser Back/Forward while dictating.
+                return LRESULT(1);
             }
         }
         CallNextHookEx(None, code, wparam, lparam)

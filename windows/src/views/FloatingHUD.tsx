@@ -17,16 +17,23 @@ export function FloatingHUD() {
     engine: "tinyasr",
   });
   const [elapsed, setElapsed] = useState(0);
+  const [audioLevel, setAudioLevel] = useState(0);
 
   useEffect(() => {
-    const unlisten = listen<HudStatePayload>("hud-state", (e) => {
+    const u1 = listen<HudStatePayload>("hud-state", (e) => {
       setPayload(e.payload);
       if (e.payload.state === "recording") {
         setElapsed(0);
+        setAudioLevel(0);
       }
     });
+    const u2 = listen<number>("hud-level", (e) => {
+      const next = typeof e.payload === "number" ? e.payload : 0;
+      setAudioLevel((prev) => prev * 0.35 + next * 0.65);
+    });
     return () => {
-      unlisten.then((fn) => fn()).catch(() => {});
+      u1.then((fn) => fn()).catch(() => {});
+      u2.then((fn) => fn()).catch(() => {});
     };
   }, []);
 
@@ -43,6 +50,7 @@ export function FloatingHUD() {
         animation={payload.animation}
         showTimer={payload.show_timer}
         elapsedSeconds={elapsed}
+        audioLevel={audioLevel}
       />
     </div>
   );

@@ -51,8 +51,21 @@ export function SettingsView({
 }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("dictation");
   const [isRecordingKey, setIsRecordingKey] = useState(false);
+  const [previewLevel, setPreviewLevel] = useState(0.15);
 
   const patch = (partial: Partial<AppSettings>) => onUpdate({ ...settings, ...partial });
+
+  useEffect(() => {
+    if (subTab !== "hud") return;
+    let tick = 0;
+    const id = window.setInterval(() => {
+      tick += 1;
+      // Simulate realistic speech bursts + short pauses
+      const burst = Math.sin(tick * 0.35) > -0.25 ? 0.35 + 0.55 * Math.abs(Math.sin(tick * 0.9)) : 0.04;
+      setPreviewLevel(burst);
+    }, 65);
+    return () => window.clearInterval(id);
+  }, [subTab]);
 
   useEffect(() => {
     if (!isRecordingKey) return;
@@ -73,8 +86,27 @@ export function SettingsView({
         setIsRecordingKey(false);
       }
     };
+    const onMouseDown = (e: MouseEvent) => {
+      // Allow binding Middle Mouse (1), Mouse 4 / Side Back (3), Mouse 5 / Side Forward (4)
+      if (e.button === 1 || e.button === 3 || e.button === 4) {
+        e.preventDefault();
+        e.stopPropagation();
+        const vk = e.button === 1 ? 0x04 : e.button === 3 ? 0x05 : 0x06;
+        const label = e.button === 1 ? "Middle Mouse" : e.button === 3 ? "Mouse 4" : "Mouse 5";
+        patch({
+          hotkey_trigger: "custom",
+          hotkey_vk: vk,
+          hotkey_label: label,
+        });
+        setIsRecordingKey(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousedown", onMouseDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("mousedown", onMouseDown, true);
+    };
   });
 
   const displayHotkey =
@@ -84,6 +116,12 @@ export function SettingsView({
       ? "Left Alt"
       : settings.hotkey_trigger === "f9"
       ? "F9"
+      : settings.hotkey_trigger === "mouse4"
+      ? "Mouse 4"
+      : settings.hotkey_trigger === "mouse5"
+      ? "Mouse 5"
+      : settings.hotkey_trigger === "mouseMiddle"
+      ? "Middle Mouse"
       : "Right Alt";
 
   return (
@@ -125,12 +163,18 @@ export function SettingsView({
                   if (v === "rightAlt") patch({ hotkey_trigger: v, hotkey_vk: 0xa5, hotkey_label: "Right Alt" });
                   else if (v === "leftAlt") patch({ hotkey_trigger: v, hotkey_vk: 0xa4, hotkey_label: "Left Alt" });
                   else if (v === "f9") patch({ hotkey_trigger: v, hotkey_vk: 0x78, hotkey_label: "F9" });
+                  else if (v === "mouse4") patch({ hotkey_trigger: v, hotkey_vk: 0x05, hotkey_label: "Mouse 4" });
+                  else if (v === "mouse5") patch({ hotkey_trigger: v, hotkey_vk: 0x06, hotkey_label: "Mouse 5" });
+                  else if (v === "mouseMiddle") patch({ hotkey_trigger: v, hotkey_vk: 0x04, hotkey_label: "Middle Mouse" });
                   else setIsRecordingKey(true);
                 }}
               >
                 <option value="rightAlt">{t("Правый Alt — по умолчанию", "Right Alt — Default")}</option>
                 <option value="leftAlt">{t("Левый Alt", "Left Alt")}</option>
                 <option value="f9">F9</option>
+                <option value="mouse4">{t("Боковая кнопка мыши (Mouse 4)", "Side Mouse Button (Mouse 4)")}</option>
+                <option value="mouse5">{t("Боковая кнопка мыши (Mouse 5)", "Side Mouse Button (Mouse 5)")}</option>
+                <option value="mouseMiddle">{t("Средняя кнопка мыши (Колесо)", "Middle Mouse Button")}</option>
                 <option value="custom">
                   {t(`Своя клавиша (${displayHotkey})`, `Custom Key (${displayHotkey})`)}
                 </option>
@@ -139,11 +183,11 @@ export function SettingsView({
 
             <div className="inset-row">
               <div>
-                <div style={{ fontWeight: 600 }}>{t("Назначить свою клавишу", "Record Custom Key")}</div>
+                <div style={{ fontWeight: 600 }}>{t("Назначить клавишу или кнопку мыши", "Record Custom Key or Mouse Button")}</div>
                 <div className="caption">
                   {isRecordingKey
-                    ? t("Нажмите любую клавишу (F1–F12, Right Ctrl, CapsLock, Insert…) или Esc для отмены", "Press any key (F1–F12, Right Ctrl, CapsLock, Insert…) or Esc to cancel")
-                    : t("Поддерживаются любые одиночные клавиши клавиатуры Windows.", "Supports any single Windows keyboard key.")}
+                    ? t("Нажмите клавишу (F1–F12, Ctrl, CapsLock…) или боковую/среднюю кнопку мыши (Esc — отмена)", "Press any key (F1–F12, Ctrl, CapsLock…) or side/middle mouse button (Esc to cancel)")
+                    : t("Поддерживаются любые клавиши клавиатуры, а также Mouse 4, Mouse 5 и колесо мыши.", "Supports any keyboard key plus Mouse 4, Mouse 5, and Middle Mouse.")}
                 </div>
               </div>
               <button
@@ -346,6 +390,7 @@ export function SettingsView({
               animation={settings.hud_animation}
               showTimer={settings.show_recording_timer}
               elapsedSeconds={12}
+              audioLevel={previewLevel}
               label={t("Слушаю…", "Listening…")}
             />
           </div>

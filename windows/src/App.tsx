@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Settings,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import {
   AppSettings,
   AppSnapshot,
@@ -63,7 +64,12 @@ export function App() {
       }),
       onDictationState((state) => setDictationState(state)),
       onDictationCompleted(() => {
+        setError(null);
         refresh();
+      }),
+      listen<string>("dictation-error", (e) => {
+        setError(e.payload);
+        setDictationState("idle");
       }),
     ];
     return () => {

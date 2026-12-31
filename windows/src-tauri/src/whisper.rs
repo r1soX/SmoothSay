@@ -14,6 +14,9 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+const PINNED_WHISPER_WIN_X64_URL: &str =
+    "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip";
+
 #[derive(Deserialize)]
 struct GitHubRelease {
     assets: Vec<GitHubAsset>,
@@ -80,31 +83,28 @@ impl WhisperRuntime {
             .build()
             .map_err(|e| e.to_string())?;
 
-        let release: GitHubRelease = client
-            .get("https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest")
+        let download_url = client
+            .get("https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10")
             .send()
-            .map_err(|e| format!("Failed to query whisper.cpp release: {e}"))?
-            .json()
-            .map_err(|e| format!("Invalid whisper.cpp release JSON: {e}"))?;
-
-        let asset = release
-            .assets
-            .iter()
-            .find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                n.contains("whisper-bin-x64") && n.ends_with(".zip")
-            })
-            .or_else(|| {
-                release.assets.iter().find(|a| {
-                    let n = a.name.to_ascii_lowercase();
-                    n.contains("x64") && n.ends_with(".zip")
+            .ok()
+            .and_then(|r| r.json::<Vec<GitHubRelease>>().ok())
+            .and_then(|releases| {
+                releases.into_iter().find_map(|rel| {
+                    rel.assets.into_iter().find_map(|a| {
+                        let n = a.name.to_ascii_lowercase();
+                        if n == "whisper-bin-x64.zip" {
+                            Some(a.browser_download_url)
+                        } else {
+                            None
+                        }
+                    })
                 })
             })
-            .ok_or_else(|| "Could not find Windows x64 whisper.cpp release zip.".to_string())?;
+            .unwrap_or_else(|| PINNED_WHISPER_WIN_X64_URL.to_string());
 
         let zip_path = self.runtime_dir.join("whisper-bin-x64.zip");
         let mut resp = client
-            .get(&asset.browser_download_url)
+            .get(&download_url)
             .send()
             .map_err(|e| format!("Failed to download whisper.cpp runtime: {e}"))?;
         if !resp.status().is_success() {
