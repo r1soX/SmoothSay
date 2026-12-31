@@ -552,118 +552,9 @@ impl AppRuntime {
         let ai_ready = self.is_ai_configured(&settings);
         let category = self.platform.active_app_category();
 
-        if settings.ai_mode == "askInHUD" && ai_ready {
-            let review_id = self.review_seq.fetch_add(1, Ordering::SeqCst);
-            let is_voice_edit = selected_text.is_some();
-            let display_raw = if let Some(ref sel) = selected_text {
-                format!("⚡ {expanded}  ←  {sel}")
-            } else {
-                expanded.clone()
-            };
-
-            if let Ok(mut pending) = self.pending_review.lock() {
-                *pending = Some(PendingReview {
-                    review_id,
-                    raw_text: result.text.clone(),
-                    expanded_text: expanded.clone(),
-                    selected_text: selected_text.clone(),
-                    ai_preview: None,
-                    engine_name: result.engine_name.clone(),
-                    inject_to_active_app,
-                });
-            }
-
-            set_review_mode(true);
-            self.set_hud(HudVisualState {
-                phase: HudPhase::Review,
-                voice_edit: is_voice_edit,
-                started_at: None,
-                raw_text: display_raw.clone(),
-                ai_preview: None,
-                is_ai_preparing: true,
-                ai_error: None,
-            });
-
-            // Background AI pre-generation so the user sees BOTH AI & Raw texts in HUD!
-            let rt_bg = Arc::clone(self);
-            let bg_settings = settings.clone();
-            let bg_expanded = expanded.clone();
-            let bg_selected = selected_text.clone();
-            std::thread::spawn(move || {
-                let ai_started = Instant::now();
-                let outcome: Result<String, String> = match rt_bg.resolve_ai_config(&bg_settings) {
-                    Ok(Some(ai_cfg)) => {
-                        if let Some(ref sel) = bg_selected {
-                            apply_voice_command(&ai_cfg, sel, &bg_expanded, bg_settings.ai_tone, category)
-                        } else {
-                            polish_text(
-                                &ai_cfg,
-                                &bg_expanded,
-                                bg_settings.ai_tone,
-                                category,
-                                bg_settings.translation_mode,
-                            )
-                        }
-                    }
-                    Ok(None) => Err("AI model not downloaded.".into()),
-                    Err(e) => Err(e),
-                };
-
-                let mut still_active = false;
-                if let Ok(mut guard) = rt_bg.pending_review.lock() {
-                    if let Some(ref mut pending) = *guard {
-                        if pending.review_id == review_id {
-                            still_active = true;
-                            if let Ok(ref polished) = outcome {
-                                if !polished.trim().is_empty() {
-                                    pending.ai_preview = Some(polished.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-                if !still_active {
-                    return;
-                }
-
-                match outcome {
-                    Ok(polished) => {
-                        logger::info(&format!(
-                            "HUD AI preview ready in {} ms ({} chars)",
-                            ai_started.elapsed().as_millis(),
-                            polished.chars().count()
-                        ));
-                        rt_bg.set_hud(HudVisualState {
-                            phase: HudPhase::Review,
-                            voice_edit: is_voice_edit,
-                            started_at: None,
-                            raw_text: display_raw,
-                            ai_preview: Some(polished),
-                            is_ai_preparing: false,
-                            ai_error: None,
-                        });
-                    }
-                    Err(err) => {
-                        logger::error(&format!("HUD AI preview failed: {err}"));
-                        rt_bg.set_hud(HudVisualState {
-                            phase: HudPhase::Review,
-                            voice_edit: is_voice_edit,
-                            started_at: None,
-                            raw_text: display_raw,
-                            ai_preview: None,
-                            is_ai_preparing: false,
-                            ai_error: Some(err),
-                        });
-                    }
-                }
-            });
-
-            return Ok(());
-        }
-
-        let mut final_text = expanded.clone();
-        let mut used_ai = false;
-
+        // 1) Voice Command Mode (exact macOS behavior!):
+        // When text was highlighted before dictating, treat the spoken text as an editing
+        // instruction (e.g. "translate to English", "make more formal") and replace the selection directly!
         if let Some(sel) = selected_text {
             if ai_ready {
                 self.set_hud(HudVisualState {
@@ -672,6 +563,8 @@ impl AppRuntime {
                     ..Default::default()
                 });
                 let ai_started = Instant::now();
+                let mut final_text = sel.clone();
+                let mut used_ai = false;
                 match self.resolve_ai_config(&settings) {
                     Ok(Some(ai_cfg)) => {
                         match apply_voice_command(&ai_cfg, &sel, &expanded, settings.ai_tone, category) {
@@ -684,15 +577,144 @@ impl AppRuntime {
                                 final_text = rewritten;
                                 used_ai = true;
                             }
-                            Ok(_) => logger::warn("Voice Edit returned empty text"),
-                            Err(err) => logger::error(&format!("Voice Edit failed: {err}")),
+                            Ok(_) => logger::warn("Voice Edit returned empty text; preserving selection"),
+                            Err(err) => {
+                                logger::error(&format!("Voice Edit AI failed: {err}"));
+                                self.set_error(Some(err));
+                            }
                         }
                     }
-                    Ok(None) => {}
-                    Err(err) => logger::error(&format!("Voice Edit AI setup error: {err}")),
+                    Ok(None) => logger::warn("Voice Edit skipped: AI config not resolved"),
+                    Err(err) => {
+                        logger::error(&format!("Voice Edit AI setup error: {err}"));
+                        self.set_error(Some(err));
+                    }
                 }
+                if used_ai {
+                    self.finalize_and_save(result.text, final_text, true, result.engine_name, inject_to_active_app);
+                } else {
+                    self.hide_hud();
+                }
+                return Ok(());
+            } else {
+                logger::warn("Voice Edit detected selection, but no AI model is configured");
             }
-        } else if settings.ai_mode == "autoAI" && ai_ready {
+        }
+
+        // 2) Ask-in-HUD review mode (exact macOS AwaitingReviewContent):
+        // ALWAYS show 1 (As is) / 2 (Improve) / 3 (EN/RU) / Esc when ai_mode == "askInHUD"!
+        if settings.ai_mode == "askInHUD" {
+            let review_id = self.review_seq.fetch_add(1, Ordering::SeqCst);
+
+            if let Ok(mut pending) = self.pending_review.lock() {
+                *pending = Some(PendingReview {
+                    review_id,
+                    raw_text: result.text.clone(),
+                    expanded_text: expanded.clone(),
+                    selected_text: None,
+                    ai_preview: None,
+                    engine_name: result.engine_name.clone(),
+                    inject_to_active_app,
+                });
+            }
+
+            let ai_missing_msg = if !ai_ready {
+                Some(if settings.ui_language == "ru" {
+                    "Скачай Qwen2.5 в «Модели и ИИ» для улучшений ИИ".to_string()
+                } else {
+                    "Download Qwen2.5 in Models & AI for AI improvements".to_string()
+                })
+            } else {
+                None
+            };
+
+            set_review_mode(true);
+            self.set_hud(HudVisualState {
+                phase: HudPhase::Review,
+                voice_edit: false,
+                started_at: None,
+                raw_text: expanded.clone(),
+                ai_preview: None,
+                is_ai_preparing: ai_ready,
+                ai_error: ai_missing_msg,
+            });
+
+            if ai_ready {
+                // Background AI pre-generation so the user sees BOTH AI & Raw texts in HUD!
+                let rt_bg = Arc::clone(self);
+                let bg_settings = settings.clone();
+                let bg_expanded = expanded.clone();
+                std::thread::spawn(move || {
+                    let ai_started = Instant::now();
+                    let outcome: Result<String, String> = match rt_bg.resolve_ai_config(&bg_settings) {
+                        Ok(Some(ai_cfg)) => polish_text(
+                            &ai_cfg,
+                            &bg_expanded,
+                            bg_settings.ai_tone,
+                            category,
+                            bg_settings.translation_mode,
+                        ),
+                        Ok(None) => Err("AI model not downloaded.".into()),
+                        Err(e) => Err(e),
+                    };
+
+                    let mut still_active = false;
+                    if let Ok(mut guard) = rt_bg.pending_review.lock() {
+                        if let Some(ref mut pending) = *guard {
+                            if pending.review_id == review_id {
+                                still_active = true;
+                                if let Ok(ref polished) = outcome {
+                                    if !polished.trim().is_empty() {
+                                        pending.ai_preview = Some(polished.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !still_active {
+                        return;
+                    }
+
+                    match outcome {
+                        Ok(polished) => {
+                            logger::info(&format!(
+                                "HUD AI preview ready in {} ms ({} chars)",
+                                ai_started.elapsed().as_millis(),
+                                polished.chars().count()
+                            ));
+                            rt_bg.set_hud(HudVisualState {
+                                phase: HudPhase::Review,
+                                voice_edit: false,
+                                started_at: None,
+                                raw_text: bg_expanded,
+                                ai_preview: Some(polished),
+                                is_ai_preparing: false,
+                                ai_error: None,
+                            });
+                        }
+                        Err(err) => {
+                            logger::error(&format!("HUD AI preview failed: {err}"));
+                            rt_bg.set_hud(HudVisualState {
+                                phase: HudPhase::Review,
+                                voice_edit: false,
+                                started_at: None,
+                                raw_text: bg_expanded,
+                                ai_preview: None,
+                                is_ai_preparing: false,
+                                ai_error: Some(err),
+                            });
+                        }
+                    }
+                });
+            }
+
+            return Ok(());
+        }
+
+        let mut final_text = expanded.clone();
+        let mut used_ai = false;
+
+        if settings.ai_mode == "autoAI" && ai_ready {
             self.set_hud(HudVisualState {
                 phase: HudPhase::Polishing,
                 ..Default::default()

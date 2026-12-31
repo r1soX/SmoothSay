@@ -1,17 +1,19 @@
-use crate::platform::open_url_in_browser;
+use crate::platform::{open_url_in_browser, system_info_summary};
 use crate::theme::{
-    card, page_header, pill_badge, pill_toggle, primary_btn, secondary_btn, section_title,
-    setting_row, EMERALD, EMERALD_SOFT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, divider, icon, page_header, pill_toggle, primary_btn, secondary_btn, section_title,
+    setting_row, EMERALD, EMERALD_DARK_TEXT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
-use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight};
+use gpui::{div, prelude::*, px, rgb, Context, Div, FontWeight, SharedString};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView>) -> Div {
+pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
     let settings = view.runtime.settings_snapshot();
     let checking = view.runtime.checking_updates.load(Ordering::Relaxed);
+    let app_version = env!("CARGO_PKG_VERSION");
+    let build_number = option_env!("SMOOTHSAY_BUILD_NUMBER").unwrap_or("dev");
 
     let rt_auto = Arc::clone(&view.runtime);
     let s_auto = settings.clone();
@@ -24,83 +26,21 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
         .flex_col()
         .gap(px(14.0))
         .child(page_header(
-            t("Обновления и о программе", "Updates & About"),
-            t(
-                "Проверка новых версий, история изменений и информация о SmoothSay",
-                "Check for updates, release notes, and information about SmoothSay",
+            t("Обновления", "Updates"),
+            format!(
+                "{} {} ({} {})",
+                t("Установлена версия", "Installed version"),
+                app_version,
+                t("сборка", "Build"),
+                build_number
             ),
         ))
-        .child(
-            card()
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .text_size(px(16.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(rgb(TEXT_PRIMARY))
-                                        .child("SmoothSay"),
-                                )
-                                .child(pill_badge(
-                                    format!("v{}", env!("CARGO_PKG_VERSION")),
-                                    rgba(EMERALD_SOFT),
-                                    rgb(EMERALD),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(rgb(TEXT_SECONDARY))
-                                .child(t(
-                                    "100% локальная голосовая диктовка, голосовой ИИ-редактор и расшифровка встреч для Windows x64 и macOS.",
-                                    "100% offline voice dictation, inline AI voice editor, and meeting transcription for Windows x64 & macOS.",
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(rgb(TEXT_MUTED))
-                                .child(format!(
-                                    "{}: {}  ·  MIT License",
-                                    t("Папка данных", "Data folder"),
-                                    view.runtime.data_dir.display()
-                                )),
-                        ),
-                )
-                .child(
-                    div()
-                        .pt(px(2.0))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(secondary_btn("open-gh", Some("icons/globe.svg"), "GitHub", |_, _, _| {
-                            let _ = open_url_in_browser("https://github.com/r1soX/SmoothSay");
-                        }))
-                        .child(secondary_btn(
-                            "open-rel",
-                            Some("icons/download.svg"),
-                            t("Релизы", "Releases"),
-                            |_, _, _| {
-                                let _ = open_url_in_browser("https://github.com/r1soX/SmoothSay/releases");
-                            },
-                        )),
-                ),
-        )
         .child(card().child(setting_row(
             t("Автоматически проверять обновления", "Automatically check for updates"),
             None,
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(12.0))
                 .child(pill_toggle("upd-auto", settings.auto_check_updates, move |_, _, _| {
@@ -118,13 +58,13 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                     primary_btn(
                         "upd-now",
                         Some("icons/updates.svg"),
-                        t("Проверить сейчас", "Check Now"),
+                        t("Проверить обновления…", "Check for Updates…"),
                         move |_, _, _| rt_chk.check_for_updates_async(chk_lang.clone()),
                     )
                     .into_any_element()
                 }),
         )))
-        .child(section_title(t("История обновлений", "Release Notes")));
+        .child(section_title(t("История версий", "Version History")));
 
     let releases = view
         .runtime
@@ -139,12 +79,12 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                 .text_size(px(12.5))
                 .text_color(rgb(TEXT_MUTED))
                 .child(t(
-                    "Нажми «Проверить сейчас», чтобы загрузить актуальную историю изменений.",
-                    "Click Check Now to load the latest changelog.",
+                    "Нажми «Проверить обновления…», чтобы загрузить актуальную историю изменений.",
+                    "Click Check for Updates… to load the latest version history.",
                 )),
         ));
     } else {
-        for rel in releases.into_iter().take(6) {
+        for rel in releases.into_iter().take(5) {
             let body = if !rel.notes_markdown.trim().is_empty() {
                 rel.notes_markdown
             } else {
@@ -156,7 +96,7 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .justify_between()
                             .child(
                                 div()
                                     .text_size(px(14.0))
@@ -183,5 +123,146 @@ pub fn render(view: &SmoothSayView, is_ru: bool, _cx: &mut Context<SmoothSayView
         }
     }
 
-    root
+    // Exact macOS AboutSectionCard (icon, title, version, build, author, license, GitHub, system info, Copy System Info)
+    let sys_info = system_info_summary();
+    let copy_payload = format!(
+        "SmoothSay {app_version} (Build {build_number})\nSystem: {sys_info}\nEngine: TinyASR + whisper.cpp + Qwen (100% offline)\nData: {}\nRepo: https://github.com/r1soX/SmoothSay",
+        view.runtime.data_dir.display()
+    );
+    let copied = view.copied_sys_info;
+
+    let about_card = card()
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .w(px(44.0))
+                                .h(px(44.0))
+                                .rounded(px(11.0))
+                                .bg(rgb(EMERALD))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .child(icon("icons/mic.svg", 22.0, rgb(EMERALD_DARK_TEXT))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .text_size(px(15.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(TEXT_PRIMARY))
+                                        .child(format!("SmoothSay {app_version}")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(rgb(TEXT_SECONDARY))
+                                        .child(format!(
+                                            "{} {} · {}: r1soX · MIT License",
+                                            t("Сборка", "Build"),
+                                            build_number,
+                                            t("Автор", "Created by")
+                                        )),
+                                ),
+                        ),
+                )
+                .child(secondary_btn(
+                    "about-copy-sysinfo",
+                    Some(if copied { "icons/check.svg" } else { "icons/copy.svg" }),
+                    if copied {
+                        t("Скопировано", "Copied")
+                    } else {
+                        t("Копировать системную инфу", "Copy System Info")
+                    },
+                    cx.listener(move |this, _, _, cx| {
+                        this.runtime.copy_to_clipboard(&copy_payload);
+                        this.copied_sys_info = true;
+                        cx.notify();
+                    }),
+                )),
+        )
+        .child(divider())
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(7.0))
+                .child(about_grid_row(
+                    "GitHub",
+                    div()
+                        .id("about-gh-link")
+                        .text_size(px(12.0))
+                        .text_color(rgb(EMERALD))
+                        .cursor_pointer()
+                        .on_click(|_, _, _| {
+                            let _ = open_url_in_browser("https://github.com/r1soX/SmoothSay");
+                        })
+                        .child("https://github.com/r1soX/SmoothSay"),
+                ))
+                .child(about_grid_row(
+                    t("Система", "System"),
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(sys_info),
+                ))
+                .child(about_grid_row(
+                    t("Движок", "Engine"),
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(t(
+                            "TinyASR + whisper.cpp + Qwen (100% офлайн)",
+                            "TinyASR + whisper.cpp + Qwen (100% offline)",
+                        )),
+                ))
+                .child(about_grid_row(
+                    t("Папка данных", "Data folder"),
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_SECONDARY))
+                        .child(view.runtime.data_dir.display().to_string()),
+                )),
+        );
+
+    root.child(
+        div()
+            .pt(px(4.0))
+            .child(section_title(t("О программе", "About"))),
+    )
+    .child(about_card)
+}
+
+fn about_grid_row(label: impl Into<SharedString>, value: impl IntoElement) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(12.0))
+        .child(
+            div()
+                .w(px(110.0))
+                .text_size(px(12.0))
+                .text_color(rgb(TEXT_MUTED))
+                .child(label.into()),
+        )
+        .child(value)
 }

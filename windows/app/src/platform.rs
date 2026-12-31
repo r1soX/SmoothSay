@@ -274,31 +274,40 @@ mod win32 {
             }
         }
 
-        /// Reads currently selected text in the active Windows app by probing Ctrl+C and
-        /// checking `GetClipboardSequenceNumber()` so the user's clipboard is preserved cleanly.
+        /// Reads currently selected text in the active Windows app by cleanly releasing
+        /// held hotkey modifiers, sending Ctrl+C, and checking `GetClipboardSequenceNumber()`
+        /// so the user's previous clipboard contents are preserved.
         fn read_selected_text(&self) -> Option<String> {
             let mut clipboard = arboard::Clipboard::new().ok()?;
             let previous = clipboard.get_text().ok();
             let seq_before = unsafe { GetClipboardSequenceNumber() };
 
-            // Release Alt modifiers momentarily if user is holding Right/Left Alt as hotkey,
-            // so Windows receives a clean Ctrl+C instead of Ctrl+Alt+C.
+            // Step 1: release held hotkey modifiers (e.g. Right/Left Alt) first and wait 25ms
+            // so the foreground app doesn't interpret Ctrl+C as Ctrl+Alt+C.
             unsafe {
-                let inputs = [
+                let release_mods = [
                     key_input(VK_RMENU, true),
                     key_input(VK_LMENU, true),
                     key_input(VK_MENU, true),
+                ];
+                SendInput(&release_mods, std::mem::size_of::<INPUT>() as i32);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+
+            // Step 2: send clean Ctrl+C
+            unsafe {
+                let copy_keys = [
                     key_input(VK_CONTROL, false),
                     key_input(VK_C, false),
                     key_input(VK_C, true),
                     key_input(VK_CONTROL, true),
                 ];
-                SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+                SendInput(&copy_keys, std::mem::size_of::<INPUT>() as i32);
             }
 
-            // Poll up to 90ms for the foreground app to update the clipboard
+            // Step 3: poll up to 180ms for Chrome/VS Code/Telegram/Office to populate clipboard
             let mut changed = false;
-            for _ in 0..9 {
+            for _ in 0..18 {
                 std::thread::sleep(Duration::from_millis(10));
                 if unsafe { GetClipboardSequenceNumber() } != seq_before {
                     changed = true;
@@ -307,6 +316,7 @@ mod win32 {
             }
 
             if !changed {
+                logger::info("read_selected_text: no active text selection detected");
                 return None;
             }
 
@@ -429,6 +439,35 @@ pub fn default_platform_adapter() -> Box<dyn PlatformAdapter> {
     #[cfg(not(target_os = "windows"))]
     {
         Box::new(stub::StubPlatformAdapter)
+    }
+}
+
+pub fn system_info_summary() -> String {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        let ram_gb = unsafe {
+            if GlobalMemoryStatusEx(&mut status).is_ok() {
+                (status.ullTotalPhys as f64 / (1024.0 * 1024.0 * 1024.0)).round() as u64
+            } else {
+                0
+            }
+        };
+        if ram_gb > 0 {
+            return format!("Windows x64 · {ram_gb} GB RAM · {cores} CPU threads");
+        }
+        format!("Windows x64 · {cores} CPU threads")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!("{} · {cores} CPU threads", std::env::consts::OS)
     }
 }
 

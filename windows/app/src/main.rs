@@ -13,11 +13,12 @@ mod ui;
 mod whisper;
 
 use crate::assets::SmoothSayAssets;
-use crate::state::AppRuntime;
+use crate::hud::HudWindowView;
+use crate::state::{AppRuntime, HudPhase};
 use crate::ui::SmoothSayView;
 use gpui::{
-    prelude::*, px, size, AnyWindowHandle, App, Bounds, QuitMode, TitlebarOptions, WindowBounds,
-    WindowOptions,
+    prelude::*, px, size, AnyWindowHandle, App, Bounds, Point, QuitMode, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -135,7 +136,6 @@ fn spawn_main_window(
                     true
                 }
                 _ => {
-                    // "ask": show in-app close confirmation modal
                     rt_close.close_prompt_open.store(true, Ordering::SeqCst);
                     rt_close.request_repaint();
                     false
@@ -153,6 +153,104 @@ fn spawn_main_window(
         }
         Err(err) => {
             logger::error(&format!("Failed to open GPUI main window: {err:#}"));
+        }
+    })
+    .detach();
+}
+
+/// Manages the floating HUD window at App level so it works even when the main window is in the tray!
+fn sync_hud_window_app(
+    runtime: &Arc<AppRuntime>,
+    hud_slot: &Rc<RefCell<Option<AnyWindowHandle>>>,
+    last_phase: &Rc<RefCell<HudPhase>>,
+    cx: &mut App,
+) {
+    let hud = runtime.hud.lock().map(|h| h.clone()).unwrap_or_default();
+    let phase = hud.phase.clone();
+    if *last_phase.borrow() == phase {
+        return;
+    }
+    *last_phase.borrow_mut() = phase.clone();
+
+    if let Some(handle) = hud_slot.borrow_mut().take() {
+        let _ = handle.update(cx, |_, win, _| {
+            win.remove_window();
+        });
+    }
+
+    if phase == HudPhase::Hidden {
+        return;
+    }
+
+    let settings = runtime.settings_snapshot();
+    let is_review = phase == HudPhase::Review;
+    let (w, h) = if is_review {
+        (476.0f32, 214.0f32)
+    } else if hud.voice_edit && phase == HudPhase::Recording {
+        (268.0, 78.0)
+    } else if phase == HudPhase::Transcribing || phase == HudPhase::Polishing {
+        (220.0, 46.0)
+    } else if settings.show_recording_timer {
+        (198.0, 46.0)
+    } else {
+        (136.0, 46.0)
+    };
+
+    let display_bounds = cx
+        .primary_display()
+        .map(|d| d.bounds())
+        .unwrap_or_else(|| Bounds::new(Point::default(), size(px(1920.0), px(1080.0))));
+
+    let x = display_bounds.origin.x + (display_bounds.size.width - px(w)) * 0.5;
+    let y = if settings.hud_position == "bottom" {
+        display_bounds.origin.y + display_bounds.size.height - px(h) - px(72.0)
+    } else {
+        display_bounds.origin.y + px(36.0)
+    };
+
+    let radius_logical = if is_review {
+        16.0f32
+    } else if hud.voice_edit && phase == HudPhase::Recording {
+        22.0
+    } else {
+        h * 0.5
+    };
+
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Point { x, y },
+            size(px(w), px(h)),
+        ))),
+        titlebar: None,
+        focus: false,
+        show: true,
+        kind: WindowKind::PopUp,
+        is_movable: false,
+        window_background: WindowBackgroundAppearance::Opaque,
+        ..Default::default()
+    };
+
+    let rt = Arc::clone(runtime);
+    let slot_ref = Rc::clone(hud_slot);
+    let open_task = cx.open_window(opts, move |win, cx| {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(wh) = HasWindowHandle::window_handle(win) {
+            if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
+                let scale = win.scale_factor();
+                crate::platform::apply_pill_window_region(
+                    win32_h.hwnd.get(),
+                    (w * scale).round() as i32,
+                    (h * scale).round() as i32,
+                    (radius_logical * scale).round() as i32,
+                );
+            }
+        }
+        cx.new(|cx| HudWindowView::new(rt, cx))
+    });
+
+    cx.spawn(async move |_cx| {
+        if let Ok(handle) = open_task.await {
+            *slot_ref.borrow_mut() = Some(handle.into());
         }
     })
     .detach();
@@ -181,15 +279,20 @@ fn main() {
             }
 
             let main_win_slot: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+            let hud_win_slot: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+            let last_hud_phase: Rc<RefCell<HudPhase>> = Rc::new(RefCell::new(HudPhase::Hidden));
+
             spawn_main_window(Arc::clone(&rt_run), Rc::clone(&main_win_slot), cx);
 
-            // Background tray-event poller inside GPUI App context:
-            // brings the existing window to front OR reopens it if the user closed it to tray!
+            // App-level event loop (40ms): drives HUD lifecycle even when main window is closed to tray,
+            // plus handles tray icon reopen & immediate quit!
             let rt_poll = Arc::clone(&rt_run);
             let slot_poll = Rc::clone(&main_win_slot);
+            let hud_poll = Rc::clone(&hud_win_slot);
+            let phase_poll = Rc::clone(&last_hud_phase);
             cx.spawn(async move |cx| loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(120))
+                    .timer(Duration::from_millis(40))
                     .await;
 
                 if rt_poll.quit_requested_flag.swap(false, Ordering::SeqCst) {
@@ -198,8 +301,10 @@ fn main() {
                     break;
                 }
 
-                if rt_poll.show_main_window_flag.swap(false, Ordering::SeqCst) {
-                    let _ = cx.update(|cx| {
+                let _ = cx.update(|cx| {
+                    sync_hud_window_app(&rt_poll, &hud_poll, &phase_poll, cx);
+
+                    if rt_poll.show_main_window_flag.swap(false, Ordering::SeqCst) {
                         let existing = *slot_poll.borrow();
                         let still_alive = existing
                             .map(|h| {
@@ -216,8 +321,8 @@ fn main() {
                             *slot_poll.borrow_mut() = None;
                             spawn_main_window(Arc::clone(&rt_poll), Rc::clone(&slot_poll), cx);
                         }
-                    });
-                }
+                    }
+                });
             })
             .detach();
         });

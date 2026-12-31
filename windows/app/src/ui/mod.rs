@@ -5,7 +5,6 @@ pub mod overview;
 pub mod settings;
 pub mod updates;
 
-use crate::hud::HudWindowView;
 use crate::state::{AppRuntime, HudPhase};
 use crate::theme::{
     danger_btn, icon, primary_btn, secondary_btn, BG_CANVAS, BG_CARD, BG_INPUT, BG_SIDEBAR,
@@ -13,10 +12,8 @@ use crate::theme::{
     TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
 };
 use gpui::{
-    div, prelude::*, px, rgb, rgba, size, AnyWindowHandle, Bounds, Context, Div, ElementId,
-    FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Point,
-    Render, SharedString, Stateful, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions,
+    div, prelude::*, px, rgb, rgba, Context, Div, ElementId, FocusHandle, FontWeight, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, Render, SharedString, Stateful, Window,
 };
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -59,8 +56,7 @@ pub struct SmoothSayView {
     pub selected_export_fmt: usize,
     pub active_field: Option<ActiveField>,
     pub remember_close_choice: bool,
-    pub hud_window: Option<AnyWindowHandle>,
-    pub last_hud_phase: HudPhase,
+    pub copied_sys_info: bool,
     pub last_rev: u64,
     pub anim_start: Instant,
 }
@@ -80,12 +76,6 @@ impl SmoothSayView {
             let ok = this
                 .update(cx, |view, cx| {
                     let rev = view.runtime.ui_revision();
-                    let phase = view
-                        .runtime
-                        .hud
-                        .lock()
-                        .map(|h| h.phase.clone())
-                        .unwrap_or(HudPhase::Hidden);
                     let need_hud_preview =
                         view.active_tab == MainTab::Settings && view.settings_subtab == 2;
                     let quit = view.runtime.quit_requested_flag.swap(false, Ordering::SeqCst);
@@ -97,7 +87,7 @@ impl SmoothSayView {
                     if view.runtime.show_main_window_flag.swap(false, Ordering::SeqCst) {
                         cx.activate(true);
                     }
-                    if rev != view.last_rev || phase != view.last_hud_phase || need_hud_preview {
+                    if rev != view.last_rev || need_hud_preview {
                         view.last_rev = rev;
                         cx.notify();
                     }
@@ -124,104 +114,10 @@ impl SmoothSayView {
             selected_export_fmt: 0,
             active_field: None,
             remember_close_choice: false,
-            hud_window: None,
-            last_hud_phase: HudPhase::Hidden,
+            copied_sys_info: false,
             last_rev: 0,
             anim_start: Instant::now(),
         }
-    }
-
-    fn sync_hud_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hud = self.runtime.hud.lock().map(|h| h.clone()).unwrap_or_default();
-        let phase = hud.phase.clone();
-        if phase == self.last_hud_phase {
-            return;
-        }
-        self.last_hud_phase = phase.clone();
-
-        // Close old HUD window if phase changed (so size/bounds update cleanly)
-        if let Some(handle) = self.hud_window.take() {
-            let _ = handle.update(cx, |_, win, _| {
-                win.remove_window();
-            });
-        }
-
-        if phase == HudPhase::Hidden {
-            return;
-        }
-
-        let settings = self.runtime.settings_snapshot();
-        let is_review = phase == HudPhase::Review;
-        let (w, h) = if is_review {
-            (440.0f32, 184.0f32)
-        } else if hud.voice_edit && phase == HudPhase::Recording {
-            (236.0, 74.0)
-        } else if phase == HudPhase::Transcribing || phase == HudPhase::Polishing {
-            (188.0, 44.0)
-        } else if settings.show_recording_timer {
-            (152.0, 44.0)
-        } else {
-            (108.0, 44.0)
-        };
-
-        let display_bounds = window
-            .display(cx)
-            .map(|d| d.bounds())
-            .unwrap_or_else(|| Bounds::new(Point::default(), size(px(1920.0), px(1080.0))));
-
-        let x = display_bounds.origin.x + (display_bounds.size.width - px(w)) * 0.5;
-        let y = if settings.hud_position == "bottom" {
-            display_bounds.origin.y + display_bounds.size.height - px(h) - px(72.0)
-        } else {
-            display_bounds.origin.y + px(36.0)
-        };
-
-        let rt = Arc::clone(&self.runtime);
-        let radius_logical = if is_review {
-            16.0f32
-        } else if hud.voice_edit && phase == HudPhase::Recording {
-            20.0
-        } else {
-            h * 0.5
-        };
-        let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                Point { x, y },
-                size(px(w), px(h)),
-            ))),
-            titlebar: None,
-            focus: false,
-            show: true,
-            kind: WindowKind::PopUp,
-            is_movable: false,
-            window_background: WindowBackgroundAppearance::Opaque,
-            ..Default::default()
-        };
-
-        let open_task = cx.open_window(opts, move |win, cx| {
-            // Cut a true macOS oval/pill Win32 window region (zero ghost rectangle!)
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(wh) = HasWindowHandle::window_handle(win) {
-                if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
-                    let scale = win.scale_factor();
-                    crate::platform::apply_pill_window_region(
-                        win32_h.hwnd.get(),
-                        (w * scale).round() as i32,
-                        (h * scale).round() as i32,
-                        (radius_logical * scale).round() as i32,
-                    );
-                }
-            }
-            cx.new(|cx| HudWindowView::new(rt, cx))
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(handle) = open_task.await {
-                let _ = this.update(cx, |view, _| {
-                    view.hud_window = Some(handle.into());
-                });
-            }
-        })
-        .detach();
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -442,9 +338,7 @@ impl SmoothSayView {
 }
 
 impl Render for SmoothSayView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.sync_hud_window(window, cx);
-
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.runtime.settings_snapshot();
         let is_ru = settings.ui_language == "ru";
         let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };

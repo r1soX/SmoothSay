@@ -512,6 +512,8 @@ jobs:
 
       - name: Build Pure-Rust SmoothSay.exe (x64 release)
         working-directory: windows
+        env:
+          SMOOTHSAY_BUILD_NUMBER: ${{ github.run_number }}
         run: cargo build --release --target x86_64-pc-windows-msvc -p smoothsay
 
       - name: Package NSIS installer (.exe) and SHA-256 checksum

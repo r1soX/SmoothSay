@@ -3,7 +3,8 @@ use crate::theme::{
     icon, DANGER, EMERALD, EMERALD_DARK_TEXT, EMERALD_SOFT, TEAL, TEXT_PRIMARY, WARNING,
 };
 use gpui::{
-    div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, IntoElement, Render, Window,
+    canvas, div, point, prelude::*, px, rgb, rgba, Context, Div, FontWeight, IntoElement,
+    PathBuilder, Render, Window,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -102,7 +103,7 @@ pub fn render_hud_capsule(
 
     match hud.phase {
         HudPhase::Review => {
-            capsule = capsule.w(px(430.0)).items_stretch().child(render_review_body(
+            capsule = capsule.w_full().items_stretch().child(render_review_body(
                 hud,
                 is_ru,
                 runtime,
@@ -288,7 +289,9 @@ fn render_review_body(
     let rt4 = runtime;
 
     let actions = div()
+        .w_full()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(6.0))
         .pt(px(2.0))
@@ -417,85 +420,142 @@ fn hud_keycap(label: &'static str, on_light: bool) -> Div {
 
 pub fn render_voice_animation(style: &str, level: f32, phase: f32) -> Div {
     let lv = level.clamp(0.0, 1.0);
-    let container = div().h(px(22.0)).flex().items_center().justify_center();
+    let container = div().h(px(24.0)).flex().items_center().justify_center();
 
     match style {
         "voiceOrb" => {
-            let breathe = 0.5 * (phase * 5.0).sin();
-            let core = 9.5 + lv * 8.0 + breathe * 0.8;
-            let halo = core + 5.5 + lv * 2.5;
-            container.w(px(32.0)).child(
+            // Exact macOS VoiceOrbAnimation: pulsing cyan/emerald outer ring + glowing white-emerald core
+            let breathe = 0.5 + 0.5 * (phase * 3.4).sin();
+            let energy = lv.powf(0.55).max(0.15);
+            let outer = 16.0 + 6.0 * energy + 1.5 * breathe;
+            let core = 9.0 + 6.5 * energy;
+            container.w(px(60.0)).child(
                 div()
-                    .w(px(halo))
-                    .h(px(halo))
+                    .w(px(outer))
+                    .h(px(outer))
                     .rounded(px(99.0))
-                    .bg(rgba(0x10B98144))
+                    .border_2()
+                    .border_color(rgba(0x06B6D4CC))
+                    .bg(rgba(0x10B98126))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().w(px(core)).h(px(core)).rounded(px(99.0)).bg(rgb(EMERALD))),
+                    .child(
+                        div()
+                            .w(px(core))
+                            .h(px(core))
+                            .rounded(px(99.0))
+                            .bg(rgb(EMERALD))
+                            .border_1()
+                            .border_color(rgba(0xFFFFFFCC)),
+                    ),
             )
         }
         "pulseDots" => {
-            let weights = [0.65f32, 1.0, 0.88, 0.6];
-            let mut row = container.gap(px(5.0));
-            for (i, w) in weights.iter().enumerate() {
-                let wave = ((phase * 7.0 - i as f32 * 0.7).sin() * 0.5 + 0.5) * (0.25 + lv * 0.75);
-                let d = 4.8 + wave * *w * 5.2;
+            // Exact macOS PulseDotsAnimation: 7 white dots traveling vertically in a wave
+            let p = phase * 5.2;
+            let energy = lv.powf(0.6).max(0.18);
+            let mut row = container.w(px(64.0)).gap(px(4.5));
+            for i in 0..7usize {
+                let wave = 0.5 + 0.5 * (p - i as f32 * 0.65).sin();
+                let center_w = 1.0 - (i as f32 - 3.0).abs() * 0.16;
+                let d = 4.0 + 3.2 * wave * energy * center_w;
+                let lift = wave * 6.5 * energy * center_w;
                 row = row.child(
                     div()
+                        .mb(px(lift))
                         .w(px(d))
                         .h(px(d))
                         .rounded(px(99.0))
-                        .bg(rgb(EMERALD)),
+                        .bg(rgba(0xFFFFFFE6)),
                 );
             }
             row
         }
         "fluidWave" => {
-            let weights = [0.28f32, 0.58, 0.85, 1.0, 0.92, 1.0, 0.85, 0.58, 0.28];
-            let mut row = container.gap(px(2.5));
-            for (i, w) in weights.iter().enumerate() {
-                let ripple = (phase * 9.0 + i as f32 * 0.65).sin() * 0.35 + 0.65;
-                let h = 3.5 + lv * *w * ripple * 17.0;
-                row = row.child(
-                    div()
-                        .w(px(2.5))
-                        .h(px(h))
-                        .rounded(px(99.0))
-                        .bg(rgb(0x34D399)),
-                );
-            }
-            row
+            // Exact macOS FluidWaveAnimation: 3 continuous flowing sine-wave strokes on GPUI canvas!
+            let p = phase * 4.2;
+            let energy = lv.powf(0.6);
+            container.w(px(66.0)).child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let w = f32::from(bounds.size.width);
+                        let h = f32::from(bounds.size.height);
+                        let ox = f32::from(bounds.origin.x);
+                        let oy = f32::from(bounds.origin.y);
+                        let mid_y = oy + h * 0.5;
+                        let amp = (h * 0.42 * energy).max(2.4);
+
+                        let waves: [(f32, f32, f32, u32, f32); 3] = [
+                            (amp, 2.2, p, 0x10B981F2, 2.2),
+                            (amp * 0.72, 3.1, p * 1.35 + 1.2, 0x06B6D4C0, 1.7),
+                            (amp * 0.45, 1.7, p * 0.8 + 2.4, 0xFFFFFFA6, 1.3),
+                        ];
+                        let steps = 28usize;
+                        for (a, freq, ph, col, stroke_w) in waves {
+                            let mut pb = PathBuilder::stroke(px(stroke_w));
+                            for s in 0..=steps {
+                                let prog = s as f32 / steps as f32;
+                                let x = ox + prog * w;
+                                let env = (prog * std::f32::consts::PI).sin();
+                                let angle = prog * freq * std::f32::consts::TAU + ph;
+                                let y = mid_y + (angle.sin() * env) * a;
+                                if s == 0 {
+                                    pb.move_to(point(px(x), px(y)));
+                                } else {
+                                    pb.line_to(point(px(x), px(y)));
+                                }
+                            }
+                            if let Ok(path) = pb.build() {
+                                window.paint_path(path, rgba(col));
+                            }
+                        }
+                    },
+                )
+                .w(px(66.0))
+                .h(px(24.0)),
+            )
         }
         "spectrum" => {
-            let weights = [0.42f32, 0.68, 0.92, 1.0, 0.88, 0.64, 0.45];
-            let mut row = container.gap(px(3.0));
-            for (idx, w) in weights.iter().enumerate() {
-                let ripple = (phase * 10.5 + idx as f32 * 0.9).sin() * 0.28 + 0.72;
-                let h = 4.0 + lv * *w * ripple * 17.5;
+            // Exact macOS SpectrumAnimation: 15 narrow emerald->cyan->blue equalizer bars
+            let weights = [
+                0.26f32, 0.42, 0.58, 0.74, 0.88, 0.96, 1.0, 0.94, 1.0, 0.96, 0.88, 0.74, 0.58,
+                0.42, 0.26,
+            ];
+            let palette = [
+                0x10B981u32, 0x10B981, 0x14B8A6, 0x14B8A6, 0x06B6D4, 0x06B6D4, 0x0EA5E9, 0x3B82F6,
+                0x0EA5E9, 0x06B6D4, 0x06B6D4, 0x14B8A6, 0x14B8A6, 0x10B981, 0x10B981,
+            ];
+            let shaped = lv.powf(0.58);
+            let mut row = container.w(px(66.0)).gap(px(2.0));
+            for (idx, &w) in weights.iter().enumerate() {
+                let ripple = 0.72 + 0.28 * (phase * 6.5 + idx as f32 * 0.75).sin();
+                let h = (3.5 + 18.5 * shaped * w * ripple).clamp(3.5, 22.0);
                 row = row.child(
                     div()
-                        .w(px(3.0))
+                        .w(px(2.4))
                         .h(px(h))
                         .rounded(px(99.0))
-                        .bg(if idx % 2 == 0 { rgb(EMERALD) } else { rgb(0x34D399) }),
+                        .bg(rgb(palette[idx])),
                 );
             }
             row
         }
         _ => {
-            let weights = [0.55f32, 0.85, 1.0, 0.82, 0.58];
-            let mut row = container.gap(px(3.5));
-            for (i, w) in weights.iter().enumerate() {
-                let ripple = (phase * 9.5 + i as f32 * 0.85).sin() * 0.25 + 0.75;
-                let h = 4.0 + lv * *w * ripple * 17.5;
+            // Exact macOS ClassicBarsAnimation: 9 crisp white bars
+            let weights = [0.40f32, 0.66, 0.90, 1.0, 0.80, 1.0, 0.86, 0.62, 0.42];
+            let shaped = lv.powf(0.65);
+            let mut row = container.w(px(62.0)).gap(px(3.5));
+            for (idx, &w) in weights.iter().enumerate() {
+                let ripple = 0.84 + 0.16 * (phase * 5.0 + idx as f32 * 0.7).sin();
+                let h = (4.0 + 18.0 * shaped * w * ripple).clamp(4.0, 22.0);
                 row = row.child(
                     div()
-                        .w(px(3.5))
+                        .w(px(3.0))
                         .h(px(h))
                         .rounded(px(99.0))
-                        .bg(rgb(EMERALD)),
+                        .bg(rgba(0xFFFFFFEB)),
                 );
             }
             row
