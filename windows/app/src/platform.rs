@@ -441,7 +441,7 @@ pub fn apply_pill_window_region(hwnd_raw: isize, width_px: i32, height_px: i32, 
         let ellipse = (radius_px * 2).max(2);
         let rgn = CreateRoundRectRgn(0, 0, width_px + 1, height_px + 1, ellipse, ellipse);
         if !rgn.is_invalid() {
-            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+            let _ = SetWindowRgn(hwnd, rgn, true);
         }
     }
     #[cfg(not(target_os = "windows"))]

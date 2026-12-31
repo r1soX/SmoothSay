@@ -202,10 +202,10 @@ impl SmoothSayView {
             // Cut a true macOS oval/pill Win32 window region (zero ghost rectangle!)
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let Ok(wh) = HasWindowHandle::window_handle(win) {
-                if let RawWindowHandle::Win32(h) = wh.as_raw() {
+                if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
                     let scale = win.scale_factor();
                     crate::platform::apply_pill_window_region(
-                        h.hwnd.get(),
+                        win32_h.hwnd.get(),
                         (w * scale).round() as i32,
                         (h * scale).round() as i32,
                         (radius_logical * scale).round() as i32,
