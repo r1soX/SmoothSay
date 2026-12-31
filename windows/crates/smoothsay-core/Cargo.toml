@@ -1,6 +1,6 @@
 [package]
 name = "smoothsay-core"
-version = "0.0.0-dev"
+version = "0.0.0"
 edition = "2021"
 license = "MIT"
 description = "Cross-platform Rust core for SmoothSay (domain, prompts, snippets, redactor, SQLite, meeting merger, exporter, model catalog)."

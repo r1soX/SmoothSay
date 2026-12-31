@@ -38,6 +38,15 @@ class SyncWindowsVersionTests(unittest.TestCase):
             self.assertIn('version = "1.5.0"', (dst / "src-tauri" / "Cargo.toml").read_text())
             self.assertIn('version = "1.5.0"', (dst / "crates" / "smoothsay-core" / "Cargo.toml").read_text())
 
+            beta = subprocess.run(
+                [sys.executable, str(SYNC_SCRIPT), "--windows-dir", str(dst), "--version", "v1.5.0-beta.2"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(beta.returncode, 0, beta.stderr)
+            self.assertEqual(json.loads((dst / "src-tauri" / "tauri.conf.json").read_text())["version"], "1.5.0-2")
+
 
 if __name__ == "__main__":
     unittest.main()

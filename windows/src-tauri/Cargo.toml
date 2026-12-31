@@ -1,6 +1,6 @@
 [package]
 name = "smoothsay-windows"
-version = "0.0.0-dev"
+version = "0.0.0"
 description = "SmoothSay for Windows — 100% offline voice dictation, Voice Command Mode, and meeting recorder."
 authors = ["r1soX"]
 license = "MIT"

@@ -31,6 +31,14 @@ def sync_cargo_version(path: Path, version: str) -> None:
     path.write_text(updated, encoding="utf-8")
 
 
+def msi_compatible_version(version: str) -> str:
+    """WiX MSI only allows numeric prerelease identifiers (<= 65535), e.g. 1.5.0-beta.2 -> 1.5.0-2."""
+    match = re.match(r"^([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)$", version)
+    if match:
+        return f"{match.group(1)}-{match.group(2)}"
+    return version
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--windows-dir", required=True, type=Path)
@@ -41,12 +49,13 @@ def main() -> None:
     if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$", version):
         raise SystemExit(f"Invalid SemVer version: {version}")
 
+    tauri_version = msi_compatible_version(version)
     root = args.windows_dir
     sync_json_version(root / "package.json", version)
-    sync_json_version(root / "src-tauri" / "tauri.conf.json", version)
+    sync_json_version(root / "src-tauri" / "tauri.conf.json", tauri_version)
     sync_cargo_version(root / "src-tauri" / "Cargo.toml", version)
     sync_cargo_version(root / "crates" / "smoothsay-core" / "Cargo.toml", version)
-    print(f"Synchronized Windows manifests to {version}")
+    print(f"Synchronized Windows manifests to {version} (tauri/msi: {tauri_version})")
 
 
 if __name__ == "__main__":
