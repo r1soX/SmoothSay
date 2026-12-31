@@ -23,7 +23,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 smoothsay-core = { path = "../crates/smoothsay-core" }
 uuid = { version = "1.11", features = ["v4"] }
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 sherpa-onnx = "2.0.4"
