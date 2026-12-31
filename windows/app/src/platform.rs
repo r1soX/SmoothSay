@@ -471,22 +471,47 @@ pub fn system_info_summary() -> String {
     }
 }
 
-/// Clears Windows DWM rectangular backdrop/shadow on a DirectComposition transparent HUD popup
-/// while preserving smooth per-pixel alpha transparency for our anti-aliased oval pill!
+/// Completely removes Windows 10/11 DWM non-client shadow, glass frame, and rectangular backdrop
+/// on a DirectComposition transparent HUD popup — leaving ONLY our pure anti-aliased oval pill!
 pub fn clear_hud_dwm_backdrop(hwnd_raw: isize) {
     #[cfg(target_os = "windows")]
     unsafe {
         use windows::core::PCSTR;
         use windows::Win32::Foundation::{BOOL, HWND};
         use windows::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMSBT_NONE, DWMWA_BORDER_COLOR,
+            DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE,
             DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         };
         use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_POPUP, WS_VISIBLE,
+        };
 
         let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
 
-        // Disable Windows 11 DWM rectangular corner & border shadow around the transparent popup
+        // 1) Switch from WS_OVERLAPPED (0x0, which gets a DWM glass frame/shadow) to pure WS_POPUP
+        let popup_style = (WS_POPUP | WS_VISIBLE).0 as isize;
+        let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, popup_style);
+
+        // 2) Disable DWM non-client rendering completely (kills the rectangular glass/shadow box!)
+        let nc_disabled = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &nc_disabled as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&nc_disabled) as u32,
+        );
+
+        // 3) Disable Windows 11 system backdrop, corner rounding & border color
+        let backdrop_none = DWMSBT_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &backdrop_none as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&backdrop_none) as u32,
+        );
         let pref = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -502,8 +527,7 @@ pub fn clear_hud_dwm_backdrop(hwnd_raw: isize) {
             std::mem::size_of_val(&border_none) as u32,
         );
 
-        // Turn off ACCENT_ENABLE_TRANSPARENTGRADIENT (state=2) that GPUI sets for Transparent windows,
-        // leaving pure DirectComposition per-pixel alpha with ZERO ghost rectangle behind our oval pill!
+        // 4) Turn off ACCENT_ENABLE_TRANSPARENTGRADIENT (state=2) that GPUI sets for Transparent windows
         #[repr(C)]
         struct AccentPolicy {
             accent_state: u32,
@@ -536,6 +560,17 @@ pub fn clear_hud_dwm_backdrop(hwnd_raw: isize) {
                 let _ = set_wca(hwnd, &mut data);
             }
         }
+
+        // 5) Flush frame style change without moving/resizing/activating
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     #[cfg(not(target_os = "windows"))]
     {
