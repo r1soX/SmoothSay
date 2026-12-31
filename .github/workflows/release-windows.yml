@@ -89,11 +89,19 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
+          $isPre = $env:SHORT_VERSION -match '(beta|alpha|rc)'
           if (gh release view "$env:TAG" 2>$null) {
             gh release upload "$env:TAG" `
               "release_artifacts_win/$exeName" `
               "release_artifacts_win/SHA256SUMS-windows.txt" `
               --clobber
+          } elseif ($isPre) {
+            gh release create "$env:TAG" `
+              "release_artifacts_win/$exeName" `
+              "release_artifacts_win/SHA256SUMS-windows.txt" `
+              --title "SmoothSay for Windows v$($env:SHORT_VERSION)" `
+              --notes-file windows/CHANGELOG.md `
+              --prerelease
           } else {
             gh release create "$env:TAG" `
               "release_artifacts_win/$exeName" `

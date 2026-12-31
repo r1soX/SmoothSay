@@ -87,10 +87,42 @@ pub struct RemoteReleaseItem {
     pub notes: String,
 }
 
+#[derive(Debug, Clone)]
+pub enum UpdateCheckState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available {
+        version: String,
+        download_url: String,
+        is_prerelease: bool,
+    },
+    Downloading {
+        version: String,
+        progress: f32,
+    },
+    Error(String),
+}
+
 #[derive(Debug, Clone, Deserialize)]
-struct RemoteReleasesFeed {
+struct GitHubReleaseDto {
+    tag_name: String,
     #[serde(default)]
-    releases: Vec<RemoteReleaseItem>,
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    published_at: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    assets: Vec<GitHubAssetDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct GitHubAssetDto {
+    name: String,
+    browser_download_url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +163,7 @@ pub struct AppRuntime {
     pub total_storage_mb: AtomicU32,
     pub releases_cache: Mutex<Vec<RemoteReleaseItem>>,
     pub checking_updates: AtomicBool,
+    pub update_state: Mutex<UpdateCheckState>,
     pub file_busy: AtomicBool,
     pub file_result: Mutex<Option<FileJobResult>>,
     pub file_ai_output: Mutex<Option<String>>,
@@ -221,6 +254,7 @@ impl AppRuntime {
             total_storage_mb: AtomicU32::new(0),
             releases_cache: Mutex::new(initial_releases),
             checking_updates: AtomicBool::new(false),
+            update_state: Mutex::new(UpdateCheckState::Idle),
             file_busy: AtomicBool::new(false),
             file_result: Mutex::new(None),
             file_ai_output: Mutex::new(None),
@@ -1118,35 +1152,216 @@ impl AppRuntime {
         if self.checking_updates.swap(true, Ordering::SeqCst) {
             return;
         }
+        let channel = self.settings_snapshot().update_channel;
+        if let Ok(mut st) = self.update_state.lock() {
+            *st = UpdateCheckState::Checking;
+        }
+        self.request_repaint();
+
         let rt = Arc::clone(self);
         std::thread::spawn(move || {
-            let url = if lang == "en" {
-                "https://r1sox.github.io/SmoothSay/releases-windows.en.json"
-            } else {
-                "https://r1sox.github.io/SmoothSay/releases-windows.json"
-            };
+            logger::info(&format!(
+                "Checking Windows updates (channel={channel}, current={})",
+                env!("CARGO_PKG_VERSION")
+            ));
             let res = reqwest::blocking::Client::builder()
                 .user_agent("SmoothSay-Windows")
-                .timeout(Duration::from_secs(12))
+                .timeout(Duration::from_secs(15))
                 .build()
                 .map_err(|e| e.to_string())
-                .and_then(|c| c.get(url).send().map_err(|e| e.to_string()))
+                .and_then(|c| {
+                    c.get("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=25")
+                        .send()
+                        .map_err(|e| format!("Network error: {e}"))
+                })
                 .and_then(|r| {
                     if !r.status().is_success() {
-                        Err(format!("HTTP {}", r.status()))
+                        Err(format!("GitHub API HTTP {}", r.status()))
                     } else {
-                        r.json::<RemoteReleasesFeed>().map_err(|e| e.to_string())
+                        r.json::<Vec<GitHubReleaseDto>>().map_err(|e| e.to_string())
                     }
                 });
+
             rt.checking_updates.store(false, Ordering::SeqCst);
-            let items = match res {
-                Ok(feed) if !feed.releases.is_empty() => feed.releases,
-                _ => parse_bundled_windows_changelog(&lang),
-            };
-            if let Ok(mut g) = rt.releases_cache.lock() {
-                *g = items;
+            match res {
+                Ok(all_releases) => {
+                    // Only consider Windows releases (`win-v*`)!
+                    let win_releases: Vec<GitHubReleaseDto> = all_releases
+                        .into_iter()
+                        .filter(|r| !r.draft && r.tag_name.starts_with("win-v"))
+                        .collect();
+
+                    // Merge remote Windows releases into Version History (fallback to bundled changelog)
+                    let mut history_items: Vec<RemoteReleaseItem> = win_releases
+                        .iter()
+                        .map(|r| {
+                            let ver = r.tag_name.trim_start_matches("win-v").to_string();
+                            let date = r.published_at.split('T').next().unwrap_or("").to_string();
+                            RemoteReleaseItem {
+                                version: ver,
+                                date,
+                                notes_markdown: r.body.clone(),
+                                notes: String::new(),
+                            }
+                        })
+                        .collect();
+                    if history_items.is_empty() {
+                        history_items = parse_bundled_windows_changelog(&lang);
+                    }
+                    if let Ok(mut g) = rt.releases_cache.lock() {
+                        *g = history_items;
+                    }
+
+                    // Filter by selected channel ("stable" vs "beta")
+                    let allow_beta = channel == "beta";
+                    let best = win_releases
+                        .into_iter()
+                        .filter(|r| {
+                            let ver = r.tag_name.trim_start_matches("win-v");
+                            let is_pre = r.prerelease || is_prerelease_ver(ver);
+                            allow_beta || !is_pre
+                        })
+                        .max_by(|a, b| {
+                            compare_semver(
+                                a.tag_name.trim_start_matches("win-v"),
+                                b.tag_name.trim_start_matches("win-v"),
+                            )
+                        });
+
+                    let current = env!("CARGO_PKG_VERSION");
+                    let next_state = match best {
+                        Some(rel) => {
+                            let latest_ver = rel.tag_name.trim_start_matches("win-v").to_string();
+                            let exe_url = rel
+                                .assets
+                                .into_iter()
+                                .find(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
+                                .map(|a| a.browser_download_url);
+                            if compare_semver(&latest_ver, current) == std::cmp::Ordering::Greater {
+                                if let Some(url) = exe_url {
+                                    logger::info(&format!(
+                                        "Update available: v{latest_ver} (current v{current})"
+                                    ));
+                                    UpdateCheckState::Available {
+                                        is_prerelease: rel.prerelease || is_prerelease_ver(&latest_ver),
+                                        version: latest_ver,
+                                        download_url: url,
+                                    }
+                                } else {
+                                    UpdateCheckState::UpToDate
+                                }
+                            } else {
+                                logger::info(&format!(
+                                    "Up to date (current v{current}, latest on {channel} is v{latest_ver})"
+                                ));
+                                UpdateCheckState::UpToDate
+                            }
+                        }
+                        None => {
+                            logger::info(&format!(
+                                "No published win-v* releases on {channel} channel yet"
+                            ));
+                            UpdateCheckState::UpToDate
+                        }
+                    };
+                    if let Ok(mut st) = rt.update_state.lock() {
+                        *st = next_state;
+                    }
+                }
+                Err(err) => {
+                    logger::error(&format!("Update check failed: {err}"));
+                    if let Ok(mut st) = rt.update_state.lock() {
+                        *st = UpdateCheckState::Error(err);
+                    }
+                }
             }
             rt.request_repaint();
+        });
+    }
+
+    /// Downloads the Windows NSIS `.exe` update with live progress, stops local runtimes,
+    /// launches the installer, and exits so the upgrade completes cleanly.
+    pub fn download_and_install_update_async(self: &Arc<Self>, version: String, url: String) {
+        let rt = Arc::clone(self);
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+
+            logger::info(&format!("Downloading SmoothSay update v{version} from {url}"));
+            if let Ok(mut st) = rt.update_state.lock() {
+                *st = UpdateCheckState::Downloading {
+                    version: version.clone(),
+                    progress: 0.01,
+                };
+            }
+            rt.request_repaint();
+
+            let dest = std::env::temp_dir().join(format!("SmoothSay-{version}-windows-x64-setup.exe"));
+            let dl_res: Result<(), String> = (|| {
+                let client = reqwest::blocking::Client::builder()
+                    .user_agent("SmoothSay-Windows")
+                    .timeout(Duration::from_secs(300))
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                let mut resp = client
+                    .get(&url)
+                    .send()
+                    .map_err(|e| format!("Download failed: {e}"))?;
+                if !resp.status().is_success() {
+                    return Err(format!("HTTP {} downloading update", resp.status()));
+                }
+                let total = resp.content_length().unwrap_or(0);
+                let mut out = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
+                let mut buf = [0u8; 64 * 1024];
+                let mut done: u64 = 0;
+                loop {
+                    let n = resp.read(&mut buf).map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        break;
+                    }
+                    out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                    done += n as u64;
+                    let prog = if total > 0 {
+                        (done as f32 / total as f32).clamp(0.01, 0.99)
+                    } else {
+                        0.5
+                    };
+                    if let Ok(mut st) = rt.update_state.lock() {
+                        *st = UpdateCheckState::Downloading {
+                            version: version.clone(),
+                            progress: prog,
+                        };
+                    }
+                    rt.request_repaint();
+                }
+                Ok(())
+            })();
+
+            match dl_res {
+                Ok(()) => {
+                    logger::info(&format!(
+                        "Update downloaded to {}; shutting down and launching installer",
+                        dest.display()
+                    ));
+                    rt.shutdown();
+                    if let Err(err) = std::process::Command::new(&dest).spawn() {
+                        logger::error(&format!("Failed to launch update installer: {err}"));
+                        if let Ok(mut st) = rt.update_state.lock() {
+                            *st = UpdateCheckState::Error(format!("Failed to launch installer: {err}"));
+                        }
+                        rt.request_repaint();
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                    std::process::exit(0);
+                }
+                Err(err) => {
+                    logger::error(&format!("Update download error: {err}"));
+                    if let Ok(mut st) = rt.update_state.lock() {
+                        *st = UpdateCheckState::Error(err);
+                    }
+                    rt.request_repaint();
+                }
+            }
         });
     }
 
@@ -1218,6 +1433,44 @@ impl AppRuntime {
         if let Ok(mut llama) = self.local_llama.lock() {
             llama.stop();
         }
+    }
+}
+
+fn is_prerelease_ver(ver: &str) -> bool {
+    let low = ver.to_lowercase();
+    low.contains("beta") || low.contains("alpha") || low.contains("rc")
+}
+
+/// Compares SemVer strings including prerelease (`1.0.0 > 1.0.0-beta.2 > 1.0.0-beta.1`).
+fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
+    fn parse(v: &str) -> ((u64, u64, u64), Option<u64>) {
+        let clean = v.trim().trim_start_matches('v');
+        let (core, pre) = clean.split_once('-').map_or((clean, None), |(c, p)| (c, Some(p)));
+        let mut nums = core.split('.').map(|s| s.parse::<u64>().unwrap_or(0));
+        let triple = (
+            nums.next().unwrap_or(0),
+            nums.next().unwrap_or(0),
+            nums.next().unwrap_or(0),
+        );
+        let pre_num = pre.map(|p| {
+            p.split('.')
+                .last()
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0)
+        });
+        (triple, pre_num)
+    }
+
+    let (ac, ap) = parse(a);
+    let (bc, bp) = parse(b);
+    match ac.cmp(&bc) {
+        std::cmp::Ordering::Equal => match (ap, bp) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Greater, // stable > prerelease
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (Some(x), Some(y)) => x.cmp(&y),
+        },
+        other => other,
     }
 }
 

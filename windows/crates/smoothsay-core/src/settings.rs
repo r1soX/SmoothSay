@@ -33,6 +33,8 @@ pub struct AppSettings {
     /// `"ask"`, `"tray"`, or `"quit"`.
     pub close_behavior: String,
     pub auto_check_updates: bool,
+    /// `"stable"` or `"beta"`.
+    pub update_channel: String,
     pub watch_folder_path: String,
     pub watch_folder_enabled: bool,
     pub watch_folder_format: String,
@@ -66,6 +68,7 @@ impl Default for AppSettings {
             launch_at_login: false,
             close_behavior: "ask".into(),
             auto_check_updates: true,
+            update_channel: "beta".into(),
             watch_folder_path: String::new(),
             watch_folder_enabled: false,
             watch_folder_format: "md".into(),
