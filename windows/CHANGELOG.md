@@ -2,7 +2,7 @@
 
 Все заметные изменения SmoothSay для Windows x64 (Pure Rust + GPUI).
 
-## [1.0.0] - 2026-12-31
+## [1.0.0-beta.1] - 2026-12-31
 
 ### Новое
 - Нативное приложение для Windows x64 на чистом Rust + GPUI (Direct3D 11 + DirectWrite, без WebView2 и Electron).
