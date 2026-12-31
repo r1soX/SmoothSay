@@ -181,10 +181,10 @@ public actor ParakeetAdapter: STTEngineAdapter {
         let providerCStr = strdup("cpu")
         let modelTypeCStr = strdup("nemo_transducer")
         let decodingCStr = strdup("greedy_search")
-        defer {
-            [encoderCStr, decoderCStr, joinerCStr, tokensCStr, providerCStr, modelTypeCStr, decodingCStr]
-                .forEach { free($0) }
-        }
+        let cStrings: [UnsafeMutablePointer<CChar>?] = [
+            encoderCStr, decoderCStr, joinerCStr, tokensCStr, providerCStr, modelTypeCStr, decodingCStr,
+        ]
+        defer { cStrings.forEach { free($0) } }
 
         let threads = Int32(min(max(2, ProcessInfo.processInfo.activeProcessorCount / 2), 4))
 
