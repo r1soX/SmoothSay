@@ -476,7 +476,7 @@ jobs:
           path: pages_site
 
   release-windows:
-    name: Build & Publish Windows Release
+    name: Build & Publish Windows Release (.exe)
     needs: release
     runs-on: windows-latest
     permissions:
@@ -488,40 +488,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Setup Rust stable
+      - name: Setup Rust stable (x86_64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            windows/crates/smoothsay-core -> target
-            windows/src-tauri -> target
+          workspaces: windows
 
       - name: Synchronize Windows manifests to release version
         env:
           SHORT_VERSION: ${{ needs.release.outputs.version }}
         run: |
           python scripts/release/sync_windows_version.py `
-            --windows-dir windows `
+            --windows-root windows `
             --version "$env:SHORT_VERSION"
 
       - name: Run smoothsay-core unit tests
-        run: cargo test --manifest-path windows/crates/smoothsay-core/Cargo.toml
-
-      - name: Build Windows installers (NSIS + MSI)
         working-directory: windows
-        run: |
-          npm install
-          npm run build
-          npx tauri build --bundles nsis,msi
+        run: cargo test -p smoothsay-core
 
-      - name: Collect Windows artifacts and SHA-256 checksums
+      - name: Build Pure-Rust SmoothSay.exe (x64 release)
+        working-directory: windows
+        run: cargo build --release --target x86_64-pc-windows-msvc -p smoothsay
+
+      - name: Package NSIS installer (.exe) and SHA-256 checksum
         shell: pwsh
         env:
           SHORT_VERSION: ${{ needs.release.outputs.version }}
@@ -529,25 +522,16 @@ jobs:
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release_artifacts_win | Out-Null
 
-          $nsis = Get-ChildItem -Path "windows/src-tauri/target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
-          $msi  = Get-ChildItem -Path "windows/src-tauri/target/release/bundle/msi"  -Filter "*.msi" | Select-Object -First 1
-
-          if (-not $nsis -or -not $msi) {
-            throw "Expected both NSIS .exe and MSI installers to be built."
-          }
-
           $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
-          $msiName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64.msi"
-          Copy-Item $nsis.FullName "release_artifacts_win/$exeName"
-          Copy-Item $msi.FullName  "release_artifacts_win/$msiName"
+          $outPath = (Resolve-Path release_artifacts_win).Path + "\$exeName"
+          Push-Location windows/packaging
+          makensis "/DAPP_VERSION=$($env:SHORT_VERSION)" "/DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe" "/DOUT_FILE=$outPath" installer.nsi
+          Pop-Location
 
-          $hashes = @(
-            "$((Get-FileHash "release_artifacts_win/$exeName" -Algorithm SHA256).Hash.ToLower())  $exeName",
-            "$((Get-FileHash "release_artifacts_win/$msiName" -Algorithm SHA256).Hash.ToLower())  $msiName"
-          )
-          $hashes | Out-File -Encoding ascii -FilePath "release_artifacts_win/SHA256SUMS-windows.txt"
+          $hash = (Get-FileHash "release_artifacts_win/$exeName" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $exeName" | Out-File -Encoding ascii -FilePath "release_artifacts_win/SHA256SUMS-windows.txt"
 
-      - name: Upload Windows installers to GitHub Release
+      - name: Upload Windows .exe installer to GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -556,10 +540,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
-          $msiName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64.msi"
           gh release upload "$env:TAG" `
             "release_artifacts_win/$exeName" `
-            "release_artifacts_win/$msiName" `
             "release_artifacts_win/SHA256SUMS-windows.txt" `
             --clobber
 

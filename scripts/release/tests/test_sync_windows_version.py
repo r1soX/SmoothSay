@@ -1,51 +1,41 @@
-import json
-import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SYNC_SCRIPT = REPO_ROOT / "scripts" / "release" / "sync_windows_version.py"
-WINDOWS_DIR = REPO_ROOT / "windows"
+from scripts.release.sync_windows_version import normalize_version, sync_windows_manifests
 
 
 class SyncWindowsVersionTests(unittest.TestCase):
-    def test_syncs_all_four_windows_manifests(self) -> None:
+    def test_normalize_strips_v_prefix(self) -> None:
+        self.assertEqual(normalize_version("v1.5.0"), "1.5.0")
+        self.assertEqual(normalize_version("1.5.2-rc.1"), "1.5.2-rc.1")
+
+    def test_normalize_rejects_invalid_version(self) -> None:
+        with self.assertRaises(ValueError):
+            normalize_version("not-a-version")
+
+    def test_sync_updates_pure_rust_cargo_manifests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            dst = Path(tmp) / "windows"
-            (dst / "src-tauri").mkdir(parents=True)
-            (dst / "crates" / "smoothsay-core").mkdir(parents=True)
+            root = Path(tmp)
+            (root / "app").mkdir(parents=True)
+            (root / "crates" / "smoothsay-core").mkdir(parents=True)
 
-            shutil.copy2(WINDOWS_DIR / "package.json", dst / "package.json")
-            shutil.copy2(WINDOWS_DIR / "src-tauri" / "tauri.conf.json", dst / "src-tauri" / "tauri.conf.json")
-            shutil.copy2(WINDOWS_DIR / "src-tauri" / "Cargo.toml", dst / "src-tauri" / "Cargo.toml")
-            shutil.copy2(
-                WINDOWS_DIR / "crates" / "smoothsay-core" / "Cargo.toml",
-                dst / "crates" / "smoothsay-core" / "Cargo.toml",
+            (root / "app" / "Cargo.toml").write_text(
+                '[package]\nname = "smoothsay"\nversion = "0.0.0"\n',
+                encoding="utf-8",
+            )
+            (root / "crates" / "smoothsay-core" / "Cargo.toml").write_text(
+                '[package]\nname = "smoothsay-core"\nversion = "0.0.0"\n',
+                encoding="utf-8",
             )
 
-            proc = subprocess.run(
-                [sys.executable, str(SYNC_SCRIPT), "--windows-dir", str(dst), "--version", "v1.5.0"],
-                capture_output=True,
-                text=True,
-                check=False,
+            synced = sync_windows_manifests(root, "v1.5.0")
+            self.assertEqual(synced, "1.5.0")
+            self.assertIn('version = "1.5.0"', (root / "app" / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertIn(
+                'version = "1.5.0"',
+                (root / "crates" / "smoothsay-core" / "Cargo.toml").read_text(encoding="utf-8"),
             )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(json.loads((dst / "package.json").read_text())["version"], "1.5.0")
-            self.assertEqual(json.loads((dst / "src-tauri" / "tauri.conf.json").read_text())["version"], "1.5.0")
-            self.assertIn('version = "1.5.0"', (dst / "src-tauri" / "Cargo.toml").read_text())
-            self.assertIn('version = "1.5.0"', (dst / "crates" / "smoothsay-core" / "Cargo.toml").read_text())
-
-            beta = subprocess.run(
-                [sys.executable, str(SYNC_SCRIPT), "--windows-dir", str(dst), "--version", "v1.5.0-beta.2"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(beta.returncode, 0, beta.stderr)
-            self.assertEqual(json.loads((dst / "src-tauri" / "tauri.conf.json").read_text())["version"], "1.5.0-2")
 
 
 if __name__ == "__main__":

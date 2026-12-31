@@ -1,31 +1,31 @@
 [package]
-name = "smoothsay-windows"
+name = "smoothsay"
 version = "0.0.0"
 description = "SmoothSay for Windows — 100% offline voice dictation, Voice Command Mode, and meeting recorder."
 authors = ["r1soX"]
 license = "MIT"
 edition = "2021"
 
-[lib]
-name = "smoothsay_windows_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
+[[bin]]
+name = "SmoothSay"
+path = "src/main.rs"
 
 [dependencies]
 arboard = "3.4"
 cpal = "0.15"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = ["png"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rfd = "0.15"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 smoothsay-core = { path = "../crates/smoothsay-core" }
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-dialog = "2"
 uuid = { version = "1.11", features = ["v4"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+tray-icon = "0.19"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -35,8 +35,5 @@ windows = { version = "0.58", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-strip = true
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"

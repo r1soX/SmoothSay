@@ -65,3 +65,6 @@ fastlane/test_output
 AGENTS.md
 docs/
 .DS_Store
+windows/target/
+windows/dist/
+windows/crates/**/target/
