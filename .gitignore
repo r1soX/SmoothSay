@@ -68,3 +68,6 @@ docs/
 windows/target/
 windows/dist/
 windows/crates/**/target/
+
+# Prebuilt sherpa-onnx XCFramework (fetched by scripts/fetch_sherpa_onnx_macos.sh)
+Vendor/sherpa_onnx.xcframework/

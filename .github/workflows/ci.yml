@@ -33,11 +33,15 @@ jobs:
         with:
           path: |
             .build/artifacts
+            Vendor/sherpa_onnx.xcframework
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/SourcePackages
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift', 'project.yml') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift', 'project.yml', 'scripts/fetch_sherpa_onnx_macos.sh') }}
           restore-keys: |
             ${{ runner.os }}-spm-
+
+      - name: Fetch sherpa-onnx macOS XCFramework
+        run: bash scripts/fetch_sherpa_onnx_macos.sh
 
       - name: Run SwiftLint
         run: swiftlint lint --strict

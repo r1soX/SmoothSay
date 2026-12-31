@@ -51,6 +51,40 @@ pub fn default_stt_catalog() -> Vec<ModelDescriptor> {
             ],
         },
         ModelDescriptor {
+            id: "parakeet-tdt-0.6b-v3-int8".into(),
+            display_name: "NVIDIA Parakeet TDT 0.6B v3 (RU / EN + 23)".into(),
+            engine_kind: STTEngineKind::Parakeet,
+            approximate_size_mb: 640,
+            is_recommended: true,
+            summary: "NVIDIA top accuracy · native punctuation · RU/EN + 23 languages".into(),
+            bundle_assets: vec![
+                ModelBundleAsset {
+                    filename: "encoder.int8.onnx".into(),
+                    download_url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/encoder.int8.onnx".into(),
+                    is_gzipped: false,
+                    approximate_size_mb: 623,
+                },
+                ModelBundleAsset {
+                    filename: "decoder.int8.onnx".into(),
+                    download_url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/decoder.int8.onnx".into(),
+                    is_gzipped: false,
+                    approximate_size_mb: 11,
+                },
+                ModelBundleAsset {
+                    filename: "joiner.int8.onnx".into(),
+                    download_url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/joiner.int8.onnx".into(),
+                    is_gzipped: false,
+                    approximate_size_mb: 6,
+                },
+                ModelBundleAsset {
+                    filename: "tokens.txt".into(),
+                    download_url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/tokens.txt".into(),
+                    is_gzipped: false,
+                    approximate_size_mb: 1,
+                },
+            ],
+        },
+        ModelDescriptor {
             id: "large-v3-turbo-q5_0".into(),
             display_name: "Whisper Large v3 Turbo (Q5_0)".into(),
             engine_kind: STTEngineKind::Whisper,

@@ -31,8 +31,8 @@
 
 Most macOS dictation tools either lock basic features behind **$15–30/mo subscriptions**, upload your private voice to the cloud, or force you to configure local servers by hand. **SmoothSay** gives you a native SwiftUI voice workspace that runs **100% locally on your Mac**:
 
-> **🚀 Dual Local STT Engines: `whisper.cpp` Metal + `TinyASR` (38 MB · 60× Real-Time CPU)**  
-> Pick **`TinyASR Ultra-Fast (EN / RU / UK)`** (Telegram's open-source INT4 Zipformer, Apache-2.0) for ~120 ms dictations, ~38 MB download, and 3× lower RAM on 8 GB Macs — or switch in 1 click to **`Whisper Large v3 Turbo`** on Apple Silicon Metal for maximum accuracy in heavy noise and mixed languages.
+> **🚀 Three Local STT Engines: `TinyASR` (38 MB) + `NVIDIA Parakeet TDT 0.6B v3` + `whisper.cpp` Metal**  
+> Pick **`TinyASR Ultra-Fast`** (~38 MB, ~120 ms CPU) for instant dictations on 8 GB machines, **`NVIDIA Parakeet TDT 0.6B v3`** (~640 MB INT8, RU/EN + 23 European languages with native punctuation via in-process `sherpa-onnx`), or **`Whisper Large v3 Turbo`** for heavy noise and mixed languages — switching in 1 click automatically unloads inactive models from RAM.
 
 > **⚡ Inline Voice Command Mode (Edit Any Text With Your Voice)**  
 > Highlight any text in Mail, Telegram, Slack, Notion, or Xcode → hold your hotkey → say *"Make this shorter and more polite"*, *"Translate to English"*, or *"Format as bullet points"*. Local AI transforms and replaces your selection in-place — **zero cloud, zero copy-pasting**.

@@ -5,6 +5,7 @@ use crate::theme::{
 };
 use crate::ui::SmoothSayView;
 use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
+use smoothsay_core::domain::STTEngineKind;
 use smoothsay_core::models::{default_llm_catalog, default_stt_catalog, ModelDescriptor};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -314,6 +315,13 @@ fn render_model_card(
                                     .text_color(rgb(TEXT_MUTED))
                                     .child(format!("{} MB", model.approximate_size_mb)),
                             )
+                            .when(model.engine_kind == STTEngineKind::Parakeet, |d| {
+                                d.child(pill_badge(
+                                    "NVIDIA · ONNX",
+                                    rgba(0x22C55E28),
+                                    rgb(0x4ADE80),
+                                ))
+                            })
                             .when(model.is_recommended, |d| {
                                 d.child(pill_badge(
                                     t("Рекомендуется", "Recommended"),

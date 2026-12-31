@@ -5,6 +5,7 @@ mod audio;
 mod hud;
 mod local_llm;
 mod logger;
+mod parakeet;
 mod platform;
 mod sounds;
 mod state;

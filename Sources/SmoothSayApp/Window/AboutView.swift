@@ -125,8 +125,8 @@ struct AboutSectionCard: View {
                             .foregroundStyle(.secondary)
                         Text(
                             localized(
-                                "TinyASR + whisper.cpp + Qwen (100% офлайн)",
-                                "TinyASR + whisper.cpp + Qwen (100% offline)"
+                                "TinyASR + NVIDIA Parakeet + whisper.cpp + Qwen (100% офлайн)",
+                                "TinyASR + NVIDIA Parakeet + whisper.cpp + Qwen (100% offline)"
                             )
                         )
                     }

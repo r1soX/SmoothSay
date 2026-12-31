@@ -67,9 +67,11 @@ extension AppViewModel {
     ) -> LocalSTTRouter {
         let whisper = makeWhisperAdapter(modelLock: modelLock, modelManager: modelManager)
         let tinyASR = makeTinyASRAdapter(modelLock: modelLock, modelManager: modelManager)
+        let parakeet = makeParakeetAdapter(modelLock: modelLock, modelManager: modelManager)
         return LocalSTTRouter(
             whisper: whisper,
             tinyASR: tinyASR,
+            parakeet: parakeet,
             activeEngineProvider: {
                 let preferredID = modelLock.withLock { $0 }
                 if let preferred = WhisperModelDescriptor.catalog.first(where: { $0.id == preferredID }),
@@ -91,16 +93,7 @@ extension AppViewModel {
     ) -> WhisperCppAdapter {
         WhisperCppAdapter(
             modelURLProvider: {
-                let preferredID = modelLock.withLock { $0 }
-                if let preferred = WhisperModelDescriptor.catalog.first(where: {
-                    $0.id == preferredID && $0.engineKind == .whisper
-                }), await modelManager.isDownloaded(preferred) {
-                    return await modelManager.localURL(for: preferred)
-                }
-                if let fallback = await modelManager.downloadedModels().first(where: { $0.engineKind == .whisper }) {
-                    return await modelManager.localURL(for: fallback)
-                }
-                return nil
+                await resolveModelURL(kind: .whisper, modelLock: modelLock, modelManager: modelManager)
             },
             idleUnloadInterval: adaptiveIdleUnloadInterval
         )
@@ -112,21 +105,42 @@ extension AppViewModel {
     ) -> TinyASRAdapter {
         TinyASRAdapter(
             bundlePathsProvider: {
-                let preferredID = modelLock.withLock { $0 }
-                if let preferred = WhisperModelDescriptor.catalog.first(where: {
-                    $0.id == preferredID && $0.engineKind == .tinyASR
-                }), await modelManager.isDownloaded(preferred) {
-                    let dir = await modelManager.localURL(for: preferred)
-                    return TinyASRBundlePaths.enRuUk(in: dir)
-                }
-                if let fallback = await modelManager.downloadedModels().first(where: { $0.engineKind == .tinyASR }) {
-                    let dir = await modelManager.localURL(for: fallback)
-                    return TinyASRBundlePaths.enRuUk(in: dir)
-                }
-                return nil
+                guard let dir = await resolveModelURL(kind: .tinyASR, modelLock: modelLock, modelManager: modelManager)
+                else { return nil }
+                return TinyASRBundlePaths.enRuUk(in: dir)
             },
             idleUnloadInterval: adaptiveIdleUnloadInterval
         )
+    }
+
+    static func makeParakeetAdapter(
+        modelLock: OSAllocatedUnfairLock<String>,
+        modelManager: ModelManager
+    ) -> ParakeetAdapter {
+        ParakeetAdapter(
+            bundlePathsProvider: {
+                guard let dir = await resolveModelURL(kind: .parakeet, modelLock: modelLock, modelManager: modelManager)
+                else { return nil }
+                return ParakeetBundlePaths.tdtV3Int8(in: dir)
+            },
+            idleUnloadInterval: adaptiveIdleUnloadInterval
+        )
+    }
+
+    private static func resolveModelURL(
+        kind: STTEngineKind,
+        modelLock: OSAllocatedUnfairLock<String>,
+        modelManager: ModelManager
+    ) async -> URL? {
+        let preferredID = modelLock.withLock { $0 }
+        let match = WhisperModelDescriptor.catalog.first { $0.id == preferredID && $0.engineKind == kind }
+        if let preferred = match, await modelManager.isDownloaded(preferred) {
+            return await modelManager.localURL(for: preferred)
+        }
+        if let fallback = await modelManager.downloadedModels().first(where: { $0.engineKind == kind }) {
+            return await modelManager.localURL(for: fallback)
+        }
+        return nil
     }
 
     static func makeLocalLlamaAdapter(
