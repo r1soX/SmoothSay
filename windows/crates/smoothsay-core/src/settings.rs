@@ -12,10 +12,11 @@ pub struct AppSettings {
     pub selected_llm_model_id: String,
     pub speech_language: String,
     pub hotkey_trigger: String,
-    /// Custom Windows Virtual-Key code (`VK_*`), used when `hotkey_trigger == "custom"`.
     pub hotkey_vk: u32,
     pub hotkey_label: String,
     pub selected_microphone: Option<String>,
+    /// `"rawOnly"`, `"autoAI"`, or `"askInHUD"`.
+    pub ai_mode: String,
     pub ai_provider: String,
     pub ai_tone: PostProcessingTone,
     pub translation_mode: TranslationMode,
@@ -28,6 +29,11 @@ pub struct AppSettings {
     pub hud_position: String,
     pub show_recording_timer: bool,
     pub recording_sounds: bool,
+    pub launch_at_login: bool,
+    pub auto_check_updates: bool,
+    pub watch_folder_path: String,
+    pub watch_folder_enabled: bool,
+    pub watch_folder_format: String,
 }
 
 impl Default for AppSettings {
@@ -39,9 +45,10 @@ impl Default for AppSettings {
             selected_llm_model_id: "qwen2.5-3b-instruct-q4_k_m".into(),
             speech_language: "auto".into(),
             hotkey_trigger: "rightAlt".into(),
-            hotkey_vk: 0xA5, // VK_RMENU
+            hotkey_vk: 0xA5,
             hotkey_label: "Right Alt".into(),
             selected_microphone: None,
+            ai_mode: "askInHUD".into(),
             ai_provider: "localLlama".into(),
             ai_tone: PostProcessingTone::Auto,
             translation_mode: TranslationMode::Disabled,
@@ -54,6 +61,11 @@ impl Default for AppSettings {
             hud_position: "top".into(),
             show_recording_timer: true,
             recording_sounds: true,
+            launch_at_login: false,
+            auto_check_updates: true,
+            watch_folder_path: String::new(),
+            watch_folder_enabled: false,
+            watch_folder_format: "md".into(),
         }
     }
 }

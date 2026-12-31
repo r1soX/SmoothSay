@@ -245,7 +245,15 @@ export function App() {
         />
       )}
 
-      {tab === "files" && <FilesView hasModel={hasModel} t={t} />}
+      {tab === "files" && (
+        <FilesView
+          hasModel={hasModel}
+          settings={snapshot.settings}
+          t={t}
+          onUpdateSettings={handleUpdateSettings}
+          onRefresh={refresh}
+        />
+      )}
 
       {tab === "history" && (
         <HistoryDictionaryView
@@ -278,6 +286,7 @@ export function App() {
           settings={snapshot.settings}
           microphones={snapshot.microphones}
           localAIRuntimeInstalled={snapshot.local_ai_runtime_installed}
+          downloadedLLMCount={snapshot.llm_models.filter((m) => snapshot.downloaded_model_ids.includes(m.id)).length}
           t={t}
           onUpdate={handleUpdateSettings}
           onRefreshMics={async () => {
@@ -289,7 +298,14 @@ export function App() {
       )}
 
       {tab === "updates" && (
-        <UpdatesView version={snapshot.version} platform={snapshot.platform} t={t} />
+        <UpdatesView
+          version={snapshot.version}
+          platform={snapshot.platform}
+          dataDirPath={snapshot.data_dir_path}
+          settings={snapshot.settings}
+          t={t}
+          onUpdateSettings={handleUpdateSettings}
+        />
       )}
     </div>
   );

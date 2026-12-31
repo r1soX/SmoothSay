@@ -51,6 +51,7 @@ export interface AppSettings {
   hotkey_vk: number;
   hotkey_label: string;
   selected_microphone: string | null;
+  ai_mode: "rawOnly" | "autoAI" | "askInHUD";
   ai_provider: string;
   ai_tone: "auto" | "natural" | "professional" | "concise";
   translation_mode: "disabled" | "toEnglish" | "toRussian";
@@ -63,11 +64,25 @@ export interface AppSettings {
   hud_position: string;
   show_recording_timer: boolean;
   recording_sounds: boolean;
+  launch_at_login: boolean;
+  auto_check_updates: boolean;
+  watch_folder_path: string;
+  watch_folder_enabled: boolean;
+  watch_folder_format: string;
+}
+
+export interface RemoteReleaseItem {
+  version: string;
+  date: string;
+  notes_markdown: string;
+  notes: string;
 }
 
 export interface AppSnapshot {
   version: string;
   platform: string;
+  data_dir_path: string;
+  models_dir_path: string;
   settings: AppSettings;
   stt_models: ModelDescriptor[];
   llm_models: ModelDescriptor[];
@@ -88,7 +103,12 @@ export const downloadModel = (modelId: string) => invoke<void>("download_model",
 export const deleteModel = (modelId: string) => invoke<void>("delete_model", { modelId });
 export const installLocalAIRuntime = () => invoke<void>("install_local_ai_runtime");
 export const previewHud = () => invoke<void>("preview_hud");
+export const chooseHudAction = (action: "raw" | "ai" | "translate" | "cancel") =>
+  invoke<DictationHistoryEntry | null>("choose_hud_action", { action });
 export const openLogFile = () => invoke<void>("open_log_file");
+export const openExternalUrl = (url: string) => invoke<void>("open_external_url", { url });
+export const checkForUpdates = (lang: "ru" | "en") =>
+  invoke<RemoteReleaseItem[]>("check_for_updates", { lang });
 export const revealModelsFolder = () => invoke<void>("reveal_models_folder");
 export const startRecording = () => invoke<void>("start_recording");
 export const stopRecordingAndTranscribe = (inject: boolean) =>
@@ -105,6 +125,11 @@ export const deleteDictionaryEntry = (id: string) => invoke<void>("delete_dictio
 export const deleteHistoryEntry = (id: string) => invoke<void>("delete_history_entry", { id });
 export const clearHistory = () => invoke<void>("clear_history");
 export const copyToClipboard = (text: string) => invoke<void>("copy_to_clipboard", { text });
+
+export async function pickDirectory(): Promise<string | null> {
+  const selected = await open({ directory: true, multiple: false });
+  return typeof selected === "string" ? selected : null;
+}
 
 export async function pickAudioFile(): Promise<string | null> {
   const selected = await open({

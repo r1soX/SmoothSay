@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { HUDCapsule } from "../components/HUDCapsule";
+import { chooseHudAction } from "../lib/tauri";
 
 interface HudStatePayload {
   state: string;
   animation: string;
   show_timer: boolean;
-  engine: string;
+  ui_language: "ru" | "en";
+  ai_available: boolean;
+  preview_text?: string | null;
 }
 
 export function FloatingHUD() {
@@ -14,7 +17,8 @@ export function FloatingHUD() {
     state: "recording",
     animation: "classicBars",
     show_timer: true,
-    engine: "tinyasr",
+    ui_language: "ru",
+    ai_available: false,
   });
   const [elapsed, setElapsed] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -43,6 +47,18 @@ export function FloatingHUD() {
     return () => window.clearInterval(id);
   }, [payload.state]);
 
+  useEffect(() => {
+    if (payload.state !== "review") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "1") chooseHudAction("raw");
+      else if (e.key === "2") chooseHudAction("ai");
+      else if (e.key === "3") chooseHudAction("translate");
+      else if (e.key === "Escape") chooseHudAction("cancel");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [payload.state]);
+
   return (
     <div className="hud-stage">
       <HUDCapsule
@@ -51,6 +67,10 @@ export function FloatingHUD() {
         showTimer={payload.show_timer}
         elapsedSeconds={elapsed}
         audioLevel={audioLevel}
+        uiLanguage={payload.ui_language}
+        onReviewAction={(action) => {
+          chooseHudAction(action).catch(() => {});
+        }}
       />
     </div>
   );

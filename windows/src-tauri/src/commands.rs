@@ -1,12 +1,17 @@
 use crate::audio::{list_input_devices, ActiveRecording};
 use crate::logger;
-use crate::platform::{open_file_in_default_app, open_folder_in_explorer, set_hotkey_trigger};
+use crate::platform::{
+    open_file_in_default_app, open_folder_in_explorer, open_url_in_browser, set_hotkey_trigger,
+    set_launch_at_login,
+};
 use crate::sounds::{play_start_sound, play_stop_sound};
-use crate::AppState;
-use serde::Serialize;
+use crate::{AppState, PendingReview};
+use serde::{Deserialize, Serialize};
 use smoothsay_core::ai::{polish_text, run_meeting_template, AIConfig};
 use smoothsay_core::audio_decode::decode_to_16khz_mono;
-use smoothsay_core::domain::{DictationHistoryEntry, DictionaryEntry, STTEngineKind, TranscriptSegment};
+use smoothsay_core::domain::{
+    DictationHistoryEntry, DictionaryEntry, STTEngineKind, TranscriptSegment, TranslationMode,
+};
 use smoothsay_core::downloader::{
     delete_model as core_delete_model, download_model as core_download_model, is_model_downloaded,
     model_local_path,
@@ -26,6 +31,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State};
 pub struct AppSnapshot {
     pub version: String,
     pub platform: String,
+    pub data_dir_path: String,
+    pub models_dir_path: String,
     pub settings: AppSettings,
     pub stt_models: Vec<ModelDescriptor>,
     pub llm_models: Vec<ModelDescriptor>,
@@ -50,13 +57,41 @@ struct HudStatePayload {
     state: String,
     animation: String,
     show_timer: bool,
-    engine: String,
+    ui_language: String,
+    ai_available: bool,
+    preview_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteReleaseItem {
+    pub version: String,
+    pub date: String,
+    #[serde(default)]
+    pub notes_markdown: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RemoteReleasesFeed {
+    #[serde(default)]
+    releases: Vec<RemoteReleaseItem>,
 }
 
 #[tauri::command]
 pub async fn get_app_snapshot(app: AppHandle) -> Result<AppSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
+        // Wait briefly if WebView2 invoked before setup() finished manage().
+        for _ in 0..40 {
+            if app.try_state::<AppState>().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "AppState is still initializing. Click Retry.".to_string())?;
+
         let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
         let stt_models = default_stt_catalog();
         let llm_models = default_llm_catalog();
@@ -84,6 +119,8 @@ pub async fn get_app_snapshot(app: AppHandle) -> Result<AppSnapshot, String> {
         Ok(AppSnapshot {
             version: env!("CARGO_PKG_VERSION").to_string(),
             platform: state.platform.platform_name().to_string(),
+            data_dir_path: state.data_dir.to_string_lossy().to_string(),
+            models_dir_path: state.models_dir.to_string_lossy().to_string(),
             settings,
             stt_models,
             llm_models,
@@ -104,6 +141,7 @@ pub async fn get_app_snapshot(app: AppHandle) -> Result<AppSnapshot, String> {
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<(), String> {
     set_hotkey_trigger(&settings.hotkey_trigger, settings.hotkey_vk);
+    let _ = set_launch_at_login(settings.launch_at_login);
     settings.save(&state.settings_path)?;
     let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
     let switched_stt = guard.selected_model_id != settings.selected_model_id;
@@ -143,6 +181,7 @@ pub async fn download_model(app: AppHandle, model_id: String) -> Result<(), Stri
 
     let app_clone = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        logger::info(&format!("Downloading model {}", model.id));
         let mut last_sent = -1.0f64;
         core_download_model(&models_dir, &model, |progress| {
             if progress >= 1.0 || last_sent < 0.0 || (progress - last_sent).abs() >= 0.01 {
@@ -204,23 +243,61 @@ pub fn open_log_file() -> Result<(), String> {
     open_file_in_default_app(&path)
 }
 
-fn show_hud(app: &AppHandle, state_label: &str, settings: &AppSettings) {
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    open_url_in_browser(&url)
+}
+
+#[tauri::command]
+pub async fn check_for_updates(lang: String) -> Result<Vec<RemoteReleaseItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = if lang == "en" {
+            "https://r1sox.github.io/SmoothSay/releases.en.json"
+        } else {
+            "https://r1sox.github.io/SmoothSay/releases.json"
+        };
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("SmoothSay-Windows")
+            .timeout(Duration::from_secs(12))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let feed: RemoteReleasesFeed = client
+            .get(url)
+            .send()
+            .map_err(|e| format!("Failed to fetch changelog: {e}"))?
+            .json()
+            .map_err(|e| format!("Invalid changelog JSON: {e}"))?;
+        Ok(feed.releases)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn show_hud(
+    app: &AppHandle,
+    state_label: &str,
+    settings: &AppSettings,
+    ai_available: bool,
+    preview_text: Option<String>,
+    interactive: bool,
+) {
     let _ = app.emit(
         "hud-state",
         HudStatePayload {
             state: state_label.to_string(),
             animation: settings.hud_animation.clone(),
             show_timer: settings.show_recording_timer,
-            engine: settings.selected_model_id.clone(),
+            ui_language: settings.ui_language.clone(),
+            ai_available,
+            preview_text,
         },
     );
     if let Some(hud) = app.get_webview_window("hud") {
-        // Ensure HUD is 100% click-through and never blocks mouse input on Windows!
-        let _ = hud.set_ignore_cursor_events(true);
+        let _ = hud.set_ignore_cursor_events(!interactive);
         if let Ok(Some(monitor)) = hud.primary_monitor() {
             let size = monitor.size();
-            let hud_w = 320i32;
-            let hud_h = 72i32;
+            let hud_w = 380i32;
+            let hud_h = 76i32;
             let x = (size.width as i32 - hud_w) / 2;
             let y = if settings.hud_position == "bottom" {
                 size.height as i32 - hud_h - 68
@@ -235,6 +312,7 @@ fn show_hud(app: &AppHandle, state_label: &str, settings: &AppSettings) {
 
 fn hide_hud(app: &AppHandle) {
     if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.set_ignore_cursor_events(true);
         let _ = hud.hide();
     }
 }
@@ -243,10 +321,18 @@ fn hide_hud(app: &AppHandle) {
 pub fn preview_hud(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    show_hud(&app, "recording", &settings);
+    show_hud(&app, "recording", &settings, true, None, false);
     let app_clone = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
+        for tick in 0..45 {
+            let lv: f32 = if (tick as f32 * 0.35).sin() > -0.25 {
+                0.35 + 0.55 * (tick as f32 * 0.9).sin().abs()
+            } else {
+                0.05
+            };
+            let _ = app_clone.emit("hud-level", lv);
+            std::thread::sleep(Duration::from_millis(65));
+        }
         hide_hud(&app_clone);
     });
     Ok(())
@@ -275,7 +361,7 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
     if settings.recording_sounds {
         play_start_sound();
     }
-    show_hud(app, "recording", &settings);
+    show_hud(app, "recording", &settings, false, None, false);
     let _ = app.emit("dictation-state", "recording");
     Ok(())
 }
@@ -283,7 +369,7 @@ pub fn begin_dictation_internal(app: &AppHandle) -> Result<(), String> {
 pub fn finish_dictation_internal(
     app: &AppHandle,
     inject_to_active_app: bool,
-) -> Result<DictationHistoryEntry, String> {
+) -> Result<Option<DictationHistoryEntry>, String> {
     let state = app.state::<AppState>();
     let recording = {
         let mut rec_guard = state.active_recording.lock().map_err(|e| e.to_string())?;
@@ -296,7 +382,7 @@ pub fn finish_dictation_internal(
     if settings.recording_sounds {
         play_stop_sound();
     }
-    show_hud(app, "transcribing", &settings);
+    show_hud(app, "transcribing", &settings, false, None, false);
     let _ = app.emit("dictation-state", "transcribing");
 
     let samples = recording.stop();
@@ -325,24 +411,141 @@ pub fn finish_dictation_internal(
         }
     };
 
+    // Guard against accidental tap / silence: NEVER send empty text to AI or save to history!
+    if result.text.trim().is_empty() {
+        logger::info("Empty transcript (silence or accidental tap) — ignored.");
+        hide_hud(app);
+        let _ = app.emit("dictation-state", "idle");
+        return Ok(None);
+    }
+
     let expanded = expand_snippets(&result.text, &dictionary);
+    let ai_ready = is_ai_configured(&state, &settings);
+
+    // Ask-in-HUD review mode: show clickable 1 (As is) / 2 (AI) / 3 (Translate) / Esc capsule!
+    if settings.ai_mode == "askInHUD" && ai_ready {
+        if let Ok(mut pending) = state.pending_review.lock() {
+            *pending = Some(PendingReview {
+                raw_text: result.text.clone(),
+                expanded_text: expanded.clone(),
+                engine_name: result.engine_name.clone(),
+                inject_to_active_app,
+            });
+        }
+        show_hud(app, "review", &settings, true, Some(expanded), true);
+        let _ = app.emit("dictation-state", "review");
+        return Ok(None);
+    }
+
     let mut final_text = expanded.clone();
     let mut used_ai = false;
 
-    if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
-        let category = state.platform.active_app_category();
-        if let Ok(polished) =
-            polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode)
-        {
-            if !polished.trim().is_empty() {
-                final_text = polished;
-                used_ai = true;
+    if settings.ai_mode == "autoAI" && ai_ready {
+        if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
+            let category = state.platform.active_app_category();
+            if let Ok(polished) =
+                polish_text(&ai_cfg, &expanded, settings.ai_tone, category, settings.translation_mode)
+            {
+                if !polished.trim().is_empty() {
+                    final_text = polished;
+                    used_ai = true;
+                }
             }
         }
     }
 
-    hide_hud(app);
+    let entry = finalize_and_save(
+        app,
+        &state,
+        result.text,
+        final_text,
+        used_ai,
+        result.engine_name,
+        inject_to_active_app,
+    );
+    Ok(Some(entry))
+}
 
+#[tauri::command]
+pub async fn choose_hud_action(
+    app: AppHandle,
+    action: String,
+) -> Result<Option<DictationHistoryEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let pending = {
+            let mut guard = state.pending_review.lock().map_err(|e| e.to_string())?;
+            guard.take()
+        };
+        let Some(pending) = pending else {
+            hide_hud(&app);
+            return Ok(None);
+        };
+
+        if action == "cancel" {
+            hide_hud(&app);
+            let _ = app.emit("dictation-state", "idle");
+            return Ok(None);
+        }
+
+        let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+        let mut final_text = pending.expanded_text.clone();
+        let mut used_ai = false;
+
+        if action == "ai" || action == "translate" {
+            show_hud(&app, "transcribing", &settings, true, None, false);
+            if let Ok(Some(ai_cfg)) = resolve_ai_config(&state, &settings) {
+                let category = state.platform.active_app_category();
+                let trans_mode = if action == "translate" {
+                    // Auto-detect direction: Cyrillic -> English, Latin -> Russian
+                    let has_cyrillic = pending
+                        .expanded_text
+                        .chars()
+                        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+                    if has_cyrillic {
+                        TranslationMode::ToEnglish
+                    } else {
+                        TranslationMode::ToRussian
+                    }
+                } else {
+                    settings.translation_mode
+                };
+                match polish_text(&ai_cfg, &pending.expanded_text, settings.ai_tone, category, trans_mode) {
+                    Ok(polished) if !polished.trim().is_empty() => {
+                        final_text = polished;
+                        used_ai = true;
+                    }
+                    Err(err) => logger::error(&format!("HUD AI action failed: {err}")),
+                    _ => {}
+                }
+            }
+        }
+
+        let entry = finalize_and_save(
+            &app,
+            &state,
+            pending.raw_text,
+            final_text,
+            used_ai,
+            pending.engine_name,
+            pending.inject_to_active_app,
+        );
+        Ok(Some(entry))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn finalize_and_save(
+    app: &AppHandle,
+    state: &AppState,
+    raw_text: String,
+    final_text: String,
+    used_ai: bool,
+    engine_name: String,
+    inject_to_active_app: bool,
+) -> DictationHistoryEntry {
+    hide_hud(app);
     if inject_to_active_app && !final_text.trim().is_empty() {
         let _ = state.platform.inject_text(&final_text);
     }
@@ -354,10 +557,10 @@ pub fn finish_dictation_internal(
     let entry = DictationHistoryEntry {
         id: uuid::Uuid::new_v4().to_string(),
         created_at_epoch: now,
-        raw_text: result.text,
+        raw_text,
         final_text: final_text.clone(),
         used_ai,
-        engine_name: result.engine_name,
+        engine_name,
         app_name: Some(format!("{:?}", state.platform.active_app_category())),
     };
 
@@ -369,10 +572,19 @@ pub fn finish_dictation_internal(
 
     let _ = app.emit("dictation-completed", &entry);
     let _ = app.emit("dictation-state", "idle");
-    Ok(entry)
+    entry
 }
 
-/// Routes transcription to whichever STT model (`TinyASR` or `Whisper`) the user selected!
+fn is_ai_configured(state: &AppState, settings: &AppSettings) -> bool {
+    match settings.ai_provider.as_str() {
+        "localLlama" => default_llm_catalog()
+            .iter()
+            .any(|m| is_model_downloaded(&state.models_dir, m)),
+        "ollama" | "openai" => true,
+        _ => false,
+    }
+}
+
 fn transcribe_with_active_engine(
     state: &AppState,
     samples_16k: &[f32],
@@ -408,7 +620,6 @@ fn transcribe_with_active_engine(
             engine.transcribe(samples_16k, hint, &phrases)
         }
         STTEngineKind::Whisper => {
-            // Unload TinyASR from RAM when switching to Whisper
             if let Ok(mut guard) = state.tinyasr.lock() {
                 *guard = None;
             }
@@ -472,7 +683,7 @@ pub async fn start_recording(app: AppHandle) -> Result<(), String> {
 pub async fn stop_recording_and_transcribe(
     app: AppHandle,
     inject: bool,
-) -> Result<DictationHistoryEntry, String> {
+) -> Result<Option<DictationHistoryEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || finish_dictation_internal(&app, inject))
         .await
         .map_err(|e| e.to_string())?

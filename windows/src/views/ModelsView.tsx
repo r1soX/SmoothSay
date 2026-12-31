@@ -1,4 +1,5 @@
-import { CheckCircle2, Cpu, Download, FolderOpen, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, ChevronDown, ChevronRight, Cpu, Download, FolderOpen, Trash2 } from "lucide-react";
 import { AppSnapshot, ModelDescriptor, revealModelsFolder } from "../lib/tauri";
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   onInstallRuntime: () => void;
 }
 
+const PRIMARY_STT_IDS = new Set(["tinyasr-en-ru-uk", "large-v3-turbo-q5_0"]);
+
 export function ModelsView({
   snapshot,
   progressByModel,
@@ -26,10 +29,19 @@ export function ModelsView({
   onDelete,
   onInstallRuntime,
 }: Props) {
+  const [showOtherSTT, setShowOtherSTT] = useState(false);
+
   const storageLabel =
     snapshot.total_storage_mb >= 1000
       ? `${(snapshot.total_storage_mb / 1000).toFixed(1)} ${t("ГБ", "GB")}`
       : `${snapshot.total_storage_mb} ${t("МБ", "MB")}`;
+
+  const primarySTT = snapshot.stt_models.filter(
+    (m) => PRIMARY_STT_IDS.has(m.id) || snapshot.downloaded_model_ids.includes(m.id)
+  );
+  const otherSTT = snapshot.stt_models.filter(
+    (m) => !PRIMARY_STT_IDS.has(m.id) && !snapshot.downloaded_model_ids.includes(m.id)
+  );
 
   function renderModelCard(model: ModelDescriptor) {
     const isDownloaded = snapshot.downloaded_model_ids.includes(model.id);
@@ -118,6 +130,9 @@ export function ModelsView({
               `100% local on Windows x64 · On disk: ${storageLabel}`
             )}
           </div>
+          <div className="caption selectable" style={{ marginTop: 2 }}>
+            {t("Папка моделей:", "Models folder:")} {snapshot.models_dir_path}
+          </div>
         </div>
         <div className="spacer" />
         <button className="btn" onClick={() => revealModelsFolder()}>
@@ -134,13 +149,34 @@ export function ModelsView({
             <h3>{t("Распознавание речи (STT)", "Speech Recognition (STT)")}</h3>
             <div className="caption">
               {t(
-                "TinyASR работает нативно на CPU (~38 МБ); модели Whisper используют встроенный whisper-cli.exe.",
-                "TinyASR runs natively on CPU (~38 MB); Whisper models use the built-in whisper-cli.exe runtime."
+                "Рекомендуемые модели: быстрая TinyASR (~38 МБ) и точная Whisper Large v3 Turbo.",
+                "Recommended models: ultra-fast TinyASR (~38 MB) and accurate Whisper Large v3 Turbo."
               )}
             </div>
           </div>
         </div>
-        <div className="vstack">{snapshot.stt_models.map(renderModelCard)}</div>
+
+        <div className="vstack">{primarySTT.map(renderModelCard)}</div>
+
+        {otherSTT.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <button
+              className="btn borderless"
+              onClick={() => setShowOtherSTT((v) => !v)}
+              style={{ paddingLeft: 2 }}
+            >
+              {showOtherSTT ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {showOtherSTT
+                ? t("Скрыть остальные модели Whisper", "Hide other Whisper models")
+                : t(`Показать остальные модели Whisper (${otherSTT.length})`, `Show other Whisper models (${otherSTT.length})`)}
+            </button>
+            {showOtherSTT && (
+              <div className="vstack" style={{ marginTop: 8 }}>
+                {otherSTT.map(renderModelCard)}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div>
@@ -149,8 +185,8 @@ export function ModelsView({
             <h3>{t("Встроенный локальный ИИ-редактор и перевод (Qwen2.5)", "Built-in Local AI Editor & Translation (Qwen2.5)")}</h3>
             <div className="caption">
               {t(
-                "Работает полностью внутри SmoothSay через llama-server.exe — устанавливать Ollama вручную не нужно.",
-                "Runs fully inside SmoothSay via llama-server.exe — no manual Ollama installation required."
+                "Работает полностью внутри SmoothSay через llama-server.exe — устанавливать Ollama не нужно.",
+                "Runs fully inside SmoothSay via llama-server.exe — no manual Ollama setup required."
               )}
             </div>
           </div>
@@ -167,7 +203,7 @@ export function ModelsView({
             <span className="caption">
               {snapshot.local_ai_runtime_installed
                 ? t("Запускается автоматически в фоне при правке или переводе текста.", "Starts automatically in the background when polishing or translating text.")
-                : t("Скачается автоматически при первом запуске или по кнопке справа.", "Downloads automatically on first use or via the button on the right.")}
+                : t("Устанавливается в папку SmoothSay\\Runtime\\llama в 1 клик.", "Installs into SmoothSay\\Runtime\\llama in 1 click.")}
             </span>
           </div>
           <div className="spacer" />

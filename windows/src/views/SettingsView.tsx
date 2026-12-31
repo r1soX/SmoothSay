@@ -9,13 +9,13 @@ interface Props {
   settings: AppSettings;
   microphones: string[];
   localAIRuntimeInstalled: boolean;
+  downloadedLLMCount: number;
   t: (ru: string, en: string) => string;
   onUpdate: (next: AppSettings) => void;
   onRefreshMics: () => void;
   onOpenModels: () => void;
 }
 
-/** Maps a browser KeyboardEvent to a Windows Virtual-Key code (`VK_*`) + human-readable label. */
 function mapKeyboardEventToWinVK(e: KeyboardEvent): { vk: number; label: string } | null {
   const code = e.code;
   if (code === "AltRight") return { vk: 0xa5, label: "Right Alt" };
@@ -44,6 +44,7 @@ export function SettingsView({
   settings,
   microphones,
   localAIRuntimeInstalled,
+  downloadedLLMCount,
   t,
   onUpdate,
   onRefreshMics,
@@ -60,7 +61,6 @@ export function SettingsView({
     let tick = 0;
     const id = window.setInterval(() => {
       tick += 1;
-      // Simulate realistic speech bursts + short pauses
       const burst = Math.sin(tick * 0.35) > -0.25 ? 0.35 + 0.55 * Math.abs(Math.sin(tick * 0.9)) : 0.04;
       setPreviewLevel(burst);
     }, 65);
@@ -78,26 +78,17 @@ export function SettingsView({
       }
       const mapped = mapKeyboardEventToWinVK(e);
       if (mapped) {
-        patch({
-          hotkey_trigger: "custom",
-          hotkey_vk: mapped.vk,
-          hotkey_label: mapped.label,
-        });
+        patch({ hotkey_trigger: "custom", hotkey_vk: mapped.vk, hotkey_label: mapped.label });
         setIsRecordingKey(false);
       }
     };
     const onMouseDown = (e: MouseEvent) => {
-      // Allow binding Middle Mouse (1), Mouse 4 / Side Back (3), Mouse 5 / Side Forward (4)
       if (e.button === 1 || e.button === 3 || e.button === 4) {
         e.preventDefault();
         e.stopPropagation();
         const vk = e.button === 1 ? 0x04 : e.button === 3 ? 0x05 : 0x06;
         const label = e.button === 1 ? "Middle Mouse" : e.button === 3 ? "Mouse 4" : "Mouse 5";
-        patch({
-          hotkey_trigger: "custom",
-          hotkey_vk: vk,
-          hotkey_label: label,
-        });
+        patch({ hotkey_trigger: "custom", hotkey_vk: vk, hotkey_label: label });
         setIsRecordingKey(false);
       }
     };
@@ -186,8 +177,8 @@ export function SettingsView({
                 <div style={{ fontWeight: 600 }}>{t("Назначить клавишу или кнопку мыши", "Record Custom Key or Mouse Button")}</div>
                 <div className="caption">
                   {isRecordingKey
-                    ? t("Нажмите клавишу (F1–F12, Ctrl, CapsLock…) или боковую/среднюю кнопку мыши (Esc — отмена)", "Press any key (F1–F12, Ctrl, CapsLock…) or side/middle mouse button (Esc to cancel)")
-                    : t("Поддерживаются любые клавиши клавиатуры, а также Mouse 4, Mouse 5 и колесо мыши.", "Supports any keyboard key plus Mouse 4, Mouse 5, and Middle Mouse.")}
+                    ? t("Нажмите клавишу или боковую/среднюю кнопку мыши (Esc — отмена)", "Press any key or side/middle mouse button (Esc to cancel)")
+                    : t("Поддерживаются любые клавиши клавиатуры, Mouse 4, Mouse 5 и колесо мыши.", "Supports any keyboard key plus Mouse 4, Mouse 5, and Middle Mouse.")}
                 </div>
               </div>
               <button
@@ -210,7 +201,7 @@ export function SettingsView({
                 value={settings.speech_language}
                 onChange={(e) => patch({ speech_language: e.target.value })}
               >
-                <option value="auto">{t("Авто (TinyLID EN / RU / UK)", "Auto (TinyLID EN / RU / UK)")}</option>
+                <option value="auto">{t("Автоопределение (RU / EN / UK)", "Auto-detect (RU / EN / UK)")}</option>
                 <option value="ru">{t("Русский", "Russian")}</option>
                 <option value="en">English</option>
                 <option value="uk">Українська</option>
@@ -241,131 +232,121 @@ export function SettingsView({
       )}
 
       {subTab === "ai" && (
-        <div className="surface-card vstack" style={{ gap: 12 }}>
-          <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Провайдер ИИ", "AI Provider")}</span>
-            <select
-              className="select"
-              style={{ flex: 1 }}
-              value={settings.ai_provider}
-              onChange={(e) => patch({ ai_provider: e.target.value })}
-            >
-              <option value="localLlama">
-                {t("Встроенный локальный ИИ (Qwen2.5 — без Ollama)", "Built-in Local AI (Qwen2.5 — No Ollama)")}
-              </option>
-              <option value="disabled">{t("Выключен (чистый текст STT)", "Disabled (Raw STT)")}</option>
-              <option value="ollama">Ollama (127.0.0.1)</option>
-              <option value="openai">OpenAI-Compatible API</option>
-            </select>
-          </div>
+        <div className="vstack" style={{ gap: 16 }}>
+          <div className="surface-card vstack" style={{ gap: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 14.5 }}>{t("Локальный ИИ-редактор", "Local AI Editor")}</h3>
 
-          {settings.ai_provider === "localLlama" && (
-            <div className="inset-row">
-              <div>
-                <div style={{ fontWeight: 600 }}>
-                  {localAIRuntimeInstalled
-                    ? t("Встроенный движок llama-server.exe установлен", "Built-in llama-server.exe runtime installed")
-                    : t("Движок и модель Qwen2.5 скачиваются в 1 клик внутри приложения", "Engine & Qwen2.5 model install in 1 click inside the app")}
-                </div>
-                <div className="caption">
-                  {t(
-                    "Никакой ручной установки Ollama не требуется — всё управляется во вкладке «Модели и ИИ».",
-                    "No manual Ollama setup needed — manage everything in Models & AI."
-                  )}
-                </div>
-              </div>
-              <button className="btn primary" onClick={onOpenModels}>
-                {t("Открыть Модели →", "Open Models →")}
-              </button>
+            <div className="hstack">
+              <span className="muted" style={{ minWidth: 155 }}>{t("Режим после диктовки", "Post-Dictation Mode")}</span>
+              <select
+                className="select"
+                style={{ flex: 1 }}
+                value={settings.ai_mode}
+                onChange={(e) => patch({ ai_mode: e.target.value as AppSettings["ai_mode"] })}
+              >
+                <option value="askInHUD">{t("Спрашивать в HUD (1 Как есть · 2 ИИ · 3 Перевод)", "Ask in HUD (1 As is · 2 AI · 3 Translate)")}</option>
+                <option value="autoAI">{t("Автоматически улучшать ИИ", "Auto-Polish with AI")}</option>
+                <option value="rawOnly">{t("Только распознавание (без ИИ)", "Raw Speech Only (No AI)")}</option>
+              </select>
             </div>
-          )}
 
-          <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Стиль текста", "Writing Tone")}</span>
-            <select
-              className="select"
-              style={{ flex: 1 }}
-              value={settings.ai_tone}
-              onChange={(e) => patch({ ai_tone: e.target.value as AppSettings["ai_tone"] })}
-            >
-              <option value="auto">{t("Авто по приложению (Почта / IDE / Чат)", "Auto per App (Mail / IDE / Chat)")}</option>
-              <option value="natural">{t("Естественный", "Natural")}</option>
-              <option value="professional">{t("Деловой", "Professional")}</option>
-              <option value="concise">{t("Краткий", "Concise")}</option>
-            </select>
+            <div className="hstack">
+              <span className="muted" style={{ minWidth: 155 }}>{t("Провайдер ИИ", "AI Provider")}</span>
+              <select
+                className="select"
+                style={{ flex: 1 }}
+                value={settings.ai_provider}
+                onChange={(e) => patch({ ai_provider: e.target.value })}
+              >
+                <option value="localLlama">{t("Встроенный локальный ИИ (Qwen2.5)", "Built-in Local AI (Qwen2.5)")}</option>
+                <option value="disabled">{t("Выключен", "Disabled")}</option>
+                <option value="ollama">Ollama (127.0.0.1)</option>
+                <option value="openai">OpenAI-Compatible API</option>
+              </select>
+            </div>
+
+            {settings.ai_provider === "localLlama" && (
+              <div className="inset-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>
+                    {localAIRuntimeInstalled && downloadedLLMCount > 0
+                      ? t("Локальный ИИ-редактор готов (llama-server + Qwen2.5)", "Local AI Editor Ready (llama-server + Qwen2.5)")
+                      : t("Нужно скачать модель Qwen2.5 и движок llama-server", "Download Qwen2.5 model & llama-server runtime")}
+                  </div>
+                  <div className="caption">
+                    {t(
+                      "Работает 100% офлайн внутри SmoothSay — без установки сторонних программ.",
+                      "Runs 100% offline inside SmoothSay — no external apps required."
+                    )}
+                  </div>
+                </div>
+                <button className="btn primary" onClick={onOpenModels}>
+                  {t("Модели и ИИ →", "Models & AI →")}
+                </button>
+              </div>
+            )}
+
+            <div className="hstack">
+              <span className="muted" style={{ minWidth: 155 }}>{t("Стиль текста", "Writing Style")}</span>
+              <select
+                className="select"
+                style={{ flex: 1 }}
+                value={settings.ai_tone}
+                onChange={(e) => patch({ ai_tone: e.target.value as AppSettings["ai_tone"] })}
+              >
+                <option value="auto">{t("Авто по приложению (Почта / IDE / Чат)", "Auto per App (Mail / IDE / Chat)")}</option>
+                <option value="natural">{t("Естественный", "Natural")}</option>
+                <option value="professional">{t("Деловой", "Professional")}</option>
+                <option value="concise">{t("Краткий", "Concise")}</option>
+              </select>
+            </div>
+
+            <div className="hstack">
+              <span className="muted" style={{ minWidth: 155 }}>{t("Автоперевод речи", "Auto Translation")}</span>
+              <select
+                className="select"
+                style={{ flex: 1 }}
+                value={settings.translation_mode}
+                onChange={(e) => patch({ translation_mode: e.target.value as AppSettings["translation_mode"] })}
+              >
+                <option value="disabled">{t("Выключен (перевод по кнопке 3 в HUD)", "Disabled (on-demand via key 3 in HUD)")}</option>
+                <option value="toEnglish">{t("Автоматически переводить в English", "Auto-translate to English")}</option>
+                <option value="toRussian">{t("Автоматически переводить в Русский", "Auto-translate to Russian")}</option>
+              </select>
+            </div>
+
+            {settings.ai_provider === "ollama" && (
+              <>
+                <div className="divider" />
+                <div className="hstack">
+                  <span className="muted" style={{ minWidth: 155 }}>Ollama URL</span>
+                  <input className="input" style={{ flex: 1 }} value={settings.ollama_base_url} onChange={(e) => patch({ ollama_base_url: e.target.value })} />
+                </div>
+                <div className="hstack">
+                  <span className="muted" style={{ minWidth: 155 }}>{t("Модель", "Model")}</span>
+                  <input className="input" style={{ flex: 1 }} value={settings.ollama_model} onChange={(e) => patch({ ollama_model: e.target.value })} />
+                </div>
+              </>
+            )}
+
+            {settings.ai_provider === "openai" && (
+              <>
+                <div className="divider" />
+                <div className="hstack">
+                  <span className="muted" style={{ minWidth: 155 }}>Base URL</span>
+                  <input className="input" style={{ flex: 1 }} value={settings.openai_base_url} onChange={(e) => patch({ openai_base_url: e.target.value })} />
+                </div>
+                <div className="hstack">
+                  <span className="muted" style={{ minWidth: 155 }}>{t("Модель", "Model")}</span>
+                  <input className="input" style={{ flex: 1 }} value={settings.openai_model} onChange={(e) => patch({ openai_model: e.target.value })} />
+                </div>
+                <div className="hstack">
+                  <span className="muted" style={{ minWidth: 155 }}>API Key</span>
+                  <input className="input" type="password" style={{ flex: 1 }} value={settings.openai_api_key} onChange={(e) => patch({ openai_api_key: e.target.value })} />
+                </div>
+              </>
+            )}
           </div>
-
-          <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Перевод речи", "Translation")}</span>
-            <select
-              className="select"
-              style={{ flex: 1 }}
-              value={settings.translation_mode}
-              onChange={(e) => patch({ translation_mode: e.target.value as AppSettings["translation_mode"] })}
-            >
-              <option value="disabled">{t("Выключен", "Disabled")}</option>
-              <option value="toEnglish">{t("Переводить в English", "Translate to English")}</option>
-              <option value="toRussian">{t("Переводить в Русский", "Translate to Russian")}</option>
-            </select>
-          </div>
-
-          {settings.ai_provider === "ollama" && (
-            <>
-              <div className="divider" />
-              <div className="hstack">
-                <span className="muted" style={{ minWidth: 150 }}>Ollama URL</span>
-                <input
-                  className="input"
-                  style={{ flex: 1 }}
-                  value={settings.ollama_base_url}
-                  onChange={(e) => patch({ ollama_base_url: e.target.value })}
-                />
-              </div>
-              <div className="hstack">
-                <span className="muted" style={{ minWidth: 150 }}>{t("Модель", "Model")}</span>
-                <input
-                  className="input"
-                  style={{ flex: 1 }}
-                  value={settings.ollama_model}
-                  onChange={(e) => patch({ ollama_model: e.target.value })}
-                />
-              </div>
-            </>
-          )}
-
-          {settings.ai_provider === "openai" && (
-            <>
-              <div className="divider" />
-              <div className="hstack">
-                <span className="muted" style={{ minWidth: 150 }}>Base URL</span>
-                <input
-                  className="input"
-                  style={{ flex: 1 }}
-                  value={settings.openai_base_url}
-                  onChange={(e) => patch({ openai_base_url: e.target.value })}
-                />
-              </div>
-              <div className="hstack">
-                <span className="muted" style={{ minWidth: 150 }}>{t("Модель", "Model")}</span>
-                <input
-                  className="input"
-                  style={{ flex: 1 }}
-                  value={settings.openai_model}
-                  onChange={(e) => patch({ openai_model: e.target.value })}
-                />
-              </div>
-              <div className="hstack">
-                <span className="muted" style={{ minWidth: 150 }}>API Key</span>
-                <input
-                  className="input"
-                  type="password"
-                  style={{ flex: 1 }}
-                  value={settings.openai_api_key}
-                  onChange={(e) => patch({ openai_api_key: e.target.value })}
-                />
-              </div>
-            </>
-          )}
         </div>
       )}
 
@@ -373,14 +354,14 @@ export function SettingsView({
         <div className="surface-card vstack" style={{ gap: 14 }}>
           <div className="section-header" style={{ marginBottom: 0 }}>
             <div>
-              <h3>{t("Предпросмотр плавающего HUD", "Floating HUD Live Preview")}</h3>
+              <h3>{t("Внешний вид HUD", "HUD Appearance")}</h3>
               <div className="caption">
-                {t("Так капсула выглядит поверх окон во время записи.", "How the glass capsule looks over your windows while recording.")}
+                {t("Компактная стеклянная капсула поверх окон во время записи.", "Compact frosted-glass capsule over your windows while recording.")}
               </div>
             </div>
             <button className="btn primary" onClick={() => previewHud()}>
               <Eye size={14} />
-              {t("Проверить на экране (3 с)", "Preview on Screen (3s)")}
+              {t("Проверить на экране", "Test on Screen")}
             </button>
           </div>
 
@@ -391,12 +372,12 @@ export function SettingsView({
               showTimer={settings.show_recording_timer}
               elapsedSeconds={12}
               audioLevel={previewLevel}
-              label={t("Слушаю…", "Listening…")}
+              uiLanguage={settings.ui_language}
             />
           </div>
 
           <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Анимация записи", "Animation Style")}</span>
+            <span className="muted" style={{ minWidth: 155 }}>{t("Анимация записи", "Animation Style")}</span>
             <select
               className="select"
               style={{ flex: 1 }}
@@ -411,7 +392,7 @@ export function SettingsView({
             </select>
           </div>
           <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Позиция", "Position")}</span>
+            <span className="muted" style={{ minWidth: 155 }}>{t("Позиция на экране", "Screen Position")}</span>
             <div className="segmented">
               <button
                 className={settings.hud_position === "top" ? "active" : ""}
@@ -439,47 +420,61 @@ export function SettingsView({
       )}
 
       {subTab === "general" && (
-        <div className="surface-card vstack" style={{ gap: 14 }}>
-          <div className="hstack">
-            <span className="muted" style={{ minWidth: 150 }}>{t("Язык интерфейса", "Interface Language")}</span>
-            <div className="segmented">
-              <button
-                className={settings.ui_language === "ru" ? "active" : ""}
-                onClick={() => patch({ ui_language: "ru" })}
-              >
-                Русский
-              </button>
-              <button
-                className={settings.ui_language === "en" ? "active" : ""}
-                onClick={() => patch({ ui_language: "en" })}
-              >
-                English
-              </button>
-            </div>
-          </div>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={settings.recording_sounds}
-              onChange={(e) => patch({ recording_sounds: e.target.checked })}
-            />
-            <span>{t("Звуки начала и конца записи", "Recording Start / Stop Sounds")}</span>
-          </label>
-          <div className="divider" />
-          <div className="inset-row">
-            <div>
-              <div style={{ fontWeight: 600 }}>{t("Диагностический лог-файл", "Diagnostic Log File")}</div>
-              <div className="caption">
-                {t(
-                  "Пишется в smoothsay.log (папка установки и %LOCALAPPDATA%\\SmoothSay\\Logs).",
-                  "Written to smoothsay.log (install folder and %LOCALAPPDATA%\\SmoothSay\\Logs)."
-                )}
+        <div className="vstack" style={{ gap: 16 }}>
+          <div className="surface-card vstack" style={{ gap: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 14.5 }}>{t("Язык интерфейса", "Interface Language")}</h3>
+            <div className="hstack">
+              <span className="muted" style={{ minWidth: 155 }}>{t("Язык меню и HUD", "App & HUD Language")}</span>
+              <div className="segmented">
+                <button
+                  className={settings.ui_language === "ru" ? "active" : ""}
+                  onClick={() => patch({ ui_language: "ru" })}
+                >
+                  Русский
+                </button>
+                <button
+                  className={settings.ui_language === "en" ? "active" : ""}
+                  onClick={() => patch({ ui_language: "en" })}
+                >
+                  English
+                </button>
               </div>
             </div>
-            <button className="btn" onClick={() => openLogFile()}>
-              <FileText size={13} />
-              {t("Открыть лог", "Open Log")}
-            </button>
+          </div>
+
+          <div className="surface-card vstack" style={{ gap: 14 }}>
+            <h3 style={{ margin: 0, fontSize: 14.5 }}>{t("Система и поведение", "System & Behavior")}</h3>
+
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={settings.launch_at_login}
+                onChange={(e) => patch({ launch_at_login: e.target.checked })}
+              />
+              <span>{t("Запуск при входе в систему (Windows автозагрузка)", "Launch at Login (Windows Startup)")}</span>
+            </label>
+
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={settings.recording_sounds}
+                onChange={(e) => patch({ recording_sounds: e.target.checked })}
+              />
+              <span>{t("Включить звуки начала и конца записи", "Play Recording Start / Stop Sounds")}</span>
+            </label>
+
+            <div className="divider" />
+
+            <div className="inset-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t("Диагностический лог-файл", "Diagnostic Log File")}</div>
+                <div className="caption">smoothsay.log</div>
+              </div>
+              <button className="btn" onClick={() => openLogFile()}>
+                <FileText size={13} />
+                {t("Открыть лог", "Open Log")}
+              </button>
+            </div>
           </div>
         </div>
       )}

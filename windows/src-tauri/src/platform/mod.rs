@@ -352,3 +352,51 @@ pub fn open_file_in_default_app(path: &std::path::Path) -> Result<(), String> {
         Ok(())
     }
 }
+
+pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        if enabled {
+            let val = format!("\"{}\"", exe.to_string_lossy());
+            let _ = std::process::Command::new("reg")
+                .args(["add", key, "/v", "SmoothSay", "/t", "REG_SZ", "/d", &val, "/f"])
+                .output();
+        } else {
+            let _ = std::process::Command::new("reg")
+                .args(["delete", key, "/v", "SmoothSay", "/f"])
+                .output();
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Ok(())
+    }
+}
+
+pub fn open_url_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = url;
+        Ok(())
+    }
+}
