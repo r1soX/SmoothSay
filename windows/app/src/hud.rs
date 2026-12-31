@@ -58,13 +58,18 @@ impl Render for HudWindowView {
             false,
         );
 
-        div()
+        let is_bottom = settings.hud_position == "bottom";
+        let mut stage = div()
             .size_full()
             .bg(rgba(0x00000000))
             .flex()
-            .items_center()
-            .justify_center()
-            .child(capsule)
+            .justify_center();
+        stage = if is_bottom {
+            stage.items_end()
+        } else {
+            stage.items_start()
+        };
+        stage.child(capsule)
     }
 }
 

@@ -185,7 +185,7 @@ fn sync_hud_window_app(
     let settings = runtime.settings_snapshot();
     let is_review = phase == HudPhase::Review;
     let (w, h) = if is_review {
-        (476.0f32, 214.0f32)
+        (476.0f32, 188.0f32)
     } else if hud.voice_edit && phase == HudPhase::Recording {
         (268.0, 78.0)
     } else if phase == HudPhase::Transcribing || phase == HudPhase::Polishing {
