@@ -89,6 +89,9 @@ impl SmoothSayView {
                         cx.quit();
                         return;
                     }
+                    if view.runtime.show_main_window_flag.swap(false, Ordering::SeqCst) {
+                        cx.activate(true);
+                    }
                     if rev != view.last_rev || phase != view.last_hud_phase || need_hud_preview {
                         view.last_rev = rev;
                         cx.notify();
@@ -182,9 +185,15 @@ impl SmoothSayView {
             ..Default::default()
         };
 
-        if let Ok(handle) = cx.open_window(opts, |_, cx| cx.new(|cx| HudWindowView::new(rt, cx))) {
-            self.hud_window = Some(handle.into());
-        }
+        let open_task = cx.open_window(opts, |_, cx| cx.new(|cx| HudWindowView::new(rt, cx)));
+        cx.spawn(async move |this, cx| {
+            if let Ok(handle) = open_task.await {
+                let _ = this.update(cx, |view, _| {
+                    view.hud_window = Some(handle.into());
+                });
+            }
+        })
+        .detach();
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
