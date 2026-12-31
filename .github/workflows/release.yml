@@ -575,10 +575,11 @@ jobs:
       - name: Upload Windows installer to unified GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" release_artifacts_win/* --clobber
+          gh release upload "$TAG" release_artifacts_win/* --repo "$REPO" --clobber
 
   deploy-pages:
     name: Deploy GitHub Pages
