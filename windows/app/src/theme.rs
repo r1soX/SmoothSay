@@ -1,6 +1,6 @@
 use gpui::{
-    div, prelude::*, px, rgb, rgba, svg, ClickEvent, Div, ElementId, FontWeight, Hsla,
-    IntoElement, Rgba, SharedString, Stateful, Window,
+    div, prelude::*, px, rgb, rgba, svg, ClickEvent, Div, ElementId, FontWeight, HighlightStyle,
+    Hsla, IntoElement, Rgba, SharedString, Stateful, StyledText, Window,
 };
 
 pub const BG_CANVAS: u32 = 0x111115;
@@ -345,7 +345,8 @@ pub fn render_markdown(markdown: &str) -> Div {
 }
 
 fn render_inline_markdown(text: &str) -> Div {
-    let mut row = div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(0.0));
+    let mut plain = String::with_capacity(text.len());
+    let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
     let mut rest = text;
 
     while !rest.is_empty() {
@@ -359,72 +360,63 @@ fn render_inline_markdown(text: &str) -> Div {
         };
 
         let Some((pos, is_bold)) = next_pos else {
-            row = row.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(rgb(TEXT_SECONDARY))
-                    .child(rest.to_string()),
-            );
+            plain.push_str(rest);
             break;
         };
 
         if pos > 0 {
-            row = row.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(rgb(TEXT_SECONDARY))
-                    .child(rest[..pos].to_string()),
-            );
+            plain.push_str(&rest[..pos]);
         }
 
         if is_bold {
             let after_open = &rest[pos + 2..];
             if let Some(end) = after_open.find("**") {
-                row = row.child(
-                    div()
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(after_open[..end].to_string()),
-                );
+                let start_idx = plain.len();
+                plain.push_str(&after_open[..end]);
+                let end_idx = plain.len();
+                if end_idx > start_idx {
+                    highlights.push((
+                        start_idx..end_idx,
+                        HighlightStyle {
+                            color: Some(rgb(TEXT_PRIMARY).into()),
+                            font_weight: Some(FontWeight::SEMIBOLD),
+                            ..Default::default()
+                        },
+                    ));
+                }
                 rest = &after_open[end + 2..];
             } else {
-                row = row.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TEXT_SECONDARY))
-                        .child(rest[pos..].to_string()),
-                );
+                plain.push_str(&rest[pos..]);
                 break;
             }
         } else {
             let after_open = &rest[pos + 1..];
             if let Some(end) = after_open.find('`') {
-                row = row.child(
-                    div()
-                        .px(px(5.0))
-                        .py(px(1.0))
-                        .mx(px(2.0))
-                        .rounded(px(4.0))
-                        .bg(rgb(BG_INPUT))
-                        .border_1()
-                        .border_color(rgba(BORDER_SUBTLE))
-                        .text_size(px(11.0))
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(after_open[..end].to_string()),
-                );
+                let start_idx = plain.len();
+                plain.push_str(&after_open[..end]);
+                let end_idx = plain.len();
+                if end_idx > start_idx {
+                    highlights.push((
+                        start_idx..end_idx,
+                        HighlightStyle {
+                            color: Some(rgb(EMERALD).into()),
+                            background_color: Some(rgb(BG_INPUT).into()),
+                            ..Default::default()
+                        },
+                    ));
+                }
                 rest = &after_open[end + 1..];
             } else {
-                row = row.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TEXT_SECONDARY))
-                        .child(rest[pos..].to_string()),
-                );
+                plain.push_str(&rest[pos..]);
                 break;
             }
         }
     }
 
-    row
+    div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(12.0))
+        .text_color(rgb(TEXT_SECONDARY))
+        .child(StyledText::new(plain).with_highlights(highlights))
 }

@@ -26,7 +26,7 @@ pub fn voice_command_system_prompt(tone: PostProcessingTone, category: AppCatego
         _ => "",
     };
     format!(
-        "You are an inline voice text editor. The user has highlighted existing text inside <selected_text> and spoken an editing command inside <voice_command>. Apply the user's instruction accurately to the selected text (e.g. rewrite, shorten, translate, fix grammar, change tone, format as bullets, or draft a reply). Preserve any __SECRET_...__ placeholders verbatim.{tone_hint} Return ONLY the final replacement text with no preamble, explanation, or surrounding quotes."
+        "You are an inline voice text editor. The user has highlighted existing text inside <selected_text> and spoken an editing command inside <voice_command>. Apply the user's instruction accurately to the selected text (e.g. rewrite, expand, shorten, translate, fix grammar, change tone, format as bullets, or draft a reply). CRITICAL LANGUAGE RULE: Keep the exact same language as <selected_text> (Russian -> Russian, English -> English) unless <voice_command> explicitly asks to translate to another language. NEVER output Chinese characters or switch to Chinese. Preserve any __SECRET_...__ placeholders verbatim.{tone_hint} Return ONLY the final replacement text with no preamble, explanation, or surrounding quotes."
     )
 }
 

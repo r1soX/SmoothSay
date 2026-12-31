@@ -57,6 +57,7 @@ pub struct SmoothSayView {
     pub active_field: Option<ActiveField>,
     pub remember_close_choice: bool,
     pub copied_sys_info: bool,
+    pub collapsed_releases: std::collections::HashSet<String>,
     pub last_rev: u64,
     pub anim_start: Instant,
 }
@@ -115,6 +116,7 @@ impl SmoothSayView {
             active_field: None,
             remember_close_choice: false,
             copied_sys_info: false,
+            collapsed_releases: std::collections::HashSet::new(),
             last_rev: 0,
             anim_start: Instant::now(),
         }

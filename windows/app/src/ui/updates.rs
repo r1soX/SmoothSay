@@ -1,10 +1,11 @@
 use crate::platform::{open_url_in_browser, system_info_summary};
 use crate::theme::{
-    card, divider, page_header, pill_toggle, primary_btn, render_markdown, secondary_btn,
-    section_title, setting_row, EMERALD, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, divider, icon, page_header, pill_badge, pill_toggle, primary_btn, render_markdown,
+    secondary_btn, section_title, setting_row, EMERALD, EMERALD_SOFT, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
-use gpui::{div, img, prelude::*, px, rgb, Context, Div, FontWeight, SharedString};
+use gpui::{div, img, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -84,25 +85,79 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                 )),
         ));
     } else {
-        for rel in releases.into_iter().take(5) {
+        for (idx, rel) in releases.into_iter().take(6).enumerate() {
             let body = if !rel.notes_markdown.trim().is_empty() {
                 rel.notes_markdown
             } else {
                 rel.notes
             };
+            let ver_key = rel.version.clone();
+            let is_collapsed = view.collapsed_releases.contains(&ver_key);
+            let is_current = rel.version.trim_start_matches('v') == app_version;
+            let low_ver = rel.version.to_lowercase();
+            let is_beta = low_ver.contains("beta") || low_ver.contains("alpha") || low_ver.contains("rc");
+            let ver_toggle = ver_key.clone();
+
             root = root.child(
                 card()
                     .child(
                         div()
+                            .id(SharedString::from(format!("rel-hdr-{idx}")))
+                            .w_full()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
+                            .gap(px(8.0))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.collapsed_releases.remove(&ver_toggle) {
+                                    this.collapsed_releases.insert(ver_toggle.clone());
+                                }
+                                cx.notify();
+                            }))
                             .child(
                                 div()
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child(format!("v{}", rel.version)),
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(icon(
+                                        if is_collapsed {
+                                            "icons/chevron-right.svg"
+                                        } else {
+                                            "icons/chevron-down.svg"
+                                        },
+                                        14.0,
+                                        rgb(TEXT_MUTED),
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(14.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(TEXT_PRIMARY))
+                                            .child(format!("v{}", rel.version.trim_start_matches('v'))),
+                                    )
+                                    .when(is_current, |d| {
+                                        d.child(pill_badge(
+                                            t("Текущая", "Current"),
+                                            rgba(EMERALD_SOFT),
+                                            rgb(EMERALD),
+                                        ))
+                                    })
+                                    .child(if is_beta {
+                                        pill_badge(
+                                            t("Бета", "Beta"),
+                                            rgba(0xA855F728),
+                                            rgb(0xC084FC),
+                                        )
+                                    } else {
+                                        pill_badge(
+                                            t("Стабильная", "Stable"),
+                                            rgba(0x3B82F628),
+                                            rgb(0x60A5FA),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
@@ -111,7 +166,9 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                                     .child(rel.date),
                             ),
                     )
-                    .when(!body.trim().is_empty(), |d| d.child(render_markdown(&body))),
+                    .when(!is_collapsed && !body.trim().is_empty(), |d| {
+                        d.child(divider()).child(render_markdown(&body))
+                    }),
             );
         }
     }

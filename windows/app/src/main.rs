@@ -225,17 +225,28 @@ fn sync_hud_window_app(
     let rt = Arc::clone(runtime);
     let slot_ref = Rc::clone(hud_slot);
     let open_task = cx.open_window(opts, move |win, cx| {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(wh) = HasWindowHandle::window_handle(win) {
-            if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
-                crate::platform::clear_hud_dwm_backdrop(win32_h.hwnd.get());
+        // Schedule backdrop cleanup on the very first frame AFTER GPUI finishes set_background_appearance
+        win.on_next_frame(|win, _| {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(wh) = HasWindowHandle::window_handle(win) {
+                if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
+                    crate::platform::clear_hud_dwm_backdrop(win32_h.hwnd.get());
+                }
             }
-        }
+        });
         cx.new(|cx| HudWindowView::new(rt, cx))
     });
 
-    cx.spawn(async move |_cx| {
+    cx.spawn(async move |cx| {
         if let Ok(handle) = open_task.await {
+            let _ = handle.update(cx, |_, win, _| {
+                use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(wh) = HasWindowHandle::window_handle(win) {
+                    if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
+                        crate::platform::clear_hud_dwm_backdrop(win32_h.hwnd.get());
+                    }
+                }
+            });
             *slot_ref.borrow_mut() = Some(handle.into());
         }
     })
