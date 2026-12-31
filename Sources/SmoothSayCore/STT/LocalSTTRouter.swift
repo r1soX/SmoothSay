@@ -9,22 +9,27 @@ public protocol LocalManagedSTTEngine: STTEngineAdapter {
 
 extension WhisperCppAdapter: LocalManagedSTTEngine {}
 extension TinyASRAdapter: LocalManagedSTTEngine {}
+extension ParakeetAdapter: LocalManagedSTTEngine {}
 
-/// Routes local transcription and lifecycle calls between ``WhisperCppAdapter`` and ``TinyASRAdapter``,
-/// automatically unloading the inactive engine whenever the user switches models so both never share RAM.
+/// Routes local transcription and lifecycle calls between ``WhisperCppAdapter``, ``TinyASRAdapter``,
+/// and ``ParakeetAdapter``, automatically unloading the inactive engine whenever the user switches models
+/// so multiple large models never share RAM.
 public actor LocalSTTRouter: LocalManagedSTTEngine {
     private let whisper: any LocalManagedSTTEngine
     private let tinyASR: any LocalManagedSTTEngine
+    private let parakeet: (any LocalManagedSTTEngine)?
     private let activeEngineProvider: @Sendable () async -> STTEngineKind
     private var lastActiveKind: STTEngineKind?
 
     public init(
         whisper: any LocalManagedSTTEngine,
         tinyASR: any LocalManagedSTTEngine,
+        parakeet: (any LocalManagedSTTEngine)? = nil,
         activeEngineProvider: @escaping @Sendable () async -> STTEngineKind
     ) {
         self.whisper = whisper
         self.tinyASR = tinyASR
+        self.parakeet = parakeet
         self.activeEngineProvider = activeEngineProvider
     }
 
@@ -42,11 +47,13 @@ public actor LocalSTTRouter: LocalManagedSTTEngine {
         lastActiveKind = nil
         await whisper.unload()
         await tinyASR.unload()
+        await parakeet?.unload()
     }
 
     public nonisolated func unloadImmediately() {
         whisper.unloadImmediately()
         tinyASR.unloadImmediately()
+        parakeet?.unloadImmediately()
     }
 
     private func resolveAndSwitchActiveEngine() async -> STTEngineKind {
@@ -64,6 +71,8 @@ public actor LocalSTTRouter: LocalManagedSTTEngine {
             return whisper
         case .tinyASR:
             return tinyASR
+        case .parakeet:
+            return parakeet ?? whisper
         }
     }
 }

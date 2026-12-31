@@ -6,10 +6,6 @@ on:
       - main
     paths:
       - "site/**"
-      - "CHANGELOG.md"
-      - "CHANGELOG.en.md"
-      - "windows/CHANGELOG.md"
-      - "windows/CHANGELOG.en.md"
   workflow_dispatch:
     inputs:
       sync_release_tag:
@@ -174,6 +170,18 @@ jobs:
             --version "$SHORT_VERSION" \
             --repo "$REPO" \
             --releases-json-out pages_site/releases.en.json
+
+          python3 scripts/release/extract_changelog.py \
+            --changelog windows/CHANGELOG.md \
+            --version "$SHORT_VERSION" \
+            --repo "$REPO" \
+            --releases-json-out pages_site/releases-windows.json
+
+          python3 scripts/release/extract_changelog.py \
+            --changelog windows/CHANGELOG.en.md \
+            --version "$SHORT_VERSION" \
+            --repo "$REPO" \
+            --releases-json-out pages_site/releases-windows.en.json
 
           HTTP_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/appcast.xml https://r1sox.github.io/SmoothSay/appcast.xml || true)"
           if [ "$HTTP_CODE" = "404" ]; then

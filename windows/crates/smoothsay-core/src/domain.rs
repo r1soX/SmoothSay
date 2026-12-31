@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub enum STTEngineKind {
     Whisper,
     TinyASR,
+    Parakeet,
     LocalLLM,
 }
 

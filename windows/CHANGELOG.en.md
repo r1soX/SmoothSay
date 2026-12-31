@@ -4,6 +4,11 @@ All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-31
+
+### Added
+- **NVIDIA Parakeet TDT 0.6B v3 (INT8, ~640 MB):** native in-process NVIDIA speech recognition engine powered by `sherpa-onnx` directly inside **Models & AI**. Supports Russian, English, and 23 more European languages with automatic punctuation, capitalization, timestamps, and automatic RAM unloading when switching with TinyASR or Whisper.
+
 ## [1.5.0] - 2026-12-31
 
 ### Added

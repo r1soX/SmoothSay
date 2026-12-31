@@ -23,10 +23,17 @@ let package = Package(
             name: "tinyasr",
             path: "Vendor/tinyasr.xcframework"
         ),
+        .binaryTarget(
+            name: "sherpa_onnx",
+            path: "Vendor/sherpa_onnx.xcframework"
+        ),
         .target(
             name: "SmoothSayCore",
-            dependencies: ["whisper", "tinyasr"],
-            path: "Sources/SmoothSayCore"
+            dependencies: ["whisper", "tinyasr", "sherpa_onnx"],
+            path: "Sources/SmoothSayCore",
+            linkerSettings: [
+                .linkedLibrary("c++")
+            ]
         ),
         .testTarget(
             name: "SmoothSayCoreTests",

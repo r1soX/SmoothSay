@@ -231,19 +231,20 @@ private struct WhisperModelRow: View {
     }
 
     private var guidanceHint: String {
-        if model.engineKind == .tinyASR {
-            return localized(
-                "Молниеносная на CPU (60× RT) · минимум RAM · EN/RU/UK",
-                "Blazing fast on CPU (60× RT) · low RAM · EN/RU/UK"
-            )
+        switch model.engineKind {
+        case .tinyASR:
+            return localized("Молниеносная на CPU (60× RT) · EN/RU/UK", "Blazing fast CPU (60× RT) · EN/RU/UK")
+        case .parakeet:
+            return localized("Точность NVIDIA · пунктуация · 25 языков", "NVIDIA accuracy · punctuation · 25 langs")
+        case .whisper:
+            if model.approximateSizeMB < 300 {
+                return localized("Молниеносная · для простых фраз", "Ultra-fast · best for short notes")
+            }
+            if model.approximateSizeMB < 700 {
+                return localized("Оптимальный баланс скорости и точности", "Best speed & accuracy balance for RU/EN")
+            }
+            return localized("Максимальная точность · больше памяти", "Highest accuracy · uses more RAM")
         }
-        if model.approximateSizeMB < 300 {
-            return localized("Молниеносная · для простых фраз", "Ultra-fast · best for short notes")
-        }
-        if model.approximateSizeMB < 700 {
-            return localized("Оптимальный баланс скорости и точности RU/EN", "Best speed & accuracy balance for RU/EN")
-        }
-        return localized("Максимальная точность · больше памяти", "Highest accuracy · uses more RAM")
     }
 
     var body: some View {
@@ -256,6 +257,8 @@ private struct WhisperModelRow: View {
                                 .font(.headline)
                             if model.engineKind == .tinyASR {
                                 StatusPill("TinyASR · CPU", tint: .purple)
+                            } else if model.engineKind == .parakeet {
+                                StatusPill("NVIDIA · ONNX", tint: .green)
                             }
                             if model.isRecommended {
                                 StatusPill(localized("Рекомендуется", "Recommended"), tint: .blue)

@@ -120,8 +120,8 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                         .text_size(px(12.5))
                         .text_color(rgb(TEXT_PRIMARY))
                         .child(t(
-                            "TinyASR + whisper.cpp + Qwen (100% офлайн)",
-                            "TinyASR + whisper.cpp + Qwen (100% offline)",
+                            "TinyASR + NVIDIA Parakeet + whisper.cpp + Qwen (100% офлайн)",
+                            "TinyASR + NVIDIA Parakeet + whisper.cpp + Qwen (100% offline)",
                         )),
                 ))
                 .child(about_grid_row(

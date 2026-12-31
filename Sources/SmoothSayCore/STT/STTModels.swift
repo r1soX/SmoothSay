@@ -4,6 +4,7 @@ import Foundation
 public enum STTEngineKind: String, Sendable, Equatable, Codable {
     case whisper
     case tinyASR
+    case parakeet
 }
 
 /// A single downloadable file inside a multi-file model bundle (e.g., TinyASR `.tzf` + VAD + TinyLID).
@@ -137,10 +138,52 @@ public struct WhisperModelDescriptor: Sendable, Equatable, Identifiable, Codable
         ]
     )
 
-    /// Built-in catalog of supported local STT models (`whisper.cpp` GGML and TinyASR bundles).
+    private static let parakeetBaseURL =
+        "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/"
+
+    /// NVIDIA Parakeet TDT 0.6B v3 INT8 multilingual ONNX bundle (RU / EN + 23 European languages, ~640 MB).
+    public static let parakeetTDTv3Int8 = WhisperModelDescriptor(
+        id: "parakeet-tdt-0.6b-v3-int8",
+        displayName: "NVIDIA Parakeet TDT 0.6B v3 (RU / EN + 23)",
+        filename: "parakeet-tdt-0.6b-v3-int8",
+        downloadURL: URL(string: "\(parakeetBaseURL)encoder.int8.onnx")!,
+        approximateSizeMB: 640,
+        expectedSHA256: nil,
+        isRecommended: false,
+        engineKind: .parakeet,
+        bundleAssets: [
+            ModelBundleAsset(
+                filename: "encoder.int8.onnx",
+                downloadURL: URL(string: "\(parakeetBaseURL)encoder.int8.onnx")!,
+                isGzipped: false,
+                approximateSizeMB: 623
+            ),
+            ModelBundleAsset(
+                filename: "decoder.int8.onnx",
+                downloadURL: URL(string: "\(parakeetBaseURL)decoder.int8.onnx")!,
+                isGzipped: false,
+                approximateSizeMB: 11
+            ),
+            ModelBundleAsset(
+                filename: "joiner.int8.onnx",
+                downloadURL: URL(string: "\(parakeetBaseURL)joiner.int8.onnx")!,
+                isGzipped: false,
+                approximateSizeMB: 6
+            ),
+            ModelBundleAsset(
+                filename: "tokens.txt",
+                downloadURL: URL(string: "\(parakeetBaseURL)tokens.txt")!,
+                isGzipped: false,
+                approximateSizeMB: 1
+            ),
+        ]
+    )
+
+    /// Built-in catalog of supported local STT models (`whisper.cpp`, TinyASR, and NVIDIA Parakeet bundles).
     public static let catalog: [WhisperModelDescriptor] = [
         defaultModel,
         tinyASREnRuUk,
+        parakeetTDTv3Int8,
         WhisperModelDescriptor(
             id: "medium-q5_0",
             displayName: "Medium (Q5_0)",

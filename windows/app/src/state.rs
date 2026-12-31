@@ -1,6 +1,7 @@
 use crate::audio::{list_input_devices, ActiveRecording};
 use crate::local_llm::LocalLlamaRuntime;
 use crate::logger;
+use crate::parakeet::ParakeetEngine;
 use crate::platform::{
     default_platform_adapter, set_hotkey_trigger, set_launch_at_login, set_review_mode,
     start_hotkey_listener, HotkeyEvent,
@@ -159,6 +160,7 @@ pub struct AppRuntime {
     pub settings: Mutex<AppSettings>,
     pub storage: Mutex<Storage>,
     pub tinyasr: Mutex<Option<TinyASREngine>>,
+    pub parakeet: Mutex<Option<ParakeetEngine>>,
     pub whisper: WhisperRuntime,
     pub local_llama: Mutex<LocalLlamaRuntime>,
     pub active_recording: Mutex<Option<ActiveRecording>>,
@@ -252,6 +254,7 @@ impl AppRuntime {
             settings: Mutex::new(settings),
             storage: Mutex::new(storage),
             tinyasr: Mutex::new(None),
+            parakeet: Mutex::new(None),
             whisper: WhisperRuntime::new(runtime_dir.join("whisper")),
             local_llama: Mutex::new(local_llama),
             active_recording: Mutex::new(None),
@@ -961,6 +964,9 @@ impl AppRuntime {
 
         match active.engine_kind {
             STTEngineKind::TinyASR => {
+                if let Ok(mut guard) = self.parakeet.lock() {
+                    *guard = None;
+                }
                 let bundle_dir = model_local_path(&self.models_dir, active);
                 let mut engine_guard = self.tinyasr.lock().map_err(|e| e.to_string())?;
                 let needs_load = engine_guard
@@ -975,8 +981,33 @@ impl AppRuntime {
                 let phrases: Vec<String> = dictionary.iter().map(|d| d.replacement.clone()).collect();
                 engine.transcribe(samples_16k, hint, &phrases)
             }
+            STTEngineKind::Parakeet => {
+                if let Ok(mut guard) = self.tinyasr.lock() {
+                    *guard = None;
+                }
+                let bundle_dir = model_local_path(&self.models_dir, active);
+                let mut engine_guard = self.parakeet.lock().map_err(|e| e.to_string())?;
+                let needs_load = engine_guard
+                    .as_ref()
+                    .map(|e| e.bundle_dir() != bundle_dir.as_path())
+                    .unwrap_or(true);
+                if needs_load {
+                    logger::info(&format!(
+                        "Loading NVIDIA Parakeet TDT v3 bundle from {}",
+                        bundle_dir.display()
+                    ));
+                    *engine_guard = Some(ParakeetEngine::load(&bundle_dir)?);
+                }
+                let engine = engine_guard
+                    .as_ref()
+                    .ok_or_else(|| "NVIDIA Parakeet not loaded.".to_string())?;
+                engine.transcribe(samples_16k)
+            }
             STTEngineKind::Whisper => {
                 if let Ok(mut guard) = self.tinyasr.lock() {
+                    *guard = None;
+                }
+                if let Ok(mut guard) = self.parakeet.lock() {
                     *guard = None;
                 }
                 let model_path = model_local_path(&self.models_dir, active);
@@ -1065,6 +1096,10 @@ impl AppRuntime {
         std::thread::spawn(move || {
             if model.engine_kind == STTEngineKind::TinyASR {
                 if let Ok(mut guard) = rt.tinyasr.lock() {
+                    *guard = None;
+                }
+            } else if model.engine_kind == STTEngineKind::Parakeet {
+                if let Ok(mut guard) = rt.parakeet.lock() {
                     *guard = None;
                 }
             } else if model.engine_kind == STTEngineKind::LocalLLM {
@@ -1489,6 +1524,9 @@ impl AppRuntime {
     pub fn shutdown(&self) {
         logger::info("SmoothSay shutting down — stopping background runtimes");
         set_review_mode(false);
+        if let Ok(mut guard) = self.parakeet.lock() {
+            *guard = None;
+        }
         if let Ok(mut llama) = self.local_llama.lock() {
             llama.stop();
         }
