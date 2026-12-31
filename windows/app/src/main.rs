@@ -16,14 +16,18 @@ use crate::assets::SmoothSayAssets;
 use crate::state::AppRuntime;
 use crate::ui::SmoothSayView;
 use gpui::{
-    prelude::*, px, size, App, Bounds, TitlebarOptions, WindowBounds, WindowOptions,
+    prelude::*, px, size, AnyWindowHandle, App, Bounds, TitlebarOptions, WindowBounds,
+    WindowOptions,
 };
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(target_os = "windows")]
 fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon> {
-    use std::sync::atomic::Ordering;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
@@ -60,14 +64,15 @@ fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon>
         loop {
             if let Ok(ev) = menu_rx.try_recv() {
                 if ev.id == show_id {
+                    logger::info("Tray menu: Open SmoothSay");
                     rt_menu.show_main_window_flag.store(true, Ordering::SeqCst);
                     rt_menu.request_repaint();
                 } else if ev.id == quit_id {
-                    logger::info("Quit requested from system tray");
+                    logger::info("Tray menu: Quit SmoothSay");
                     rt_menu.shutdown();
                     rt_menu.quit_requested_flag.store(true, Ordering::SeqCst);
                     rt_menu.request_repaint();
-                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(120));
                     std::process::exit(0);
                 }
             }
@@ -77,15 +82,52 @@ fn create_windows_tray(runtime: &Arc<AppRuntime>) -> Option<tray_icon::TrayIcon>
                 ..
             }) = tray_rx.try_recv()
             {
+                logger::info("Tray icon left-clicked");
                 rt_menu.show_main_window_flag.store(true, Ordering::SeqCst);
                 rt_menu.request_repaint();
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(50));
         }
     });
 
     logger::info("Windows system tray icon initialized");
     Some(tray)
+}
+
+fn spawn_main_window(
+    runtime: Arc<AppRuntime>,
+    main_win_slot: Rc<RefCell<Option<AnyWindowHandle>>>,
+    cx: &mut App,
+) {
+    let bounds = Bounds::centered(None, size(px(1020.0), px(700.0)), cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("SmoothSay".into()),
+            appears_transparent: false,
+            ..Default::default()
+        }),
+        window_min_size: Some(size(px(840.0), px(580.0))),
+        focus: true,
+        show: true,
+        ..Default::default()
+    };
+
+    logger::info("Opening GPUI main window...");
+    let opening = cx.open_window(opts, move |_, cx| cx.new(|cx| SmoothSayView::new(runtime, cx)));
+    cx.spawn(async move |cx| {
+        match opening.await {
+            Ok(handle) => {
+                logger::info("GPUI main window opened successfully");
+                *main_win_slot.borrow_mut() = Some(handle.into());
+                let _ = cx.update(|cx| cx.activate(true));
+            }
+            Err(err) => {
+                logger::error(&format!("Failed to open GPUI main window: {err:#}"));
+            }
+        }
+    })
+    .detach();
 }
 
 fn main() {
@@ -100,25 +142,55 @@ fn main() {
         .with_assets(SmoothSayAssets)
         .run(move |cx: &mut App| {
             let inter_bytes: &'static [u8] = include_bytes!("../assets/Inter-Regular.ttf");
-            let _ = cx
+            if let Err(err) = cx
                 .text_system()
-                .add_fonts(vec![Cow::Borrowed(inter_bytes)]);
+                .add_fonts(vec![Cow::Borrowed(inter_bytes)])
+            {
+                logger::error(&format!("Failed to load embedded Inter font: {err:#}"));
+            } else {
+                logger::info("Loaded embedded Inter font into GPUI DirectWrite text system");
+            }
 
-            let bounds = Bounds::centered(None, size(px(1020.0), px(700.0)), cx);
-            let opts = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("SmoothSay".into()),
-                    appears_transparent: false,
-                    ..Default::default()
-                }),
-                window_min_size: Some(size(px(840.0), px(580.0))),
-                ..Default::default()
-            };
+            let main_win_slot: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+            spawn_main_window(Arc::clone(&rt_run), Rc::clone(&main_win_slot), cx);
 
-            let rt_win = Arc::clone(&rt_run);
-            let _ = cx.open_window(opts, |_, cx| cx.new(|cx| SmoothSayView::new(rt_win, cx)));
-            cx.activate(true);
+            // Background tray-event poller inside GPUI App context:
+            // brings the existing window to front OR reopens it if the user closed it to tray!
+            let rt_poll = Arc::clone(&rt_run);
+            let slot_poll = Rc::clone(&main_win_slot);
+            cx.spawn(async move |cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+
+                if rt_poll.quit_requested_flag.swap(false, Ordering::SeqCst) {
+                    rt_poll.shutdown();
+                    let _ = cx.update(|cx| cx.quit());
+                    break;
+                }
+
+                if rt_poll.show_main_window_flag.swap(false, Ordering::SeqCst) {
+                    let _ = cx.update(|cx| {
+                        let existing = *slot_poll.borrow();
+                        let still_alive = existing
+                            .map(|h| {
+                                h.update(cx, |_, win, _| {
+                                    win.activate_window();
+                                })
+                                .is_ok()
+                            })
+                            .unwrap_or(false);
+
+                        if still_alive {
+                            cx.activate(true);
+                        } else {
+                            *slot_poll.borrow_mut() = None;
+                            spawn_main_window(Arc::clone(&rt_poll), Rc::clone(&slot_poll), cx);
+                        }
+                    });
+                }
+            })
+            .detach();
         });
 
     rt_exit.shutdown();

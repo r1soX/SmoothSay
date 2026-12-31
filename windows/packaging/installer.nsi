@@ -15,7 +15,7 @@
 
 Name "SmoothSay ${APP_VERSION}"
 OutFile "${OUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\SmoothSay"
+InstallDir "C:\SmoothSay"
 InstallDirRegKey HKCU "Software\SmoothSay" "InstallDir"
 RequestExecutionLevel user
 Unicode True
