@@ -1,3 +1,4 @@
+pub mod about;
 pub mod files;
 pub mod history;
 pub mod models;
@@ -27,6 +28,7 @@ pub enum MainTab {
     Models,
     Settings,
     Updates,
+    About,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +59,7 @@ pub struct SmoothSayView {
     pub active_field: Option<ActiveField>,
     pub remember_close_choice: bool,
     pub copied_sys_info: bool,
-    pub collapsed_releases: std::collections::HashSet<String>,
+    pub toggled_releases: std::collections::HashSet<String>,
     pub last_rev: u64,
     pub anim_start: Instant,
 }
@@ -116,7 +118,7 @@ impl SmoothSayView {
             active_field: None,
             remember_close_choice: false,
             copied_sys_info: false,
-            collapsed_releases: std::collections::HashSet::new(),
+            toggled_releases: std::collections::HashSet::new(),
             last_rev: 0,
             anim_start: Instant::now(),
         }
@@ -456,7 +458,14 @@ impl Render for SmoothSayView {
                     .child(self.sidebar_nav_item(
                         MainTab::Updates,
                         "icons/updates.svg",
-                        t("Обновления", "Updates & About"),
+                        t("Обновления", "Updates"),
+                        None,
+                        cx,
+                    ))
+                    .child(self.sidebar_nav_item(
+                        MainTab::About,
+                        "icons/info.svg",
+                        t("О программе", "About"),
                         None,
                         cx,
                     )),
@@ -472,6 +481,7 @@ impl Render for SmoothSayView {
             MainTab::Models => models::render(self, is_ru, cx),
             MainTab::Settings => settings::render(self, is_ru, cx),
             MainTab::Updates => updates::render(self, is_ru, cx),
+            MainTab::About => about::render(self, is_ru, cx),
         };
 
         let main_pane = div()

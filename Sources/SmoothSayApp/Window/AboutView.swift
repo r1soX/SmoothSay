@@ -2,10 +2,42 @@ import AppKit
 import Foundation
 import SwiftUI
 
-/// Compact About & System Info card embedded inside the Updates screen,
-/// with dynamic version metadata, GitHub/MIT links, and one-click "Copy System Info".
+/// Dedicated "About" tab displaying app metadata, links, and system info.
+struct AboutView: View {
+    let uiLanguage: AppInterfaceLanguage
+
+    private func localized(_ ru: String, _ en: String) -> String {
+        uiLanguage.localized(ru, en)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SmoothSayTheme.sectionSpacing) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(localized("О программе", "About"))
+                        .font(.title2.bold())
+                    Text(
+                        localized(
+                            "Информация о версии, системе и исходном коде SmoothSay.",
+                            "Version, system info, and open-source details for SmoothSay."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                AboutSectionCard(uiLanguage: uiLanguage)
+            }
+            .padding(SmoothSayTheme.pagePadding)
+        }
+    }
+}
+
+/// Compact About & System Info card with dynamic version metadata,
+/// GitHub/website/MIT links, and one-click "Copy System Info".
 struct AboutSectionCard: View {
     private static let repositoryURL = URL(string: "https://github.com/r1soX/SmoothSay")!
+    private static let websiteURL = URL(string: "https://r1sox.github.io/SmoothSay/")!
 
     let uiLanguage: AppInterfaceLanguage
     @State private var copiedInfo = false
@@ -79,6 +111,11 @@ struct AboutSectionCard: View {
                         Link("https://github.com/r1soX/SmoothSay", destination: Self.repositoryURL)
                     }
                     GridRow {
+                        Text(localized("Сайт", "Website"))
+                            .foregroundStyle(.secondary)
+                        Link("https://r1sox.github.io/SmoothSay/", destination: Self.websiteURL)
+                    }
+                    GridRow {
                         Text("macOS")
                             .foregroundStyle(.secondary)
                         Text("\(macOSVersionText) · \(physicalMemoryText)")
@@ -86,7 +123,12 @@ struct AboutSectionCard: View {
                     GridRow {
                         Text(localized("Движок", "Engine"))
                             .foregroundStyle(.secondary)
-                        Text(localized("whisper.cpp + Qwen (100% офлайн)", "whisper.cpp + Qwen (100% offline)"))
+                        Text(
+                            localized(
+                                "TinyASR + whisper.cpp + Qwen (100% офлайн)",
+                                "TinyASR + whisper.cpp + Qwen (100% offline)"
+                            )
+                        )
                     }
                 }
                 .font(.caption)

@@ -7,6 +7,8 @@ All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 ### Added
 - Real Windows update checking (`win-v*` GitHub Releases) with live status and 1-click in-app **Download & Install** upgrade flow.
 - **Stable / Beta** release channel switcher matching macOS SmoothSay.
+- Dedicated **About** tab in the sidebar (matching macOS).
+- Older releases in **Version History** now stay collapsed by default, keeping only the latest version expanded.
 
 ## [1.0.0-beta.2] - 2026-12-31
 

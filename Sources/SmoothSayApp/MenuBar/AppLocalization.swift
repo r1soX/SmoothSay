@@ -41,11 +41,12 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
     case models
     case settings
     case updatesAndChangelog
+    case about
 
     var id: String { rawValue }
 
     static let workspaceCases: [MainWindowTab] = [.overview, .filesAndVideo, .dictionaryAndHistory]
-    static let systemCases: [MainWindowTab] = [.models, .settings, .updatesAndChangelog]
+    static let systemCases: [MainWindowTab] = [.models, .settings, .updatesAndChangelog, .about]
 
     func title(in uiLanguage: AppInterfaceLanguage) -> String {
         switch self {
@@ -61,6 +62,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return uiLanguage.localized("Настройки", "Settings")
         case .updatesAndChangelog:
             return uiLanguage.localized("Обновления", "Updates")
+        case .about:
+            return uiLanguage.localized("О программе", "About")
         }
     }
 
@@ -78,6 +81,8 @@ enum MainWindowTab: String, CaseIterable, Identifiable, Hashable {
             return "gearshape"
         case .updatesAndChangelog:
             return "arrow.triangle.2.circlepath"
+        case .about:
+            return "info.circle"
         }
     }
 }

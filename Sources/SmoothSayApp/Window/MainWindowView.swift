@@ -103,6 +103,8 @@ struct MainWindowView: View {
             DictionaryAndHistoryView(viewModel: viewModel)
         case .updatesAndChangelog:
             UpdatesAndChangelogView(viewModel: viewModel)
+        case .about:
+            AboutView(uiLanguage: viewModel.uiLanguage)
         }
     }
 }

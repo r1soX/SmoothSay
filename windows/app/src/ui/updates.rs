@@ -1,12 +1,11 @@
-use crate::platform::{open_url_in_browser, system_info_summary};
 use crate::state::UpdateCheckState;
 use crate::theme::{
     card, chip_btn, divider, icon, page_header, pill_badge, pill_toggle, primary_btn,
-    render_markdown, secondary_btn, section_title, setting_row, BG_INPUT, DANGER, EMERALD,
-    EMERALD_SOFT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    render_markdown, section_title, setting_row, BG_INPUT, DANGER, EMERALD, EMERALD_SOFT,
+    TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::ui::SmoothSayView;
-use gpui::{div, img, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -298,7 +297,9 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                 rel.notes
             };
             let ver_key = rel.version.clone();
-            let is_collapsed = view.collapsed_releases.contains(&ver_key);
+            let default_expanded = idx == 0;
+            let is_expanded = default_expanded ^ view.toggled_releases.contains(&ver_key);
+            let is_collapsed = !is_expanded;
             let is_current = rel.version.trim_start_matches('v') == app_version;
             let low_ver = rel.version.to_lowercase();
             let is_beta = low_ver.contains("beta") || low_ver.contains("alpha") || low_ver.contains("rc");
@@ -317,8 +318,8 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                             .gap(px(8.0))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.collapsed_releases.remove(&ver_toggle) {
-                                    this.collapsed_releases.insert(ver_toggle.clone());
+                                if !this.toggled_releases.remove(&ver_toggle) {
+                                    this.toggled_releases.insert(ver_toggle.clone());
                                 }
                                 cx.notify();
                             }))
@@ -379,140 +380,5 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
         }
     }
 
-    // Exact macOS AboutSectionCard
-    let sys_info = system_info_summary();
-    let copy_payload = format!(
-        "SmoothSay {app_version} (Build {build_number})\nSystem: {sys_info}\nEngine: TinyASR + whisper.cpp + Qwen (100% offline)\nData: {}\nRepo: https://github.com/r1soX/SmoothSay",
-        view.runtime.data_dir.display()
-    );
-    let copied = view.copied_sys_info;
-
-    let about_card = card()
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .child(
-                            img("images/app-icon.png")
-                                .size(px(44.0))
-                                .rounded(px(10.0))
-                                .flex_shrink_0(),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .text_size(px(15.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(rgb(TEXT_PRIMARY))
-                                        .child(format!("SmoothSay {app_version}")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(TEXT_SECONDARY))
-                                        .child(format!(
-                                            "{} {} · {}: r1soX · MIT License",
-                                            t("Сборка", "Build"),
-                                            build_number,
-                                            t("Автор", "Created by")
-                                        )),
-                                ),
-                        ),
-                )
-                .child(secondary_btn(
-                    "about-copy-sysinfo",
-                    Some(if copied { "icons/check.svg" } else { "icons/copy.svg" }),
-                    if copied {
-                        t("Скопировано", "Copied")
-                    } else {
-                        t("Копировать системную инфу", "Copy System Info")
-                    },
-                    cx.listener(move |this, _, _, cx| {
-                        this.runtime.copy_to_clipboard(&copy_payload);
-                        this.copied_sys_info = true;
-                        cx.notify();
-                    }),
-                )),
-        )
-        .child(divider())
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(7.0))
-                .child(about_grid_row(
-                    "GitHub",
-                    div()
-                        .id("about-gh-link")
-                        .text_size(px(12.0))
-                        .text_color(rgb(EMERALD))
-                        .cursor_pointer()
-                        .on_click(|_, _, _| {
-                            let _ = open_url_in_browser("https://github.com/r1soX/SmoothSay");
-                        })
-                        .child("https://github.com/r1soX/SmoothSay"),
-                ))
-                .child(about_grid_row(
-                    t("Система", "System"),
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(sys_info),
-                ))
-                .child(about_grid_row(
-                    t("Движок", "Engine"),
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(t(
-                            "TinyASR + whisper.cpp + Qwen (100% офлайн)",
-                            "TinyASR + whisper.cpp + Qwen (100% offline)",
-                        )),
-                ))
-                .child(about_grid_row(
-                    t("Папка данных", "Data folder"),
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(TEXT_SECONDARY))
-                        .child(view.runtime.data_dir.display().to_string()),
-                )),
-        );
-
-    root.child(
-        div()
-            .pt(px(4.0))
-            .child(section_title(t("О программе", "About"))),
-    )
-    .child(about_card)
-}
-
-fn about_grid_row(label: impl Into<SharedString>, value: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(12.0))
-        .child(
-            div()
-                .w(px(110.0))
-                .text_size(px(12.0))
-                .text_color(rgb(TEXT_MUTED))
-                .child(label.into()),
-        )
-        .child(value)
+    root
 }

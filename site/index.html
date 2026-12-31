@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SmoothSay — Private On-Device Voice Dictation & Local AI for macOS</title>
-  <meta name="description" content="100% offline voice dictation, meeting recorder, audio/video transcription, and 1-click local AI editor for Apple Silicon Macs." />
-  <meta property="og:title" content="SmoothSay — Voice Dictation & Local AI for macOS" />
-  <meta property="og:description" content="100% offline voice dictation, meeting recorder, and 1-click local AI text editor for Apple Silicon Macs." />
+  <title>SmoothSay — Private On-Device Voice Dictation & Local AI for macOS & Windows</title>
+  <meta name="description" content="100% offline voice dictation with TinyASR & Whisper, inline voice editing, meeting recorder, and 1-click local AI editor for macOS (Apple Silicon) and Windows x64." />
+  <meta property="og:title" content="SmoothSay — Voice Dictation & Local AI for macOS & Windows" />
+  <meta property="og:description" content="100% offline voice dictation with TinyASR & Whisper, inline voice editing, meeting recorder, and 1-click local AI editor for macOS and Windows." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://r1sox.github.io/SmoothSay/" />
   <link rel="icon" type="image/png" href="./assets/icon.png" />
@@ -451,19 +451,23 @@
     <section class="hero">
       <div class="pill">
         <span class="dot"></span>
-        <span id="version-badge">macOS 14+ · Apple Silicon · 100% Offline</span>
+        <span id="version-badge">macOS 14+ &amp; Windows x64 · 100% Offline</span>
       </div>
 
-      <h1 data-i18n="hero_title">Voice dictation & local AI that never leaves your Mac.</h1>
+      <h1 data-i18n="hero_title">Voice dictation &amp; local AI that never leaves your device.</h1>
 
       <p class="subtitle" data-i18n="hero_sub">
-        Hold a key, speak naturally in English, Russian, or mixed RU+EN, and watch clean text appear at your cursor. Built natively in Swift with whisper.cpp Metal, Meeting Recorder, and a 1-click local AI editor.
+        Hold a key, speak naturally in English, Russian, or mixed RU+EN, or edit selected text with your voice. Powered by TinyASR (38 MB) + whisper.cpp, Meeting Recorder, and a 1-click local Qwen2.5 editor — natively on macOS (Swift) and Windows x64 (Pure Rust + GPUI).
       </p>
 
       <div class="cta-row">
         <a id="download-btn" class="btn btn-primary" href="https://github.com/r1soX/SmoothSay/releases/latest">
           <span>⬇</span>
           <span data-i18n="cta_download">Download for macOS (.dmg)</span>
+        </a>
+        <a id="download-win-btn" class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay/releases">
+          <span>🪟</span>
+          <span data-i18n="cta_download_win">Download for Windows (.exe Beta)</span>
         </a>
         <a class="btn btn-secondary" href="https://github.com/r1soX/SmoothSay" target="_blank" rel="noopener">
           <span data-i18n="cta_github">View on GitHub</span>
@@ -475,7 +479,7 @@
       </div>
 
       <p class="meta-note" id="release-meta" data-i18n="meta_note">
-        Free & Open Source (MIT) · Apple Silicon (M1–M4) · No subscriptions, no cloud tracking
+        Free &amp; Open Source (MIT) · macOS Apple Silicon &amp; Windows 10/11 x64 · No subscriptions, no cloud
       </p>
 
       <div class="brew-box">
@@ -569,58 +573,60 @@
       en: {
         nav_features: "Features",
         nav_releases: "Releases",
-        hero_title: "Voice dictation & local AI that never leaves your Mac.",
-        hero_sub: "Hold a key, speak naturally in English, Russian, or mixed RU+EN, and watch clean text appear at your cursor. Built natively in Swift with whisper.cpp Metal, Meeting Recorder, and a 1-click local AI editor.",
+        hero_title: "Voice dictation & local AI that never leaves your device.",
+        hero_sub: "Hold a key, speak naturally in English, Russian, or mixed RU+EN, or edit selected text with your voice. Powered by TinyASR (38 MB) + whisper.cpp, Meeting Recorder, and a 1-click local Qwen2.5 editor — natively on macOS (Swift) and Windows x64 (Pure Rust + GPUI).",
         cta_download: "Download for macOS (.dmg)",
+        cta_download_win: "Download for Windows (.exe Beta)",
         cta_github: "View on GitHub",
         cta_sponsor: "Sponsor",
-        meta_note: "Free & Open Source (MIT) · Apple Silicon (M1–M4) · No subscriptions, no cloud tracking",
+        meta_note: "Free & Open Source (MIT) · macOS Apple Silicon & Windows 10/11 x64 · No subscriptions, no cloud",
         copy: "Copy",
         copied: "Copied!",
         cap_files: "Files, Video, Meeting Recorder & Watch Folder",
         cap_hud: "5 Voice-Reactive HUD Animations & Settings",
         features_title: "Everything you need, 100% on-device",
-        features_sub: "All Pro features included out of the box — powered by your Apple Silicon GPU and Neural Engine.",
-        f1_t: "Instant Global Dictation",
-        f1_d: "Hold or double-tap Option, Fn, or any custom shortcut. Powered by whisper.cpp Metal (Large v3 Turbo) with seamless RU+EN code-switching and clipboard-safe pasting.",
-        f2_t: "1-Click Local AI Editor",
-        f2_d: "Zero server setup: one click installs llama.cpp and Qwen2.5 locally. Text inserts immediately, then pick “As is” or “Improve with AI” right in the HUD.",
-        f3_t: "Meeting Recorder",
-        f3_d: "Record your microphone and Mac system audio simultaneously (Zoom, Meet, Telegram, YouTube) via native ScreenCaptureKit — no BlackHole or virtual drivers needed.",
+        features_sub: "All Pro features included out of the box — native Swift on macOS and Pure Rust + GPUI on Windows.",
+        f1_t: "Dual STT: TinyASR (38 MB) + Whisper",
+        f1_d: "Pick Telegram's ultra-fast 38 MB TinyASR (~120 ms CPU) or Whisper Large v3 Turbo for noisy rooms and RU+EN code-switching — with keyboard & mouse hotkeys.",
+        f2_t: "Inline Voice Editing & Local AI",
+        f2_d: "Select text anywhere and speak an instruction (“Make shorter”, “Translate to EN”), or polish raw dictation via 1/2/3/Esc in the HUD using local llama.cpp + Qwen2.5.",
+        f3_t: "Speaker-Labeled Meetings",
+        f3_d: "Record mic and system audio on separate tracks (Zoom, Meet, Telegram, YouTube) without bots or virtual drivers, producing [You] / [Other] transcripts + AI summaries.",
         f4_t: "Batch Audio & Video + Export",
         f4_d: "Drop .mp4, .mov, .m4a, .mp3, .wav, or .ogg files for timestamped transcripts, export to .txt, .md, .srt, .vtt, .pdf, and run offline AI summaries & Q&A.",
         f5_t: "Watch Folder & Snippets",
         f5_d: "Auto-transcribe new files dropped into any folder, expand custom voice snippets automatically, and search your full local dictation history.",
-        f6_t: "Strict Local Privacy",
-        f6_d: "Your voice and transcripts never leave your Mac. Local AI binds strictly to 127.0.0.1, unloads on idle, and Sparkle 2 updates are EdDSA-verified."
+        f6_t: "Strict Local Privacy & Updates",
+        f6_d: "Your voice and transcripts never leave your device. Local AI runs strictly on 127.0.0.1, with built-in Stable & Beta auto-updates on both macOS and Windows."
       },
       ru: {
         nav_features: "Возможности",
         nav_releases: "Релизы",
-        hero_title: "Голосовой ввод и локальный ИИ, который не покидает ваш Mac.",
-        hero_sub: "Зажмите клавишу, говорите на русском, английском или смешанной речи — и чистый текст сразу появится в месте курсора. Нативный Swift, whisper.cpp Metal, запись созвонов и локальный ИИ-редактор в один клик.",
+        hero_title: "Голосовой ввод и локальный ИИ, который не покидает ваш компьютер.",
+        hero_sub: "Зажмите клавишу, говорите на русском, английском или смешанной речи, или редактируйте выделенный текст голосом. TinyASR (38 МБ) + whisper.cpp, запись созвонов и локальный ИИ Qwen2.5 — нативно для macOS (Swift) и Windows x64 (Pure Rust + GPUI).",
         cta_download: "Скачать для macOS (.dmg)",
+        cta_download_win: "Скачать для Windows (.exe Бета)",
         cta_github: "Открыть на GitHub",
         cta_sponsor: "Поддержать",
-        meta_note: "Бесплатно и Open Source (MIT) · Apple Silicon (M1–M4) · Без подписок и облака",
+        meta_note: "Бесплатно и Open Source (MIT) · macOS Apple Silicon и Windows 10/11 x64 · Без подписок и облака",
         copy: "Копировать",
         copied: "Скопировано!",
         cap_files: "Файлы, видео, запись созвонов и авто-папка",
         cap_hud: "5 живых анимаций HUD и настройки",
-        features_title: "Всё необходимое — 100% локально на Mac",
-        features_sub: "Все Pro-функции сразу из коробки — работают на GPU и Neural Engine вашего Apple Silicon.",
-        f1_t: "Мгновенная глобальная диктовка",
-        f1_d: "Удержание или двойной тап Option, Fn или своё сочетание клавиш. На базе whisper.cpp Metal (Large v3 Turbo) с поддержкой RU+EN и бережным сохранением буфера обмена.",
-        f2_t: "Локальный ИИ-редактор в 1 клик",
-        f2_d: "Без настройки серверов: одна кнопка скачивает llama.cpp и Qwen2.5 локально. Текст вставляется сразу, а в HUD можно выбрать «Как есть» или «Улучшить ИИ».",
-        f3_t: "Запись созвонов (Meeting Recorder)",
-        f3_d: "Одновременно записывает ваш микрофон и системный звук Mac (Zoom, Meet, Telegram, YouTube) через встроенный ScreenCaptureKit — без BlackHole и драйверов.",
+        features_title: "Всё необходимое — 100% локально",
+        features_sub: "Все Pro-функции сразу из коробки — нативный Swift на macOS и чистый Rust + GPUI на Windows.",
+        f1_t: "Два движка: TinyASR (38 МБ) + Whisper",
+        f1_d: "Молниеносный TinyASR от Telegram (38 МБ, ~0.12 с на CPU) или Whisper Large v3 Turbo для шума и смешанной речи RU+EN — с хоткеями клавиатуры и мыши.",
+        f2_t: "Голосовое редактирование и локальный ИИ",
+        f2_d: "Выделите текст где угодно и дайте команду голосом («Сделай короче», «Переведи на EN»), или выбирайте 1/2/3/Esc прямо в HUD на базе локального llama.cpp + Qwen2.5.",
+        f3_t: "Запись созвонов со спикерами",
+        f3_d: "Пишет микрофон и системный звук (Zoom, Meet, Telegram, YouTube) на отдельные дорожки без ботов и драйверов: диалог [Вы] / [Собеседник] + ИИ-саммари.",
         f4_t: "Пакетная расшифровка и экспорт",
         f4_d: "Перетащите .mp4, .mov, .m4a, .mp3, .wav или .ogg — получите таймкоды, экспорт в .txt, .md, .srt, .vtt, .pdf и офлайн ИИ-саммари с чатом по тексту.",
         f5_t: "Авто-папка и голосовые сниппеты",
         f5_d: "Автоматическая расшифровка новых файлов из выбранной папки, автозамена голосовых сниппетов и мгновенный поиск по локальной истории.",
-        f6_t: "100% приватность",
-        f6_d: "Голос и текст никогда не покидают ваш Mac. Локальный ИИ работает строго на 127.0.0.1, выгружается при простое, а обновления Sparkle 2 проверяются EdDSA-подписью."
+        f6_t: "100% приватность и автообновления",
+        f6_d: "Голос и текст не покидают ваш компьютер. Локальный ИИ работает строго на 127.0.0.1, а встроенные обновления поддерживают каналы Стабильный и Бета на macOS и Windows."
       }
     };
 
@@ -666,16 +672,31 @@
     lb.addEventListener("click", () => lb.classList.remove("open"));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("open"); });
 
-    // Fetch latest GitHub Release to wire direct .dmg download link and version badge
-    fetch("https://api.github.com/repos/r1soX/SmoothSay/releases/latest")
+    // Fetch latest GitHub Releases to wire direct macOS (.dmg) & Windows (.exe) links and version badge
+    fetch("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=20")
       .then((r) => (r.ok ? r.json() : null))
-      .then((rel) => {
-        if (!rel || !rel.tag_name) return;
-        const badge = document.getElementById("version-badge");
-        badge.textContent = `${rel.tag_name} · macOS 14+ · Apple Silicon · 100% Offline`;
-        const dmg = (rel.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
-        if (dmg && dmg.browser_download_url) {
-          document.getElementById("download-btn").href = dmg.browser_download_url;
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        const macRel = list.find((r) => !r.draft && !r.prerelease && r.tag_name && /^v\d/.test(r.tag_name));
+        const winRel = list.find((r) => !r.draft && r.tag_name && r.tag_name.startsWith("win-v"));
+        const parts = [];
+        if (macRel) {
+          parts.push(`macOS ${macRel.tag_name}`);
+          const dmg = (macRel.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
+          if (dmg && dmg.browser_download_url) {
+            document.getElementById("download-btn").href = dmg.browser_download_url;
+          }
+        }
+        if (winRel) {
+          const wVer = winRel.tag_name.replace(/^win-/, "");
+          parts.push(`Windows ${wVer}`);
+          const exe = (winRel.assets || []).find((a) => a.name && a.name.endsWith(".exe"));
+          if (exe && exe.browser_download_url) {
+            document.getElementById("download-win-btn").href = exe.browser_download_url;
+          }
+        }
+        if (parts.length > 0) {
+          document.getElementById("version-badge").textContent = `${parts.join(" · ")} · 100% Offline`;
         }
       })
       .catch(() => {});

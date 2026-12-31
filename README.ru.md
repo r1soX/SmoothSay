@@ -7,16 +7,17 @@
 [English](README.md) · **Русский**
 
 ### Диктуйте где угодно. Редактируйте выделенный текст голосом. Записывайте созвоны со спикерами.
-**100% офлайн на Apple Silicon — без облака, без подписок, открытый код (MIT).**
+**100% офлайн на macOS (Apple Silicon) и Windows (x64 Beta) — без облака, без подписок, открытый код (MIT).**
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-111827?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-059669?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
-[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Windows x64](https://img.shields.io/badge/Windows-10%2F11%20x64%20(Beta)-0078D4?style=flat-square&logo=windows&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
+[![Swift 6](https://img.shields.io/badge/macOS-Swift%206-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Pure Rust + GPUI](https://img.shields.io/badge/Windows-Rust%20%2B%20GPUI-DEA584?style=flat-square&logo=rust&logoColor=white)](windows/Cargo.toml)
 [![Последний релиз](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&style=flat-square&color=10B981)](https://github.com/r1soX/SmoothSay/releases)
 [![Лицензия: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](LICENSE)
 [![Boosty](https://img.shields.io/badge/Поддержать-Boosty-F15F2C?style=flat-square)](https://boosty.to/r1soX)
 
-[Сайт](https://r1sox.github.io/SmoothSay/) · [Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues) · [Поддержать проект](https://boosty.to/r1soX)
+[Сайт](https://r1sox.github.io/SmoothSay/) · [Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [Changelog macOS](CHANGELOG.md) · [Changelog Windows](windows/CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues) · [Поддержать проект](https://boosty.to/r1soX)
 
 <br />
 
@@ -111,16 +112,16 @@
 
 ## Установка
 
-> **Требования:** macOS 14.0 (Sonoma) или новее · Mac на Apple Silicon (`M1` / `M2` / `M3` / `M4`)
+### macOS (Apple Silicon `M1`–`M4`, macOS 14.0+)
 
-### Вариант 1: Через Homebrew (рекомендуется)
+#### Вариант 1: Через Homebrew (рекомендуется)
 
 ```bash
 brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay
 brew install --cask smoothsay
 ```
 
-### Вариант 2: Скачать `.dmg` вручную
+#### Вариант 2: Скачать `.dmg` вручную
 
 1. Скачайте последний `SmoothSay-<версия>-arm64.dmg` на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
 2. Перетащите **SmoothSay.app** в `/Applications` и запустите.
@@ -128,7 +129,7 @@ brew install --cask smoothsay
 4. Скачайте **`TinyASR Ultra-Fast (38 МБ)`** или **`Large v3 Turbo (Q5_0)`** во вкладке **«Модели и ИИ»**.
 
 <details>
-<summary><b>Примечание по первому запуску (открытые сборки без платного Developer ID)</b></summary>
+<summary><b>Примечание по первому запуску на macOS (сборки без платного Developer ID)</b></summary>
 
 Поскольку SmoothSay — бесплатный open-source проект без платного сертификата Apple Developer ID, при первом запуске macOS Gatekeeper может показать предупреждение. Чтобы открыть приложение:
 - Перейдите в **Системные настройки → Конфиденциальность и безопасность** и нажмите **Открыть всё равно**, **или**
@@ -138,6 +139,15 @@ brew install --cask smoothsay
   ```
 
 </details>
+
+### Windows (10 / 11 x64 — Бета, Pure Rust + GPUI)
+
+1. Скачайте установщик **`SmoothSay-Setup-x64.exe`** (релиз с тегом `win-v*`) на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+2. Запустите установщик (по умолчанию устанавливается в `C:\SmoothSay` — все модели, настройки и локальный `llama-server` хранятся рядом с программой).
+3. Скачайте **`TinyASR Ultra-Fast (38 МБ)`** или **`Whisper Large v3 Turbo`** во вкладке **«Модели и ИИ»**.
+4. Встроенный апдейтер поддерживает каналы **Стабильный** и **Бета** с установкой обновлений в 1 клик.
+
+> **Чистая нативная архитектура Windows:** без Electron, без WebView2 и без Node.js — написано на **Pure Rust + GPUI (Direct3D 11 + DirectWrite)** с WASAPI-аудио, плавным 120 FPS овальным HUD (`1`/`2`/`3`/`Esc`), глобальными клавишами клавиатуры и мыши, работой в системном трее и локальным `llama-server` + `Qwen2.5`.
 
 ---
 
@@ -166,6 +176,7 @@ python3 -m unittest discover -s scripts/release/tests -v
 
 - `Sources/SmoothSayCore/` — чистое Swift 6 ядро (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`), **123 юнит-теста**.
 - `Sources/SmoothSayApp/` — нативное macOS-приложение на SwiftUI + AppKit (`DesignSystem`, `MenuBar`, `HUD`, `Permissions`, `Window`, `Updates`).
+- `windows/` — нативный Windows x64 проект на **Pure Rust + GPUI** (`crates/tinyasr`, `crates/smoothsay-core`, `app/`, NSIS-установщик в `packaging/installer.nsi`). Отдельное версионирование по тегам `win-v*`.
 
 ---
 
