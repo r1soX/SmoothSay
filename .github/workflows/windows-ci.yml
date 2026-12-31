@@ -45,8 +45,14 @@ jobs:
         working-directory: windows/packaging
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+          }
           New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
-          makensis /DAPP_VERSION=0.0.0 /DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe /DOUT_FILE=..\dist\SmoothSay-Setup-x64.exe installer.nsi
+          & $makensis /DAPP_VERSION=0.0.0 /DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe /DOUT_FILE=..\dist\SmoothSay-Setup-x64.exe installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item ..\dist\SmoothSay-Setup-x64.exe
 
       - name: Upload Windows .exe installer artifact

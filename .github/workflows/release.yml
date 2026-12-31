@@ -520,12 +520,17 @@ jobs:
           SHORT_VERSION: ${{ needs.release.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+          }
           New-Item -ItemType Directory -Force -Path release_artifacts_win | Out-Null
 
           $exeName = "SmoothSay-$($env:SHORT_VERSION)-windows-x64-setup.exe"
           $outPath = (Resolve-Path release_artifacts_win).Path + "\$exeName"
           Push-Location windows/packaging
-          makensis "/DAPP_VERSION=$($env:SHORT_VERSION)" "/DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe" "/DOUT_FILE=$outPath" installer.nsi
+          & $makensis "/DAPP_VERSION=$($env:SHORT_VERSION)" "/DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe" "/DOUT_FILE=$outPath" installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
           $hash = (Get-FileHash "release_artifacts_win/$exeName" -Algorithm SHA256).Hash.ToLower()
