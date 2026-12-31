@@ -2,6 +2,14 @@
 
 All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 
+## [1.0.0-beta.2] - 2026-12-31
+
+### Fixes & Improvements
+- Anchored the `1 / 2 / 3 / Esc` review HUD to the exact same top/bottom baseline as the recording pill so it no longer jumps upward.
+- Removed the faint DWM glass rectangle behind the oval HUD (`WS_POPUP` + `DWMNCRP_DISABLED` + `DWMSBT_NONE`).
+- Native wrapped Markdown (`StyledText`) in Version History and collapsible release cards with **Current / Stable / Beta** badges.
+- Added strict language lock and automatic retry guard against Qwen2.5 CJK character leaks.
+
 ## [1.0.0-beta.1] - 2026-12-31
 
 ### Added
