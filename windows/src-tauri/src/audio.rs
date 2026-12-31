@@ -3,11 +3,19 @@ use smoothsay_core::audio_decode::resample_linear;
 use std::sync::{Arc, Mutex};
 
 pub fn list_input_devices() -> Vec<String> {
-    let host = cpal::default_host();
-    let Ok(devices) = host.input_devices() else {
-        return vec![];
-    };
-    devices.filter_map(|d| d.name().ok()).collect()
+    // Run WASAPI enumeration on a clean worker thread so COM MTA never collides with WebView2's STA main thread.
+    std::thread::spawn(|| {
+        std::panic::catch_unwind(|| {
+            let host = cpal::default_host();
+            let Ok(devices) = host.input_devices() else {
+                return vec![];
+            };
+            devices.filter_map(|d| d.name().ok()).collect()
+        })
+        .unwrap_or_default()
+    })
+    .join()
+    .unwrap_or_default()
 }
 
 pub struct ActiveRecording {

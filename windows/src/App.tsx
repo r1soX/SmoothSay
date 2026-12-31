@@ -74,7 +74,23 @@ export function App() {
   if (!snapshot) {
     return (
       <div className="detail-scroll" style={{ alignItems: "center", justifyContent: "center", height: "100%" }}>
-        <span className="muted">Loading SmoothSay…</span>
+        {error ? (
+          <div className="surface-card vstack" style={{ maxWidth: 480, alignItems: "center", textAlign: "center" }}>
+            <strong>Failed to initialize SmoothSay</strong>
+            <span className="banner error selectable">{error}</span>
+            <button
+              className="btn primary"
+              onClick={() => {
+                setError(null);
+                refresh();
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <span className="muted">Loading SmoothSay…</span>
+        )}
       </div>
     );
   }

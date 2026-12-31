@@ -52,46 +52,51 @@ struct HudStatePayload {
 }
 
 #[tauri::command]
-pub fn get_app_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
-    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    let stt_models = default_stt_catalog();
-    let llm_models = default_llm_catalog();
+pub async fn get_app_snapshot(app: AppHandle) -> Result<AppSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+        let stt_models = default_stt_catalog();
+        let llm_models = default_llm_catalog();
 
-    let mut downloaded_model_ids = Vec::new();
-    let mut total_storage_mb = 0u32;
-    for model in stt_models.iter().chain(llm_models.iter()) {
-        if is_model_downloaded(&state.models_dir, model) {
-            downloaded_model_ids.push(model.id.clone());
-            total_storage_mb += model.approximate_size_mb;
+        let mut downloaded_model_ids = Vec::new();
+        let mut total_storage_mb = 0u32;
+        for model in stt_models.iter().chain(llm_models.iter()) {
+            if is_model_downloaded(&state.models_dir, model) {
+                downloaded_model_ids.push(model.id.clone());
+                total_storage_mb += model.approximate_size_mb;
+            }
         }
-    }
 
-    let local_ai_runtime_installed = state
-        .local_llama
-        .lock()
-        .map(|g| g.is_installed())
-        .unwrap_or(false);
-    let whisper_runtime_installed = state.whisper.is_installed();
-    let storage = state.storage.lock().map_err(|e| e.to_string())?;
-    let dictionary = storage.list_dictionary_entries().unwrap_or_default();
-    let history = storage.list_history(200).unwrap_or_default();
-    let is_recording = state.active_recording.lock().map(|g| g.is_some()).unwrap_or(false);
+        let local_ai_runtime_installed = state
+            .local_llama
+            .lock()
+            .map(|g| g.is_installed())
+            .unwrap_or(false);
+        let whisper_runtime_installed = state.whisper.is_installed();
+        let storage = state.storage.lock().map_err(|e| e.to_string())?;
+        let dictionary = storage.list_dictionary_entries().unwrap_or_default();
+        let history = storage.list_history(200).unwrap_or_default();
+        let is_recording = state.active_recording.lock().map(|g| g.is_some()).unwrap_or(false);
 
-    Ok(AppSnapshot {
-        version: env!("CARGO_PKG_VERSION").to_string(),
-        platform: state.platform.platform_name().to_string(),
-        settings,
-        stt_models,
-        llm_models,
-        downloaded_model_ids,
-        total_storage_mb,
-        local_ai_runtime_installed,
-        whisper_runtime_installed,
-        microphones: list_input_devices(),
-        dictionary,
-        history,
-        is_recording,
+        Ok(AppSnapshot {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            platform: state.platform.platform_name().to_string(),
+            settings,
+            stt_models,
+            llm_models,
+            downloaded_model_ids,
+            total_storage_mb,
+            local_ai_runtime_installed,
+            whisper_runtime_installed,
+            microphones: list_input_devices(),
+            dictionary,
+            history,
+            is_recording,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -118,8 +123,10 @@ pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Resul
 }
 
 #[tauri::command]
-pub fn list_microphones() -> Vec<String> {
-    list_input_devices()
+pub async fn list_microphones() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(list_input_devices)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -430,8 +437,10 @@ fn resolve_ai_config(state: &AppState, settings: &AppSettings) -> Result<Option<
 }
 
 #[tauri::command]
-pub fn start_recording(app: AppHandle) -> Result<(), String> {
-    begin_dictation_internal(&app)
+pub async fn start_recording(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || begin_dictation_internal(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
