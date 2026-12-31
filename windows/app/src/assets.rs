@@ -68,6 +68,9 @@ fn icon_inner(name: &str) -> Option<&'static str> {
 
 impl AssetSource for SmoothSayAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == "images/app-icon.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/icon.png"))));
+        }
         Ok(icon_inner(path).map(|inner| Cow::Owned(wrap_svg(inner))))
     }
 

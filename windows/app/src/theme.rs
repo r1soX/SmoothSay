@@ -293,3 +293,138 @@ pub fn setting_row(
         )
         .child(right)
 }
+
+/// Renders Markdown (headings, bullet lists, inline **bold**, and `code`) natively in GPUI.
+pub fn render_markdown(markdown: &str) -> Div {
+    let mut col = div().w_full().flex().flex_col().gap(px(5.0));
+
+    for raw_line in markdown.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(h) = line
+            .strip_prefix("### ")
+            .or_else(|| line.strip_prefix("## "))
+            .or_else(|| line.strip_prefix("# "))
+        {
+            col = col.child(
+                div()
+                    .pt(px(4.0))
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(TEXT_PRIMARY))
+                    .child(h.trim().to_string()),
+            );
+        } else if let Some(item) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("• "))
+        {
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(7.0))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(EMERALD))
+                            .flex_shrink_0()
+                            .child("•"),
+                    )
+                    .child(render_inline_markdown(item)),
+            );
+        } else {
+            col = col.child(render_inline_markdown(line));
+        }
+    }
+
+    col
+}
+
+fn render_inline_markdown(text: &str) -> Div {
+    let mut row = div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(0.0));
+    let mut rest = text;
+
+    while !rest.is_empty() {
+        let next_bold = rest.find("**");
+        let next_code = rest.find('`');
+        let next_pos = match (next_bold, next_code) {
+            (Some(b), Some(c)) => Some((b.min(c), b <= c)),
+            (Some(b), None) => Some((b, true)),
+            (None, Some(c)) => Some((c, false)),
+            (None, None) => None,
+        };
+
+        let Some((pos, is_bold)) = next_pos else {
+            row = row.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TEXT_SECONDARY))
+                    .child(rest.to_string()),
+            );
+            break;
+        };
+
+        if pos > 0 {
+            row = row.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(TEXT_SECONDARY))
+                    .child(rest[..pos].to_string()),
+            );
+        }
+
+        if is_bold {
+            let after_open = &rest[pos + 2..];
+            if let Some(end) = after_open.find("**") {
+                row = row.child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(after_open[..end].to_string()),
+                );
+                rest = &after_open[end + 2..];
+            } else {
+                row = row.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_SECONDARY))
+                        .child(rest[pos..].to_string()),
+                );
+                break;
+            }
+        } else {
+            let after_open = &rest[pos + 1..];
+            if let Some(end) = after_open.find('`') {
+                row = row.child(
+                    div()
+                        .px(px(5.0))
+                        .py(px(1.0))
+                        .mx(px(2.0))
+                        .rounded(px(4.0))
+                        .bg(rgb(BG_INPUT))
+                        .border_1()
+                        .border_color(rgba(BORDER_SUBTLE))
+                        .text_size(px(11.0))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(after_open[..end].to_string()),
+                );
+                rest = &after_open[end + 1..];
+            } else {
+                row = row.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(TEXT_SECONDARY))
+                        .child(rest[pos..].to_string()),
+                );
+                break;
+            }
+        }
+    }
+
+    row
+}

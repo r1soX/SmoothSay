@@ -471,21 +471,75 @@ pub fn system_info_summary() -> String {
     }
 }
 
-pub fn apply_pill_window_region(hwnd_raw: isize, width_px: i32, height_px: i32, radius_px: i32) {
+/// Clears Windows DWM rectangular backdrop/shadow on a DirectComposition transparent HUD popup
+/// while preserving smooth per-pixel alpha transparency for our anti-aliased oval pill!
+pub fn clear_hud_dwm_backdrop(hwnd_raw: isize) {
     #[cfg(target_os = "windows")]
     unsafe {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        use windows::core::PCSTR;
+        use windows::Win32::Foundation::{BOOL, HWND};
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        };
+        use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+
         let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
-        let ellipse = (radius_px * 2).max(2);
-        let rgn = CreateRoundRectRgn(0, 0, width_px + 1, height_px + 1, ellipse, ellipse);
-        if !rgn.is_invalid() {
-            let _ = SetWindowRgn(hwnd, rgn, true);
+
+        // Disable Windows 11 DWM rectangular corner & border shadow around the transparent popup
+        let pref = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&pref) as u32,
+        );
+        let border_none = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &border_none as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&border_none) as u32,
+        );
+
+        // Turn off ACCENT_ENABLE_TRANSPARENTGRADIENT (state=2) that GPUI sets for Transparent windows,
+        // leaving pure DirectComposition per-pixel alpha with ZERO ghost rectangle behind our oval pill!
+        #[repr(C)]
+        struct AccentPolicy {
+            accent_state: u32,
+            accent_flags: u32,
+            gradient_color: u32,
+            animation_id: u32,
+        }
+        #[repr(C)]
+        struct WindowCompositionAttribData {
+            attrib: u32,
+            pv_data: *mut core::ffi::c_void,
+            cb_data: usize,
+        }
+        type SetWcaFn = unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+
+        if let Ok(user32) = GetModuleHandleA(PCSTR(c"user32.dll".as_ptr() as *const u8)) {
+            if let Some(proc) = GetProcAddress(user32, PCSTR(c"SetWindowCompositionAttribute".as_ptr() as *const u8)) {
+                let set_wca: SetWcaFn = std::mem::transmute(proc);
+                let mut policy = AccentPolicy {
+                    accent_state: 0, // ACCENT_DISABLED
+                    accent_flags: 0,
+                    gradient_color: 0,
+                    animation_id: 0,
+                };
+                let mut data = WindowCompositionAttribData {
+                    attrib: 19, // WCA_ACCENT_POLICY
+                    pv_data: &mut policy as *mut _ as *mut core::ffi::c_void,
+                    cb_data: std::mem::size_of::<AccentPolicy>(),
+                };
+                let _ = set_wca(hwnd, &mut data);
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (hwnd_raw, width_px, height_px, radius_px);
+        let _ = hwnd_raw;
     }
 }
 

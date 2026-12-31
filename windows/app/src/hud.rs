@@ -55,10 +55,16 @@ impl Render for HudWindowView {
             self.smoothed_level,
             phase,
             Some(Arc::clone(&self.runtime)),
-            true,
+            false,
         );
 
-        div().size_full().bg(rgb(0x111116)).child(capsule)
+        div()
+            .size_full()
+            .bg(rgba(0x00000000))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(capsule)
     }
 }
 
@@ -72,33 +78,33 @@ pub fn render_hud_capsule(
     level: f32,
     phase: f32,
     runtime: Option<Arc<AppRuntime>>,
-    fill_window: bool,
+    _fill_window: bool,
 ) -> Div {
     let t = |ru: &'static str, en: &'static str| if is_ru { ru } else { en };
     let is_review = hud.phase == HudPhase::Review;
     let pill_radius = if is_review {
         16.0
     } else if hud.voice_edit && hud.phase == HudPhase::Recording {
-        20.0
-    } else {
         22.0
+    } else {
+        23.0
     };
 
     let mut capsule = div()
-        .bg(rgb(0x111116))
+        .bg(rgba(0x111116F2))
         .border_1()
-        .border_color(rgba(0xFFFFFF2A))
+        .border_color(rgba(0xFFFFFF2E))
         .rounded(px(pill_radius))
-        .px(px(14.0))
-        .py(px(if is_review { 11.0 } else { 8.0 }))
+        .px(px(16.0))
+        .py(px(if is_review { 12.0 } else { 9.0 }))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
         .gap(px(7.0));
 
-    if fill_window {
-        capsule = capsule.size_full();
+    if is_review {
+        capsule = capsule.w(px(456.0));
     }
 
     match hud.phase {
@@ -459,15 +465,21 @@ pub fn render_voice_animation(style: &str, level: f32, phase: f32) -> Div {
             for i in 0..7usize {
                 let wave = 0.5 + 0.5 * (p - i as f32 * 0.65).sin();
                 let center_w = 1.0 - (i as f32 - 3.0).abs() * 0.16;
-                let d = 4.0 + 3.2 * wave * energy * center_w;
-                let lift = wave * 6.5 * energy * center_w;
+                let d = 3.8 + 2.8 * wave * energy * center_w;
+                let top_pad = (6.0 - wave * 5.5 * energy * center_w).max(0.0);
                 row = row.child(
                     div()
-                        .mb(px(lift))
-                        .w(px(d))
-                        .h(px(d))
-                        .rounded(px(99.0))
-                        .bg(rgba(0xFFFFFFE6)),
+                        .h(px(22.0))
+                        .flex()
+                        .items_start()
+                        .pt(px(top_pad + 4.0))
+                        .child(
+                            div()
+                                .w(px(d))
+                                .h(px(d))
+                                .rounded(px(99.0))
+                                .bg(rgba(0xFFFFFFE6)),
+                        ),
                 );
             }
             row

@@ -12,8 +12,8 @@ use crate::theme::{
     TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
 };
 use gpui::{
-    div, prelude::*, px, rgb, rgba, Context, Div, ElementId, FocusHandle, FontWeight, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, Render, SharedString, Stateful, Window,
+    div, img, prelude::*, px, rgb, rgba, Context, Div, ElementId, FocusHandle, FontWeight,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Render, SharedString, Stateful, Window,
 };
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -379,15 +379,10 @@ impl Render for SmoothSayView {
                     .items_center()
                     .gap(px(10.0))
                     .child(
-                        div()
-                            .w(px(28.0))
-                            .h(px(28.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(EMERALD))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon("icons/mic.svg", 15.0, rgb(EMERALD_DARK_TEXT))),
+                        img("images/app-icon.png")
+                            .size(px(28.0))
+                            .rounded(px(7.0))
+                            .flex_shrink_0(),
                     )
                     .child(
                         div()

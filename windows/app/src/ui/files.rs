@@ -1,7 +1,7 @@
 use crate::state::{AppRuntime, HudPhase};
 use crate::theme::{
-    card, chip_btn, divider, page_header, pill_toggle, primary_btn, secondary_btn, section_title,
-    setting_row, BG_INPUT, BORDER_SUBTLE, DANGER, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, chip_btn, divider, page_header, pill_toggle, primary_btn, render_markdown, secondary_btn,
+    section_title, setting_row, BG_INPUT, BORDER_SUBTLE, DANGER, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
 use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
@@ -233,9 +233,7 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                                 .bg(rgb(BG_INPUT))
                                 .border_1()
                                 .border_color(rgba(BORDER_SUBTLE))
-                                .text_size(px(12.5))
-                                .text_color(rgb(TEXT_PRIMARY))
-                                .child(ai_text),
+                                .child(render_markdown(&ai_text)),
                         );
                 }
 

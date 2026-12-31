@@ -208,14 +208,6 @@ fn sync_hud_window_app(
         display_bounds.origin.y + px(36.0)
     };
 
-    let radius_logical = if is_review {
-        16.0f32
-    } else if hud.voice_edit && phase == HudPhase::Recording {
-        22.0
-    } else {
-        h * 0.5
-    };
-
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Point { x, y },
@@ -226,7 +218,7 @@ fn sync_hud_window_app(
         show: true,
         kind: WindowKind::PopUp,
         is_movable: false,
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
 
@@ -236,13 +228,7 @@ fn sync_hud_window_app(
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         if let Ok(wh) = HasWindowHandle::window_handle(win) {
             if let RawWindowHandle::Win32(win32_h) = wh.as_raw() {
-                let scale = win.scale_factor();
-                crate::platform::apply_pill_window_region(
-                    win32_h.hwnd.get(),
-                    (w * scale).round() as i32,
-                    (h * scale).round() as i32,
-                    (radius_logical * scale).round() as i32,
-                );
+                crate::platform::clear_hud_dwm_backdrop(win32_h.hwnd.get());
             }
         }
         cx.new(|cx| HudWindowView::new(rt, cx))

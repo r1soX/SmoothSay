@@ -1,10 +1,10 @@
 use crate::platform::{open_url_in_browser, system_info_summary};
 use crate::theme::{
-    card, divider, icon, page_header, pill_toggle, primary_btn, secondary_btn, section_title,
-    setting_row, EMERALD, EMERALD_DARK_TEXT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    card, divider, page_header, pill_toggle, primary_btn, render_markdown, secondary_btn,
+    section_title, setting_row, EMERALD, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
-use gpui::{div, prelude::*, px, rgb, Context, Div, FontWeight, SharedString};
+use gpui::{div, img, prelude::*, px, rgb, Context, Div, FontWeight, SharedString};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -111,14 +111,7 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                                     .child(rel.date),
                             ),
                     )
-                    .when(!body.trim().is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(rgb(TEXT_SECONDARY))
-                                .child(body),
-                        )
-                    }),
+                    .when(!body.trim().is_empty(), |d| d.child(render_markdown(&body))),
             );
         }
     }
@@ -146,16 +139,10 @@ pub fn render(view: &SmoothSayView, is_ru: bool, cx: &mut Context<SmoothSayView>
                         .items_center()
                         .gap(px(12.0))
                         .child(
-                            div()
-                                .w(px(44.0))
-                                .h(px(44.0))
-                                .rounded(px(11.0))
-                                .bg(rgb(EMERALD))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .child(icon("icons/mic.svg", 22.0, rgb(EMERALD_DARK_TEXT))),
+                            img("images/app-icon.png")
+                                .size(px(44.0))
+                                .rounded(px(10.0))
+                                .flex_shrink_0(),
                         )
                         .child(
                             div()
