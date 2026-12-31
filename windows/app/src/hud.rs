@@ -89,7 +89,7 @@ pub fn draw_hud_capsule(
 
     Frame::NONE
         .fill(Color32::from_rgba_unmultiplied(18, 18, 22, 238))
-        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)))
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 42)))
         .corner_radius(CornerRadius::same(radius))
         .inner_margin(Margin::symmetric(14, if is_review { 11 } else { 9 }))
         .show(ui, |ui| {
@@ -333,7 +333,7 @@ pub fn draw_voice_animation(ui: &mut Ui, style: &str, level: f32) {
                 let y = cy + (t * std::f32::consts::TAU * 2.0).sin() * amp * env;
                 pts.push(Pos2::new(x, y));
             }
-            painter.add(egui::Shape::line(pts, Stroke::new(2.2, EMERALD)));
+            painter.add(egui::Shape::line(pts, Stroke::new(2.2_f32, EMERALD)));
         }
         "spectrum" => {
             let weights = [0.42f32, 0.68, 0.92, 1.0, 0.88, 0.64, 0.45];

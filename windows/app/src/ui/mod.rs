@@ -72,7 +72,7 @@ pub fn render_main_ui(ctx: &egui::Context, runtime: &Arc<AppRuntime>, local: &mu
         .frame(
             Frame::NONE
                 .fill(BG_SIDEBAR)
-                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                 .inner_margin(Margin::symmetric(12, 16)),
         )
         .show(ctx, |ui| {
@@ -136,7 +136,7 @@ pub fn render_main_ui(ctx: &egui::Context, runtime: &Arc<AppRuntime>, local: &mu
             if let Some(err) = runtime.last_error.lock().ok().and_then(|g| g.clone()) {
                 Frame::NONE
                     .fill(Color32::from_rgba_unmultiplied(239, 68, 68, 28))
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 80)))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(239, 68, 68, 80)))
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::symmetric(12, 8))
                     .show(ui, |ui| {

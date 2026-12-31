@@ -4,7 +4,7 @@ use crate::platform::open_file_in_default_app;
 use crate::state::{AppRuntime, HudPhase, HudVisualState};
 use crate::theme::{
     keycap, page_header, pill_toggle, primary_button, secondary_button, section_title,
-    segmented_control, surface_card, EMERALD, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    segmented_control, surface_card, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::UiLocalState;
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
@@ -378,7 +378,7 @@ fn render_hud_tab(ui: &mut Ui, runtime: &Arc<AppRuntime>, is_ru: bool) {
 
         Frame::NONE
             .fill(Color32::from_rgb(15, 15, 18))
-            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 18)))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 18)))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(16, 22))
             .show(ui, |ui| {
