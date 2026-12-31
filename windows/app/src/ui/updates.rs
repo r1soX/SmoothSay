@@ -2,7 +2,7 @@ use crate::state::UpdateCheckState;
 use crate::theme::{
     card, chip_btn, divider, icon, page_header, pill_badge, pill_toggle, primary_btn,
     render_markdown, section_title, setting_row, BG_INPUT, DANGER, EMERALD, EMERALD_SOFT,
-    TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
 use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
