@@ -1,4 +1,5 @@
-import { Sparkles } from "lucide-react";
+import { FileText, Sparkles } from "lucide-react";
+import { openLogFile } from "../lib/tauri";
 
 interface Props {
   version: string;
@@ -9,7 +10,14 @@ interface Props {
 export function UpdatesView({ version, platform, t }: Props) {
   return (
     <div className="detail-scroll">
-      <h1 className="page-title">{t("Обновления и о программе", "Updates & About")}</h1>
+      <div className="hstack">
+        <h1 className="page-title">{t("Обновления и о программе", "Updates & About")}</h1>
+        <div className="spacer" />
+        <button className="btn" onClick={() => openLogFile()}>
+          <FileText size={13} />
+          {t("Открыть лог-файл", "Open Log File")}
+        </button>
+      </div>
 
       <div className="surface-card hstack">
         <div className="hero-emblem ready">

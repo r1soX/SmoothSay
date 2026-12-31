@@ -1,5 +1,6 @@
 use crate::audio::{list_input_devices, ActiveRecording};
-use crate::platform::{open_folder_in_explorer, set_hotkey_trigger};
+use crate::logger;
+use crate::platform::{open_file_in_default_app, open_folder_in_explorer, set_hotkey_trigger};
 use crate::sounds::{play_start_sound, play_stop_sound};
 use crate::AppState;
 use serde::Serialize;
@@ -197,6 +198,12 @@ pub fn reveal_models_folder(state: State<'_, AppState>) -> Result<(), String> {
     open_folder_in_explorer(&state.models_dir)
 }
 
+#[tauri::command]
+pub fn open_log_file() -> Result<(), String> {
+    let path = logger::log_path().ok_or_else(|| "Log file not initialized.".to_string())?;
+    open_file_in_default_app(&path)
+}
+
 fn show_hud(app: &AppHandle, state_label: &str, settings: &AppSettings) {
     let _ = app.emit(
         "hud-state",
@@ -208,6 +215,8 @@ fn show_hud(app: &AppHandle, state_label: &str, settings: &AppSettings) {
         },
     );
     if let Some(hud) = app.get_webview_window("hud") {
+        // Ensure HUD is 100% click-through and never blocks mouse input on Windows!
+        let _ = hud.set_ignore_cursor_events(true);
         if let Ok(Some(monitor)) = hud.primary_monitor() {
             let size = monitor.size();
             let hud_w = 320i32;
@@ -299,8 +308,17 @@ pub fn finish_dictation_internal(
         .unwrap_or_default();
 
     let result = match transcribe_with_active_engine(&state, &samples, &settings, &dictionary) {
-        Ok(res) => res,
+        Ok(res) => {
+            logger::info(&format!(
+                "Transcribed {:.2}s via {} ({} chars)",
+                res.duration_seconds,
+                res.engine_name,
+                res.text.len()
+            ));
+            res
+        }
         Err(err) => {
+            logger::error(&format!("STT error: {err}"));
             hide_hud(app);
             let _ = app.emit("dictation-state", "idle");
             return Err(err);

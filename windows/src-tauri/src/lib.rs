@@ -1,6 +1,7 @@
 mod audio;
 mod commands;
 mod local_llm;
+mod logger;
 mod platform;
 mod sounds;
 mod whisper;
@@ -38,10 +39,15 @@ pub fn run() {
                 .app_local_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("SmoothSay"));
             let _ = std::fs::create_dir_all(&data_dir);
+            let _ = logger::init(&data_dir);
             let models_dir = data_dir.join("Models");
             let runtime_dir = data_dir.join("Runtime");
             let _ = std::fs::create_dir_all(&models_dir);
             let _ = std::fs::create_dir_all(&runtime_dir);
+
+            if let Some(hud) = app.get_webview_window("hud") {
+                let _ = hud.set_ignore_cursor_events(true);
+            }
 
             let settings_path = data_dir.join("settings.json");
             let settings = AppSettings::load(&settings_path);
@@ -66,18 +72,22 @@ pub fn run() {
             let handle = app.handle().clone();
             platform::start_hotkey_listener(Arc::new(move |ev| {
                 let h = handle.clone();
-                std::thread::spawn(move || match ev {
+                match ev {
                     HotkeyEvent::Pressed => {
+                        logger::info("Global hotkey pressed");
                         if let Err(err) = commands::begin_dictation_internal(&h) {
+                            logger::error(&format!("begin_dictation error: {err}"));
                             let _ = h.emit("dictation-error", err);
                         }
                     }
                     HotkeyEvent::Released => {
+                        logger::info("Global hotkey released");
                         if let Err(err) = commands::finish_dictation_internal(&h, true) {
+                            logger::error(&format!("finish_dictation error: {err}"));
                             let _ = h.emit("dictation-error", err);
                         }
                     }
-                });
+                }
             }));
 
             let _ = app.emit("dictation-state", "idle");
@@ -91,6 +101,7 @@ pub fn run() {
             commands::delete_model,
             commands::install_local_ai_runtime,
             commands::reveal_models_folder,
+            commands::open_log_file,
             commands::preview_hud,
             commands::start_recording,
             commands::stop_recording_and_transcribe,

@@ -88,6 +88,7 @@ export const downloadModel = (modelId: string) => invoke<void>("download_model",
 export const deleteModel = (modelId: string) => invoke<void>("delete_model", { modelId });
 export const installLocalAIRuntime = () => invoke<void>("install_local_ai_runtime");
 export const previewHud = () => invoke<void>("preview_hud");
+export const openLogFile = () => invoke<void>("open_log_file");
 export const revealModelsFolder = () => invoke<void>("reveal_models_folder");
 export const startRecording = () => invoke<void>("start_recording");
 export const stopRecordingAndTranscribe = (inject: boolean) =>

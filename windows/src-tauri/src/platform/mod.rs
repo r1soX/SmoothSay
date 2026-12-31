@@ -13,6 +13,7 @@ pub enum HotkeyEvent {
 mod win32 {
     use super::*;
     use std::path::Path;
+    use std::sync::mpsc::{self, Sender};
     use std::sync::OnceLock;
     use std::time::Duration;
     use windows::core::PWSTR;
@@ -34,7 +35,7 @@ mod win32 {
 
     static TARGET_VK: AtomicU32 = AtomicU32::new(VK_RMENU.0 as u32);
     static KEY_IS_DOWN: AtomicBool = AtomicBool::new(false);
-    static HOTKEY_CALLBACK: OnceLock<Arc<dyn Fn(HotkeyEvent) + Send + Sync>> = OnceLock::new();
+    static HOTKEY_TX: OnceLock<Sender<HotkeyEvent>> = OnceLock::new();
 
     pub fn set_hotkey_trigger_vk(trigger: &str, custom_vk: u32) {
         let vk = match trigger {
@@ -51,7 +52,16 @@ mod win32 {
     }
 
     pub fn start_global_hotkey_listener(on_event: Arc<dyn Fn(HotkeyEvent) + Send + Sync>) {
-        let _ = HOTKEY_CALLBACK.set(on_event);
+        let (tx, rx) = mpsc::channel::<HotkeyEvent>();
+        let _ = HOTKEY_TX.set(tx);
+
+        // Pre-spawn worker thread so low-level hooks NEVER spawn threads or block Windows input!
+        std::thread::spawn(move || {
+            while let Ok(ev) = rx.recv() {
+                on_event(ev);
+            }
+        });
+
         std::thread::spawn(|| unsafe {
             let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0);
             let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0);
@@ -78,14 +88,14 @@ mod win32 {
                 let msg = wparam.0 as u32;
                 if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
                     if !KEY_IS_DOWN.swap(true, Ordering::SeqCst) {
-                        if let Some(cb) = HOTKEY_CALLBACK.get() {
-                            cb(HotkeyEvent::Pressed);
+                        if let Some(tx) = HOTKEY_TX.get() {
+                            let _ = tx.send(HotkeyEvent::Pressed);
                         }
                     }
                 } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
                     if KEY_IS_DOWN.swap(false, Ordering::SeqCst) {
-                        if let Some(cb) = HOTKEY_CALLBACK.get() {
-                            cb(HotkeyEvent::Released);
+                        if let Some(tx) = HOTKEY_TX.get() {
+                            let _ = tx.send(HotkeyEvent::Released);
                         }
                     }
                 }
@@ -100,41 +110,42 @@ mod win32 {
         lparam: LPARAM,
     ) -> LRESULT {
         if code >= 0 {
-            let target = TARGET_VK.load(Ordering::Relaxed);
-            let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
             let msg = wparam.0 as u32;
+            // Ultra-fast path: immediately ignore WM_MOUSEMOVE, left/right clicks, wheel scroll!
+            if msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP {
+                let target = TARGET_VK.load(Ordering::Relaxed);
+                let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+                let (matched_vk, is_down) = match msg {
+                    WM_MBUTTONDOWN => (Some(VK_MBUTTON.0 as u32), true),
+                    WM_MBUTTONUP => (Some(VK_MBUTTON.0 as u32), false),
+                    WM_XBUTTONDOWN | WM_XBUTTONUP => {
+                        let xbutton = (ms.mouseData >> 16) & 0xFFFF;
+                        let vk = if xbutton == 1 {
+                            Some(VK_XBUTTON1.0 as u32)
+                        } else if xbutton == 2 {
+                            Some(VK_XBUTTON2.0 as u32)
+                        } else {
+                            None
+                        };
+                        (vk, msg == WM_XBUTTONDOWN)
+                    }
+                    _ => (None, false),
+                };
 
-            let (matched_vk, is_down) = match msg {
-                WM_MBUTTONDOWN => (Some(VK_MBUTTON.0 as u32), true),
-                WM_MBUTTONUP => (Some(VK_MBUTTON.0 as u32), false),
-                WM_XBUTTONDOWN | WM_XBUTTONUP => {
-                    let xbutton = (ms.mouseData >> 16) & 0xFFFF;
-                    let vk = if xbutton == 1 {
-                        Some(VK_XBUTTON1.0 as u32)
-                    } else if xbutton == 2 {
-                        Some(VK_XBUTTON2.0 as u32)
-                    } else {
-                        None
-                    };
-                    (vk, msg == WM_XBUTTONDOWN)
-                }
-                _ => (None, false),
-            };
-
-            if matched_vk == Some(target) {
-                if is_down {
-                    if !KEY_IS_DOWN.swap(true, Ordering::SeqCst) {
-                        if let Some(cb) = HOTKEY_CALLBACK.get() {
-                            cb(HotkeyEvent::Pressed);
+                if matched_vk == Some(target) {
+                    if is_down {
+                        if !KEY_IS_DOWN.swap(true, Ordering::SeqCst) {
+                            if let Some(tx) = HOTKEY_TX.get() {
+                                let _ = tx.send(HotkeyEvent::Pressed);
+                            }
+                        }
+                    } else if KEY_IS_DOWN.swap(false, Ordering::SeqCst) {
+                        if let Some(tx) = HOTKEY_TX.get() {
+                            let _ = tx.send(HotkeyEvent::Released);
                         }
                     }
-                } else if KEY_IS_DOWN.swap(false, Ordering::SeqCst) {
-                    if let Some(cb) = HOTKEY_CALLBACK.get() {
-                        cb(HotkeyEvent::Released);
-                    }
+                    return LRESULT(1);
                 }
-                // Swallow bound side/middle mouse button so it doesn't trigger browser Back/Forward while dictating.
-                return LRESULT(1);
             }
         }
         CallNextHookEx(None, code, wparam, lparam)
@@ -309,6 +320,30 @@ pub fn open_folder_in_explorer(path: &std::path::Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map_err(|e| format!("Failed to open Finder: {e}"))?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+pub fn open_file_in_default_app(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("notepad")
+            .arg(path)
+            .spawn()
+            .map_err(|e| format!("Failed to open log in Notepad: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map_err(|e| format!("Failed to open log: {e}"))?;
         Ok(())
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]

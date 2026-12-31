@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Eye, Keyboard, RefreshCw } from "lucide-react";
-import { AppSettings, previewHud } from "../lib/tauri";
+import { Eye, FileText, Keyboard, RefreshCw } from "lucide-react";
+import { AppSettings, openLogFile, previewHud } from "../lib/tauri";
 import { HUDCapsule } from "../components/HUDCapsule";
 
 type SubTab = "dictation" | "ai" | "hud" | "general";
@@ -465,6 +465,22 @@ export function SettingsView({
             />
             <span>{t("Звуки начала и конца записи", "Recording Start / Stop Sounds")}</span>
           </label>
+          <div className="divider" />
+          <div className="inset-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("Диагностический лог-файл", "Diagnostic Log File")}</div>
+              <div className="caption">
+                {t(
+                  "Пишется в smoothsay.log (папка установки и %LOCALAPPDATA%\\SmoothSay\\Logs).",
+                  "Written to smoothsay.log (install folder and %LOCALAPPDATA%\\SmoothSay\\Logs)."
+                )}
+              </div>
+            </div>
+            <button className="btn" onClick={() => openLogFile()}>
+              <FileText size={13} />
+              {t("Открыть лог", "Open Log")}
+            </button>
+          </div>
         </div>
       )}
     </div>
