@@ -239,7 +239,7 @@ impl SmoothSayView {
             None
         };
 
-        let mut apply_edit = |target: &mut String| {
+        let apply_edit = |target: &mut String| {
             if is_backspace {
                 target.pop();
             } else if let Some(ref txt) = pasted {

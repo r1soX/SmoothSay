@@ -6,9 +6,7 @@ use gpui::{
 pub const BG_CANVAS: u32 = 0x111115;
 pub const BG_SIDEBAR: u32 = 0x16161B;
 pub const BG_CARD: u32 = 0x1D1D24;
-pub const BG_CARD_HOVER: u32 = 0x25252E;
 pub const BG_INPUT: u32 = 0x141419;
-pub const BG_SEGMENT: u32 = 0x141419;
 
 pub const BORDER_SUBTLE: u32 = 0xFFFFFF14;
 pub const BORDER_STRONG: u32 = 0xFFFFFF26;

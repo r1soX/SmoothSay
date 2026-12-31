@@ -1,7 +1,7 @@
 use crate::state::{AppRuntime, HudPhase};
 use crate::theme::{
     card, chip_btn, divider, page_header, pill_toggle, primary_btn, secondary_btn, section_title,
-    setting_row, BG_INPUT, BORDER_SUBTLE, DANGER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    setting_row, BG_INPUT, BORDER_SUBTLE, DANGER, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::SmoothSayView;
 use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};

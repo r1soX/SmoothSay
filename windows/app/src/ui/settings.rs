@@ -4,10 +4,10 @@ use crate::platform::open_file_in_default_app;
 use crate::state::{HudPhase, HudVisualState};
 use crate::theme::{
     card, chip_btn, divider, keycap, page_header, pill_toggle, primary_btn, secondary_btn,
-    section_title, setting_row, BG_INPUT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    section_title, setting_row, BG_INPUT, BORDER_SUBTLE, TEXT_MUTED,
 };
 use crate::ui::{ActiveField, SmoothSayView};
-use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, rgb, rgba, Context, Div, SharedString};
 use smoothsay_core::domain::{PostProcessingTone, TranslationMode};
 use std::sync::Arc;
 
