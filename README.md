@@ -7,16 +7,17 @@
 **English** · [Русский](README.ru.md)
 
 ### Speak anywhere. Edit selected text with your voice. Record speaker-labeled meetings.
-**100% offline on Apple Silicon — zero cloud, zero subscriptions, open-source MIT.**
+**100% offline on macOS (Apple Silicon) & Windows (x64 Beta) — zero cloud, zero subscriptions, open-source MIT.**
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-111827?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-059669?style=flat-square&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
-[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Windows x64](https://img.shields.io/badge/Windows-10%2F11%20x64%20(Beta)-0078D4?style=flat-square&logo=windows&logoColor=white)](https://github.com/r1soX/SmoothSay/releases)
+[![Swift 6](https://img.shields.io/badge/macOS-Swift%206-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Pure Rust + GPUI](https://img.shields.io/badge/Windows-Rust%20%2B%20GPUI-DEA584?style=flat-square&logo=rust&logoColor=white)](windows/Cargo.toml)
 [![Latest Release](https://img.shields.io/github/v/release/r1soX/SmoothSay?include_prereleases&style=flat-square&color=10B981)](https://github.com/r1soX/SmoothSay/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](LICENSE)
 [![Boosty](https://img.shields.io/badge/Support-Boosty-F15F2C?style=flat-square)](https://boosty.to/r1soX)
 
-[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [Changelog](CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues) · [Support Project](https://boosty.to/r1soX)
+[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [macOS Changelog](CHANGELOG.en.md) · [Windows Changelog](windows/CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues) · [Support Project](https://boosty.to/r1soX)
 
 <br />
 
@@ -111,16 +112,16 @@ Most macOS dictation tools either lock basic features behind **$15–30/mo subsc
 
 ## Installation
 
-> **Requirements:** macOS 14.0 (Sonoma) or later · Apple Silicon Mac (`M1` / `M2` / `M3` / `M4`)
+### macOS (Apple Silicon `M1`–`M4`, macOS 14.0+)
 
-### Option 1: Homebrew (Recommended)
+#### Option 1: Homebrew (Recommended)
 
 ```bash
 brew tap r1sox/smoothsay https://github.com/r1soX/SmoothSay
 brew install --cask smoothsay
 ```
 
-### Option 2: Direct Download (`.dmg`)
+#### Option 2: Direct Download (`.dmg`)
 
 1. Download the latest `SmoothSay-<version>-arm64.dmg` from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
 2. Drag **SmoothSay.app** into `/Applications` and launch it.
@@ -128,7 +129,7 @@ brew install --cask smoothsay
 4. Download **`TinyASR Ultra-Fast (38 MB)`** or **`Large v3 Turbo (Q5_0)`** in **Models & AI**.
 
 <details>
-<summary><b>First launch note (free open-source ad-hoc builds)</b></summary>
+<summary><b>macOS first launch note (free open-source ad-hoc builds)</b></summary>
 
 Because SmoothSay is distributed as a free open-source app without a paid Apple Developer ID certificate, macOS Gatekeeper may ask for confirmation on first launch. To open it:
 - Go to **System Settings → Privacy & Security** and click **Open Anyway**, **or**
@@ -138,6 +139,15 @@ Because SmoothSay is distributed as a free open-source app without a paid Apple 
   ```
 
 </details>
+
+### Windows (10 / 11 x64 — Beta, Pure Rust + GPUI)
+
+1. Download the latest **`SmoothSay-Setup-x64.exe`** (`win-v*` release) from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+2. Run the NSIS installer (default folder `C:\SmoothSay` — portable data, models, and local `llama-server` live right beside the app).
+3. Download **`TinyASR Ultra-Fast (38 MB)`** or **`Whisper Large v3 Turbo`** in **Models & AI**.
+4. Built-in updater supports **Stable** and **Beta** channels with 1-click `.exe` installation.
+
+> **Pure Native Windows Architecture:** Zero Electron, zero WebView2, zero Node.js — built in **Pure Rust + GPUI (Direct3D 11 + DirectWrite)** with WASAPI audio, 120 FPS oval floating HUD (`1`/`2`/`3`/`Esc`), global keyboard & mouse hotkeys, system tray mode, and 1-click local `llama-server` + `Qwen2.5`.
 
 ---
 
@@ -166,6 +176,7 @@ python3 -m unittest discover -s scripts/release/tests -v
 
 - `Sources/SmoothSayCore/` — Pure Swift 6 core package (`Hotkeys`, `Audio`, `STT`, `PostProcessing`, `Redaction`, `Injection`, `Storage`, `Orchestrator`, `Updates`) with **123 unit tests**.
 - `Sources/SmoothSayApp/` — Native macOS SwiftUI + AppKit app (`DesignSystem`, `MenuBar`, `HUD`, `Permissions`, `Window`, `Updates`).
+- `windows/` — Native Windows x64 workspace in **Pure Rust + GPUI** (`crates/tinyasr`, `crates/smoothsay-core`, `app/`, NSIS installer in `packaging/installer.nsi`). Independently versioned via `win-v*` tags.
 
 ---
 

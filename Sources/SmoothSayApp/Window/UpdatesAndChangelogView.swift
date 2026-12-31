@@ -23,7 +23,6 @@ struct UpdatesAndChangelogView: View {
                     betaRollbackCard
                 }
                 changelogSection
-                AboutSectionCard(uiLanguage: viewModel.uiLanguage)
             }
             .padding(SmoothSayTheme.pagePadding)
         }
@@ -201,7 +200,7 @@ struct UpdatesAndChangelogView: View {
                             release: release,
                             uiLanguage: viewModel.uiLanguage,
                             isCurrentVersion: isMatchingCurrentVersion(release.version),
-                            initiallyExpanded: index < 2
+                            initiallyExpanded: index == 0
                         )
                     }
                 }
@@ -256,7 +255,7 @@ private struct ReleaseNoteCard: View {
         self.release = release
         self.uiLanguage = uiLanguage
         self.isCurrentVersion = isCurrentVersion
-        _isExpanded = State(initialValue: initiallyExpanded || isCurrentVersion)
+        _isExpanded = State(initialValue: initiallyExpanded)
     }
 
     private func localized(_ ru: String, _ en: String) -> String {

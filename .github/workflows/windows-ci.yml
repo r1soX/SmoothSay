@@ -1,0 +1,84 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "windows/**"
+      - "scripts/release/sync_windows_version.py"
+      - ".github/workflows/windows-ci.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - "scripts/release/sync_windows_version.py"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  windows-build-and-test:
+    name: Pure-Rust x64 Build & NSIS Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust stable (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Resolve Windows version and build number from win-v* Git tag
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = (git describe --tags --match "win-v*" --abbrev=0 2>$null)
+          if (-not $tag) { $tag = "win-v1.0.0-beta.3" }
+          $ver = $tag -replace '^win-v', ''
+          $commits = (git rev-list --count HEAD).Trim()
+          $sha = (git rev-parse --short HEAD).Trim()
+          $build = "$commits-$sha"
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "build=$build" >> $env:GITHUB_OUTPUT
+          python scripts/release/sync_windows_version.py --windows-root windows --version "$ver"
+
+      - name: Run smoothsay-core unit tests
+        working-directory: windows
+        run: cargo test -p smoothsay-core
+
+      - name: Build Pure-Rust SmoothSay.exe (x64 release)
+        working-directory: windows
+        env:
+          SMOOTHSAY_BUILD_NUMBER: ${{ steps.ver.outputs.build }}
+        run: cargo build --release --target x86_64-pc-windows-msvc -p smoothsay
+
+      - name: Package NSIS installer (.exe)
+        working-directory: windows/packaging
+        shell: pwsh
+        env:
+          APP_VER: ${{ steps.ver.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+          }
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
+          & $makensis "/DAPP_VERSION=$($env:APP_VER)" /DBIN_PATH=..\target\x86_64-pc-windows-msvc\release\SmoothSay.exe /DOUT_FILE=..\dist\SmoothSay-Setup-x64.exe installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item ..\dist\SmoothSay-Setup-x64.exe
+
+      - name: Upload Windows .exe installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmoothSay-Windows-Setup-x64
+          path: windows/dist/SmoothSay-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 7
