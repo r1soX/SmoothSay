@@ -3,9 +3,14 @@ name = "smoothsay-core"
 version = "0.0.0"
 edition = "2021"
 license = "MIT"
-description = "Cross-platform Rust core for SmoothSay (domain, prompts, snippets, redactor, SQLite, meeting merger, exporter, model catalog)."
+description = "Cross-platform Rust core for SmoothSay (TinyASR native STT, model downloader, audio decoder, AI client, SQLite, prompts, snippets, redactor)."
 
 [dependencies]
+flate2 = "1.0"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+symphonia = { version = "0.5", features = ["mp3", "aac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm"] }
+tinyasr = { path = "../tinyasr" }
 uuid = { version = "1.11", features = ["v4"] }

@@ -111,4 +111,19 @@ impl Storage {
         })?;
         rows.collect()
     }
+
+    pub fn delete_dictionary_entry(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM dictionary_entries WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn delete_history_entry(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM dictation_history WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM dictation_history", [])?;
+        Ok(())
+    }
 }

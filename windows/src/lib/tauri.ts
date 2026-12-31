@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 
 export interface ModelDescriptor {
   id: string;
@@ -15,67 +17,105 @@ export interface DictionaryEntry {
   replacement: string;
 }
 
+export interface DictationHistoryEntry {
+  id: string;
+  created_at_epoch: number;
+  raw_text: string;
+  final_text: string;
+  used_ai: boolean;
+  engine_name: string;
+  app_name: string | null;
+}
+
+export interface TranscriptSegment {
+  start_seconds: number;
+  end_seconds: number;
+  text: string;
+}
+
+export interface TranscriptResult {
+  text: string;
+  language: string | null;
+  duration_seconds: number;
+  engine_name: string;
+  segments: TranscriptSegment[];
+}
+
+export interface AppSettings {
+  ui_language: "ru" | "en";
+  is_enabled: boolean;
+  selected_model_id: string;
+  speech_language: string;
+  hotkey_trigger: string;
+  selected_microphone: string | null;
+  ai_provider: string;
+  ai_tone: "auto" | "natural" | "professional" | "concise";
+  translation_mode: "disabled" | "toEnglish" | "toRussian";
+  ollama_base_url: string;
+  ollama_model: string;
+  openai_base_url: string;
+  openai_model: string;
+  openai_api_key: string;
+  hud_animation: string;
+  hud_position: string;
+  show_recording_timer: boolean;
+  recording_sounds: boolean;
+}
+
 export interface AppSnapshot {
   version: string;
   platform: string;
-  selected_model_id: string;
+  settings: AppSettings;
   stt_models: ModelDescriptor[];
   llm_models: ModelDescriptor[];
-  dictionary_count: number;
-  history_count: number;
+  downloaded_model_ids: string[];
+  total_storage_mb: number;
+  microphones: string[];
+  dictionary: DictionaryEntry[];
+  history: DictationHistoryEntry[];
+  is_recording: boolean;
 }
 
-const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const fetchAppSnapshot = () => invoke<AppSnapshot>("get_app_snapshot");
+export const saveSettings = (settings: AppSettings) => invoke<void>("save_settings", { settings });
+export const listMicrophones = () => invoke<string[]>("list_microphones");
+export const downloadModel = (modelId: string) => invoke<void>("download_model", { modelId });
+export const deleteModel = (modelId: string) => invoke<void>("delete_model", { modelId });
+export const revealModelsFolder = () => invoke<void>("reveal_models_folder");
+export const startRecording = () => invoke<void>("start_recording");
+export const stopRecordingAndTranscribe = (inject: boolean) =>
+  invoke<DictationHistoryEntry>("stop_recording_and_transcribe", { inject });
+export const transcribeAudioFile = (filePath: string) =>
+  invoke<TranscriptResult>("transcribe_audio_file", { filePath });
+export const runAITemplate = (transcript: string, template: "summary" | "actionItems" | "followUpEmail") =>
+  invoke<string>("run_ai_template", { transcript, template });
+export const exportTranscriptText = (format: "txt" | "md" | "srt" | "vtt", text: string, segments: TranscriptSegment[]) =>
+  invoke<string>("export_transcript_text", { format, text, segments });
+export const upsertDictionaryEntry = (spoken: string, replacement: string) =>
+  invoke<DictionaryEntry>("upsert_dictionary_entry", { spoken, replacement });
+export const deleteDictionaryEntry = (id: string) => invoke<void>("delete_dictionary_entry", { id });
+export const deleteHistoryEntry = (id: string) => invoke<void>("delete_history_entry", { id });
+export const clearHistory = () => invoke<void>("clear_history");
+export const copyToClipboard = (text: string) => invoke<void>("copy_to_clipboard", { text });
 
-export async function fetchAppSnapshot(): Promise<AppSnapshot> {
-  if (!isTauri()) {
-    return {
-      version: "0.0.0-dev",
-      platform: "browser-preview",
-      selected_model_id: "tinyasr-en-ru-uk",
-      stt_models: [
-        {
-          id: "tinyasr-en-ru-uk",
-          display_name: "TinyASR Ultra-Fast (EN / RU / UK)",
-          engine_kind: "tinyASR",
-          approximate_size_mb: 38,
-          is_recommended: true,
-          summary: "CPU 60x real-time · low RAM · Apache-2.0",
-        },
-        {
-          id: "large-v3-turbo-q5_0",
-          display_name: "Whisper Large v3 Turbo (Q5_0)",
-          engine_kind: "whisper",
-          approximate_size_mb: 574,
-          is_recommended: false,
-          summary: "Highest accuracy for noise & mixed RU/EN",
-        },
-      ],
-      llm_models: [
-        {
-          id: "qwen2.5-3b-instruct-q4_k_m",
-          display_name: "Qwen2.5 3B Instruct (Q4_K_M)",
-          engine_kind: "localLLM",
-          approximate_size_mb: 2000,
-          is_recommended: true,
-          summary: "Local AI editor, Voice Commands & RU/EN translation",
-        },
-      ],
-      dictionary_count: 0,
-      history_count: 0,
-    };
-  }
-  return invoke<AppSnapshot>("get_app_snapshot");
+export async function pickAudioFile(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: "Audio / Video", extensions: ["wav", "mp3", "m4a", "mp4", "ogg", "flac"] }],
+  });
+  return typeof selected === "string" ? selected : null;
 }
 
-export async function listDictionary(): Promise<DictionaryEntry[]> {
-  if (!isTauri()) return [];
-  return invoke<DictionaryEntry[]>("list_dictionary");
+export function onDownloadProgress(
+  handler: (payload: { model_id: string; progress: number }) => void
+): Promise<UnlistenFn> {
+  return listen<{ model_id: string; progress: number }>("model-download-progress", (e) => handler(e.payload));
 }
 
-export async function upsertDictionaryEntry(spoken: string, replacement: string): Promise<DictionaryEntry> {
-  if (!isTauri()) {
-    return { id: crypto.randomUUID(), spoken, replacement };
-  }
-  return invoke<DictionaryEntry>("upsert_dictionary_entry", { spoken, replacement });
+export function onDictationState(handler: (state: string) => void): Promise<UnlistenFn> {
+  return listen<string>("dictation-state", (e) => handler(e.payload));
+}
+
+export function onDictationCompleted(handler: (entry: DictationHistoryEntry) => void): Promise<UnlistenFn> {
+  return listen<DictationHistoryEntry>("dictation-completed", (e) => handler(e.payload));
 }

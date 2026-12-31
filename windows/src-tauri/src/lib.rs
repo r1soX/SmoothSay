@@ -1,41 +1,91 @@
+mod audio;
 mod commands;
 mod platform;
 
+use crate::audio::ActiveRecording;
+use crate::platform::HotkeyEvent;
+use smoothsay_core::settings::AppSettings;
 use smoothsay_core::storage::Storage;
-use std::sync::Mutex;
-use tauri::Manager;
+use smoothsay_core::stt::TinyASREngine;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub storage: Mutex<Storage>,
-    pub selected_model_id: Mutex<String>,
+    pub settings: Mutex<AppSettings>,
+    pub settings_path: PathBuf,
+    pub models_dir: PathBuf,
+    pub tinyasr: Mutex<Option<TinyASREngine>>,
+    pub active_recording: Mutex<Option<ActiveRecording>>,
     pub platform: Box<dyn smoothsay_core::platform::PlatformAdapter>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let db_path = app
+            let data_dir = app
                 .path()
                 .app_local_data_dir()
-                .map(|dir| dir.join("smoothsay.sqlite3"))
-                .ok();
-            let storage = db_path
-                .as_deref()
-                .and_then(|p| Storage::open_file(p).ok())
-                .unwrap_or_else(|| Storage::open_in_memory().expect("in-memory SQLite"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("SmoothSay"));
+            let _ = std::fs::create_dir_all(&data_dir);
+            let models_dir = data_dir.join("Models");
+            let _ = std::fs::create_dir_all(&models_dir);
+            let settings_path = data_dir.join("settings.json");
+            let settings = AppSettings::load(&settings_path);
+            platform::set_hotkey_trigger(&settings.hotkey_trigger);
+
+            let db_path = data_dir.join("smoothsay.sqlite3");
+            let storage = Storage::open_file(&db_path)
+                .unwrap_or_else(|_| Storage::open_in_memory().expect("in-memory SQLite"));
 
             app.manage(AppState {
                 storage: Mutex::new(storage),
-                selected_model_id: Mutex::new("tinyasr-en-ru-uk".to_string()),
+                settings: Mutex::new(settings),
+                settings_path,
+                models_dir,
+                tinyasr: Mutex::new(None),
+                active_recording: Mutex::new(None),
                 platform: platform::default_platform_adapter(),
             });
+
+            let handle = app.handle().clone();
+            platform::start_hotkey_listener(Arc::new(move |ev| {
+                let h = handle.clone();
+                std::thread::spawn(move || match ev {
+                    HotkeyEvent::Pressed => {
+                        let _ = commands::begin_dictation_internal(&h);
+                    }
+                    HotkeyEvent::Released => {
+                        let _ = commands::finish_dictation_internal(&h, true);
+                    }
+                });
+            }));
+
+            let _ = app.emit("dictation-state", "idle");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_snapshot,
+            commands::save_settings,
+            commands::list_microphones,
+            commands::download_model,
+            commands::delete_model,
+            commands::reveal_models_folder,
+            commands::start_recording,
+            commands::stop_recording_and_transcribe,
+            commands::transcribe_audio_file,
+            commands::run_ai_template,
+            commands::export_transcript_text,
             commands::list_dictionary,
             commands::upsert_dictionary_entry,
+            commands::delete_dictionary_entry,
+            commands::list_history,
+            commands::delete_history_entry,
+            commands::clear_history,
+            commands::copy_to_clipboard,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SmoothSay for Windows");

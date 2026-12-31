@@ -1,12 +1,17 @@
+pub mod ai;
+pub mod audio_decode;
 pub mod domain;
+pub mod downloader;
 pub mod exporter;
 pub mod meeting;
 pub mod models;
 pub mod platform;
 pub mod prompts;
 pub mod redactor;
+pub mod settings;
 pub mod snippets;
 pub mod storage;
+pub mod stt;
 
 #[cfg(test)]
 mod tests {
