@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [1.5.3] - 2027-01-01
+
+### Changed
+- **Шрифт San Francisco (`SF Pro Text`):** интерфейс SmoothSay для Windows переведён на встроенный шрифт `SF Pro Text` (Regular + Semibold) для полного визуального паритета с macOS-версией.
+
 ## [1.5.2] - 2027-01-01
 
 ### Added

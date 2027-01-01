@@ -4,6 +4,11 @@ All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 
 ## [Unreleased]
 
+## [1.5.3] - 2027-01-01
+
+### Changed
+- **San Francisco (`SF Pro Text`) Typography:** switched the Windows GPUI interface to embedded `SF Pro Text` (Regular + Semibold) for visual parity with the macOS app.
+
 ## [1.5.2] - 2027-01-01
 
 ### Added
