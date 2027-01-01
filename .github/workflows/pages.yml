@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "site/**"
+      - "assets/screenshots/**"
   workflow_dispatch:
     inputs:
       sync_release_tag:
