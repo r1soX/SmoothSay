@@ -17,7 +17,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](LICENSE)
 [![Boosty](https://img.shields.io/badge/Support-Boosty-F15F2C?style=flat-square)](https://boosty.to/r1soX)
 
-[Website](https://r1sox.github.io/SmoothSay/) · [Download Latest Release](https://github.com/r1soX/SmoothSay/releases) · [macOS Changelog](CHANGELOG.en.md) · [Windows Changelog](windows/CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues) · [Support Project](https://boosty.to/r1soX)
+[![Download macOS (.dmg)](https://img.shields.io/badge/Download%20macOS%20(v1.5.1)-.dmg-10B981?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases/download/v1.5.1/SmoothSay-1.5.1-arm64.dmg)
+[![Download Windows x64 (.exe)](https://img.shields.io/badge/Download%20Windows%20x64%20(v1.5.3)-.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/r1soX/SmoothSay/releases/download/win-v1.5.3/SmoothSay-1.5.3-windows-x64-setup.exe)
+
+[Website](https://r1sox.github.io/SmoothSay/) · [All Releases](https://github.com/r1soX/SmoothSay/releases) · [macOS Changelog](CHANGELOG.en.md) · [Windows Changelog](windows/CHANGELOG.en.md) · [Report an Issue](https://github.com/r1soX/SmoothSay/issues) · [Support Project](https://boosty.to/r1soX)
 
 <br />
 
@@ -135,7 +138,7 @@ brew install --cask smoothsay
 
 #### Option 2: Direct Download (`.dmg`)
 
-1. Download the latest `SmoothSay-<version>-arm64.dmg` from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+1. Download [**SmoothSay-1.5.1-arm64.dmg**](https://github.com/r1soX/SmoothSay/releases/download/v1.5.1/SmoothSay-1.5.1-arm64.dmg) directly (or pick any version on [GitHub Releases](https://github.com/r1soX/SmoothSay/releases)).
 2. Drag **SmoothSay.app** into `/Applications` and launch it.
 3. Complete the quick Permissions sheet (**Microphone** + **Accessibility**; optional **Screen Recording** for Meeting Recorder system audio).
 4. Download **`TinyASR Ultra-Fast (38 MB)`** or **`Large v3 Turbo (Q5_0)`** in **Models & AI**.
@@ -152,9 +155,9 @@ Because SmoothSay is distributed as a free open-source app without a paid Apple 
 
 </details>
 
-### Windows (10 / 11 x64 — Beta, Pure Rust + GPUI)
+### Windows (10 / 11 x64 — Pure Rust + GPUI)
 
-1. Download the latest **`SmoothSay-Setup-x64.exe`** (`win-v*` release) from [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+1. Download [**SmoothSay-1.5.3-windows-x64-setup.exe**](https://github.com/r1soX/SmoothSay/releases/download/win-v1.5.3/SmoothSay-1.5.3-windows-x64-setup.exe) directly (or view all versions on [GitHub Releases](https://github.com/r1soX/SmoothSay/releases)).
 2. Run the NSIS installer (default folder `C:\SmoothSay` — portable data, models, and local `llama-server` live right beside the app).
 3. Download **`TinyASR Ultra-Fast (38 MB)`** or **`Whisper Large v3 Turbo`** in **Models & AI**.
 4. Built-in updater supports **Stable** and **Beta** channels with 1-click `.exe` installation.
