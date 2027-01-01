@@ -4,6 +4,11 @@ All notable changes to SmoothSay for Windows x64 (Pure Rust + GPUI).
 
 ## [Unreleased]
 
+## [1.5.2] - 2027-01-01
+
+### Added
+- **Launch at Login Startup Mode:** under **Settings → General**, enabling Launch at Login now lets you choose between **Minimized to tray** (`--minimized`, default) and **Open window**. When started minimized, hotkeys, dictation, and the floating HUD work immediately while clicking the tray icon opens the window on demand.
+
 ## [1.5.1] - 2026-12-31
 
 ### Added
