@@ -30,6 +30,9 @@ pub struct AppSettings {
     pub show_recording_timer: bool,
     pub recording_sounds: bool,
     pub launch_at_login: bool,
+    /// When `launch_at_login` is enabled, start silently in the system tray (`--minimized`) instead of opening the window.
+    #[serde(default = "default_true")]
+    pub launch_minimized: bool,
     /// `"ask"`, `"tray"`, or `"quit"`.
     pub close_behavior: String,
     pub auto_check_updates: bool,
@@ -66,6 +69,7 @@ impl Default for AppSettings {
             show_recording_timer: true,
             recording_sounds: true,
             launch_at_login: false,
+            launch_minimized: true,
             close_behavior: "ask".into(),
             auto_check_updates: true,
             update_channel: "stable".into(),
@@ -74,6 +78,10 @@ impl Default for AppSettings {
             watch_folder_format: "md".into(),
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl AppSettings {

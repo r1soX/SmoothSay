@@ -280,7 +280,12 @@ fn main() {
             let hud_win_slot: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));
             let last_hud_phase: Rc<RefCell<HudPhase>> = Rc::new(RefCell::new(HudPhase::Hidden));
 
-            spawn_main_window(Arc::clone(&rt_run), Rc::clone(&main_win_slot), cx);
+            let start_minimized = std::env::args().any(|a| a == "--minimized");
+            if start_minimized {
+                logger::info("Started with --minimized flag: staying quietly in Windows system tray");
+            } else {
+                spawn_main_window(Arc::clone(&rt_run), Rc::clone(&main_win_slot), cx);
+            }
 
             // App-level event loop (40ms): drives HUD lifecycle even when main window is closed to tray,
             // plus handles tray icon reopen & immediate quit!
