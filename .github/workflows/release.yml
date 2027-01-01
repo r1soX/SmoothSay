@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'mac-v*'
 
 permissions: {}
 
@@ -47,12 +48,18 @@ jobs:
         id: meta
         run: |
           TAG="$GITHUB_REF_NAME"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
-            echo "::error::Invalid release tag '$TAG'. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N."
+          if [[ ! "$TAG" =~ ^(mac-)?v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid release tag '$TAG'. Expected vX.Y.Z[-beta.N] or mac-vX.Y.Z[-beta.N]."
             exit 1
           fi
 
-          SHORT_VERSION="${TAG#v}"
+          SHORT_VERSION="${TAG#mac-}"
+          SHORT_VERSION="${SHORT_VERSION#v}"
+          if [[ "$TAG" == mac-v* ]]; then
+            INCLUDE_WINDOWS="false"
+          else
+            INCLUDE_WINDOWS="true"
+          fi
           if [[ "$SHORT_VERSION" == *"-beta."* ]]; then
             CHANNEL="beta"
             IS_PRERELEASE="true"
@@ -68,6 +75,7 @@ jobs:
           {
             echo "tag=$TAG"
             echo "short_version=$SHORT_VERSION"
+            echo "include_windows=$INCLUDE_WINDOWS"
             echo "channel=$CHANNEL"
             echo "is_prerelease=$IS_PRERELEASE"
             echo "build_number=$BUILD_NUMBER"
@@ -78,6 +86,7 @@ jobs:
       - name: Validate CHANGELOG.md and extract release artifacts
         env:
           SHORT_VERSION: ${{ steps.meta.outputs.short_version }}
+          INCLUDE_WINDOWS: ${{ steps.meta.outputs.include_windows }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p release_artifacts pages_site
@@ -93,16 +102,28 @@ jobs:
             --version "$SHORT_VERSION" \
             --repo "$REPO" \
             --releases-json-out pages_site/releases.en.json
-          python3 scripts/release/extract_changelog.py \
-            --changelog windows/CHANGELOG.md \
-            --version "$SHORT_VERSION" \
-            --repo "$REPO" \
-            --releases-json-out pages_site/releases-windows.json
-          python3 scripts/release/extract_changelog.py \
-            --changelog windows/CHANGELOG.en.md \
-            --version "$SHORT_VERSION" \
-            --repo "$REPO" \
-            --releases-json-out pages_site/releases-windows.en.json
+
+          if [ "$INCLUDE_WINDOWS" = "true" ]; then
+            WIN_RU_VER="$SHORT_VERSION"
+            WIN_EN_VER="$SHORT_VERSION"
+          else
+            WIN_RU_VER="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("windows/CHANGELOG.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+            WIN_EN_VER="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("windows/CHANGELOG.en.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          fi
+          if [ -n "$WIN_RU_VER" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog windows/CHANGELOG.md \
+              --version "$WIN_RU_VER" \
+              --repo "$REPO" \
+              --releases-json-out pages_site/releases-windows.json
+          fi
+          if [ -n "$WIN_EN_VER" ]; then
+            python3 scripts/release/extract_changelog.py \
+              --changelog windows/CHANGELOG.en.md \
+              --version "$WIN_EN_VER" \
+              --repo "$REPO" \
+              --releases-json-out pages_site/releases-windows.en.json
+          fi
 
       - name: Validate required secrets and signing mode
         id: signing
@@ -491,6 +512,7 @@ jobs:
 
   build-windows:
     name: Build SmoothSay for Windows x64 (.exe)
+    if: startsWith(github.ref_name, 'v')
     runs-on: windows-latest
     permissions:
       contents: read
@@ -565,6 +587,7 @@ jobs:
   attach-windows-release:
     name: Attach Windows Installer to GitHub Release
     needs: [release, build-windows]
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

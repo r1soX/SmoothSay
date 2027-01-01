@@ -7,17 +7,22 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Windows release tag (e.g. win-v1.0.0)"
+        description: "Windows-only release tag (e.g. win-v1.5.2 or win-v1.5.2-beta.1)"
         required: true
         type: string
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   release-windows:
     name: Build & Publish SmoothSay for Windows (.exe)
     runs-on: windows-latest
+
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -47,6 +52,19 @@ jobs:
           echo "version=$ver" >> $env:GITHUB_OUTPUT
           echo "build=$commits-$sha" >> $env:GITHUB_OUTPUT
           python scripts/release/sync_windows_version.py --windows-root windows --version "$ver"
+
+      - name: Validate windows/CHANGELOG.md and extract release notes
+        shell: pwsh
+        env:
+          SHORT_VERSION: ${{ steps.meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release_artifacts_win | Out-Null
+          python scripts/release/extract_changelog.py `
+            --changelog windows/CHANGELOG.md `
+            --version "$($env:SHORT_VERSION)" `
+            --repo "$($env:REPO)" `
+            --release-notes-out release_artifacts_win/release_notes_win.md
 
       - name: Run smoothsay-core unit tests
         working-directory: windows
@@ -100,12 +118,70 @@ jobs:
               "release_artifacts_win/$exeName" `
               "release_artifacts_win/SHA256SUMS-windows.txt" `
               --title "SmoothSay for Windows v$($env:SHORT_VERSION)" `
-              --notes-file windows/CHANGELOG.md `
+              --notes-file release_artifacts_win/release_notes_win.md `
               --prerelease
           } else {
             gh release create "$env:TAG" `
               "release_artifacts_win/$exeName" `
               "release_artifacts_win/SHA256SUMS-windows.txt" `
               --title "SmoothSay for Windows v$($env:SHORT_VERSION)" `
-              --notes-file windows/CHANGELOG.md
+              --notes-file release_artifacts_win/release_notes_win.md
           }
+
+  update-windows-pages:
+    name: Refresh Windows Changelog Feed (Preserving macOS Appcast)
+    needs: release-windows
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble Pages site with fresh Windows feeds while preserving macOS appcast
+        env:
+          SHORT_VERSION: ${{ needs.release-windows.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p pages_site/assets/screenshots
+
+          # Preserve live macOS Sparkle appcast.xml untouched (macOS never sees win-v* releases)
+          HTTP_CODE="$(curl -sSL -w '%{http_code}' -o pages_site/appcast.xml https://r1sox.github.io/SmoothSay/appcast.xml || true)"
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Failed to fetch existing appcast.xml (HTTP ${HTTP_CODE:-unknown}). Refusing to overwrite macOS feed."
+            exit 1
+          fi
+
+          # Preserve macOS changelogs too
+          LATEST_MAC_RU="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("CHANGELOG.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_MAC_RU" ]; then
+            python3 scripts/release/extract_changelog.py --changelog CHANGELOG.md --version "$LATEST_MAC_RU" --repo "$REPO" --releases-json-out pages_site/releases.json
+          fi
+          LATEST_MAC_EN="$(python3 -c 'import re; from pathlib import Path; m = re.search(r"^## \[([0-9][^\]]*)\]", Path("CHANGELOG.en.md").read_text(encoding="utf-8"), re.M); print(m.group(1) if m else "")')"
+          if [ -n "$LATEST_MAC_EN" ]; then
+            python3 scripts/release/extract_changelog.py --changelog CHANGELOG.en.md --version "$LATEST_MAC_EN" --repo "$REPO" --releases-json-out pages_site/releases.en.json
+          fi
+
+          # Publish fresh Windows-only changelog feeds
+          python3 scripts/release/extract_changelog.py --changelog windows/CHANGELOG.md --version "$SHORT_VERSION" --repo "$REPO" --releases-json-out pages_site/releases-windows.json
+          python3 scripts/release/extract_changelog.py --changelog windows/CHANGELOG.en.md --version "$SHORT_VERSION" --repo "$REPO" --releases-json-out pages_site/releases-windows.en.json
+
+          cp site/index.html pages_site/index.html
+          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
+          touch pages_site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages_site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
