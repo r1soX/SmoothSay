@@ -563,24 +563,24 @@
       </div>
 
       <div class="hero-shot">
-        <img src="./assets/screenshots/overview.png" alt="SmoothSay Overview" data-zoom />
+        <img src="./assets/screenshots/en/overview.png" data-shot="overview.png" alt="SmoothSay Overview" data-zoom />
       </div>
 
       <div class="shot-grid">
         <div class="shot-card">
-          <img src="./assets/screenshots/models-and-ai.png" alt="Models & AI Hub (Whisper, TinyASR, NVIDIA Parakeet, Qwen)" data-zoom />
+          <img src="./assets/screenshots/en/models-and-ai.png" data-shot="models-and-ai.png" alt="Models & AI Hub (Whisper, TinyASR, NVIDIA Parakeet, Qwen)" data-zoom />
           <div class="shot-caption" data-i18n="cap_models">Models &amp; AI: Whisper, TinyASR, NVIDIA Parakeet &amp; Qwen2.5</div>
         </div>
         <div class="shot-card">
-          <img src="./assets/screenshots/settings-hud.png" alt="HUD Appearance & Settings" data-zoom />
+          <img src="./assets/screenshots/en/settings-hud.png" data-shot="settings-hud.png" alt="HUD Appearance & Settings" data-zoom />
           <div class="shot-caption" data-i18n="cap_hud">5 Voice-Reactive HUD Animations &amp; Live Preview</div>
         </div>
         <div class="shot-card">
-          <img src="./assets/screenshots/files-and-video.png" alt="Files, Video & Meeting Recorder" data-zoom />
+          <img src="./assets/screenshots/en/files-and-video.png" data-shot="files-and-video.png" alt="Files, Video & Meeting Recorder" data-zoom />
           <div class="shot-caption" data-i18n="cap_files">Files, Video, Meeting Recorder &amp; Watch Folder</div>
         </div>
         <div class="shot-card">
-          <img src="./assets/screenshots/updates.png" alt="Updates & Version History" data-zoom />
+          <img src="./assets/screenshots/en/updates.png" data-shot="updates.png" alt="Updates & Version History" data-zoom />
           <div class="shot-caption" data-i18n="cap_updates">Stable / Beta Channels &amp; Version History</div>
         </div>
       </div>
@@ -797,6 +797,10 @@
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         const key = el.getAttribute("data-i18n");
         if (dict[key]) el.textContent = dict[key];
+      });
+      document.querySelectorAll("[data-shot]").forEach((img) => {
+        const file = img.getAttribute("data-shot");
+        img.src = lang === "ru" ? `./assets/screenshots/${file}` : `./assets/screenshots/en/${file}`;
       });
     }
 

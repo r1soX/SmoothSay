@@ -266,14 +266,15 @@ fn main() {
         .with_quit_mode(QuitMode::Explicit)
         .with_assets(SmoothSayAssets)
         .run(move |cx: &mut App| {
-            let inter_bytes: &'static [u8] = include_bytes!("../assets/Inter-Regular.ttf");
+            let sf_regular: &'static [u8] = include_bytes!("../assets/SF-Pro-Text-Regular.otf");
+            let sf_semibold: &'static [u8] = include_bytes!("../assets/SF-Pro-Text-Semibold.otf");
             if let Err(err) = cx
                 .text_system()
-                .add_fonts(vec![Cow::Borrowed(inter_bytes)])
+                .add_fonts(vec![Cow::Borrowed(sf_regular), Cow::Borrowed(sf_semibold)])
             {
-                logger::error(&format!("Failed to load embedded Inter font: {err:#}"));
+                logger::error(&format!("Failed to load embedded SF Pro Text fonts: {err:#}"));
             } else {
-                logger::info("Loaded embedded Inter font into GPUI DirectWrite text system");
+                logger::info("Loaded embedded SF Pro Text fonts into GPUI DirectWrite text system");
             }
 
             let main_win_slot: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::new(RefCell::new(None));

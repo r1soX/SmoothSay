@@ -469,7 +469,7 @@ jobs:
           touch pages_site/.nojekyll
           mkdir -p pages_site/assets/screenshots
           cp site/index.html pages_site/index.html
-          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp -R assets/screenshots/. pages_site/assets/screenshots/
           cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
 
       - name: Publish GitHub Release
