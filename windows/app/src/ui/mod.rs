@@ -548,7 +548,7 @@ impl Render for SmoothSayView {
         div()
             .relative()
             .size_full()
-            .font_family("Inter")
+            .font_family("SF Pro Text")
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::handle_mouse_down))

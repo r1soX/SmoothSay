@@ -63,14 +63,26 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/files-and-video.png" alt="Файлы, видео и запись созвонов" />
+      <img src="assets/screenshots/models-and-ai.png" alt="Модели и ИИ (Whisper, TinyASR, NVIDIA Parakeet, Qwen)" />
       <br />
-      <sub><b>Файлы, созвоны (`[Вы]` / `[Собеседник]`) и авто-папка</b></sub>
+      <sub><b>Модели и ИИ: Whisper, TinyASR (38 МБ), NVIDIA Parakeet и Qwen2.5</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/settings-hud.png" alt="Стеклянный HUD и настройки" />
+      <img src="assets/screenshots/settings-hud.png" alt="Плавающий HUD и настройки" />
       <br />
-      <sub><b>Стеклянный HUD, 5 анимаций и компактные настройки</b></sub>
+      <sub><b>Плавающий HUD, 5 голосовых анимаций и предпросмотр</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/files-and-video.png" alt="Файлы, видео и запись созвонов" />
+      <br />
+      <sub><b>Файлы, созвоны (<code>[Вы]</code> / <code>[Собеседник]</code>) и авто-папка</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/updates.png" alt="Обновления и сворачиваемая история версий" />
+      <br />
+      <sub><b>Каналы Стабильный / Бета и сворачиваемая история версий</b></sub>
     </td>
   </tr>
 </table>

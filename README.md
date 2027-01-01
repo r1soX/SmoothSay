@@ -21,7 +21,7 @@
 
 <br />
 
-<img src="assets/screenshots/overview.png" alt="SmoothSay Overview" width="820" />
+<img src="assets/screenshots/en/overview.png" alt="SmoothSay Overview" width="820" />
 
 </div>
 
@@ -63,14 +63,26 @@ Most macOS dictation tools either lock basic features behind **$15–30/mo subsc
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/files-and-video.png" alt="Files, Video & Meeting Recorder" />
+      <img src="assets/screenshots/en/models-and-ai.png" alt="Models & AI Hub (Whisper, TinyASR, NVIDIA Parakeet, Qwen)" />
       <br />
-      <sub><b>Files, Meetings (`[You]` / `[Other]`) & Watch Folder</b></sub>
+      <sub><b>Models &amp; AI: Whisper, TinyASR (38 MB), NVIDIA Parakeet &amp; Qwen2.5</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/settings-hud.png" alt="Floating HUD Appearance & Settings" />
+      <img src="assets/screenshots/en/settings-hud.png" alt="Floating HUD Appearance & Settings" />
       <br />
-      <sub><b>Frosted-Glass HUD, 5 Animations & Focused Settings</b></sub>
+      <sub><b>Floating HUD, 5 Voice-Reactive Animations &amp; Preview</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/files-and-video.png" alt="Files, Video & Meeting Recorder" />
+      <br />
+      <sub><b>Files, Meetings (<code>[You]</code> / <code>[Other]</code>) &amp; Watch Folder</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en/updates.png" alt="Updates & Collapsible Version History" />
+      <br />
+      <sub><b>Stable / Beta Release Channels &amp; Version History</b></sub>
     </td>
   </tr>
 </table>

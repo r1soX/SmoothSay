@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "site/**"
+      - "assets/screenshots/**"
   workflow_dispatch:
     inputs:
       sync_release_tag:
@@ -83,7 +84,7 @@ jobs:
           fi
 
           cp site/index.html pages_site/index.html
-          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp -R assets/screenshots/. pages_site/assets/screenshots/
           cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
           touch pages_site/.nojekyll
 
@@ -203,7 +204,7 @@ jobs:
             --min-system-version "14.0"
 
           cp site/index.html pages_site/index.html
-          cp assets/screenshots/*.png pages_site/assets/screenshots/
+          cp -R assets/screenshots/. pages_site/assets/screenshots/
           cp Sources/SmoothSayApp/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png pages_site/assets/icon.png
           touch pages_site/.nojekyll
 
