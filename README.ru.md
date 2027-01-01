@@ -17,7 +17,10 @@
 [![Лицензия: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](LICENSE)
 [![Boosty](https://img.shields.io/badge/Поддержать-Boosty-F15F2C?style=flat-square)](https://boosty.to/r1soX)
 
-[Сайт](https://r1sox.github.io/SmoothSay/) · [Скачать последний релиз](https://github.com/r1soX/SmoothSay/releases) · [Changelog macOS](CHANGELOG.md) · [Changelog Windows](windows/CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues) · [Поддержать проект](https://boosty.to/r1soX)
+[![Скачать macOS (.dmg)](https://img.shields.io/badge/Скачать%20macOS%20(v1.5.1)-.dmg-10B981?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/r1soX/SmoothSay/releases/download/v1.5.1/SmoothSay-1.5.1-arm64.dmg)
+[![Скачать Windows x64 (.exe)](https://img.shields.io/badge/Скачать%20Windows%20x64%20(v1.5.3)-.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/r1soX/SmoothSay/releases/download/win-v1.5.3/SmoothSay-1.5.3-windows-x64-setup.exe)
+
+[Сайт](https://r1sox.github.io/SmoothSay/) · [Все релизы](https://github.com/r1soX/SmoothSay/releases) · [Changelog macOS](CHANGELOG.md) · [Changelog Windows](windows/CHANGELOG.md) · [Сообщить об ошибке](https://github.com/r1soX/SmoothSay/issues) · [Поддержать проект](https://boosty.to/r1soX)
 
 <br />
 
@@ -135,7 +138,7 @@ brew install --cask smoothsay
 
 #### Вариант 2: Скачать `.dmg` вручную
 
-1. Скачайте последний `SmoothSay-<версия>-arm64.dmg` на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+1. Скачайте [**SmoothSay-1.5.1-arm64.dmg**](https://github.com/r1soX/SmoothSay/releases/download/v1.5.1/SmoothSay-1.5.1-arm64.dmg) напрямую (или выберите нужную версию на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases)).
 2. Перетащите **SmoothSay.app** в `/Applications` и запустите.
 3. Выдайте два разрешения (**Микрофон** и **Универсальный доступ**; **Запись экрана** — только по желанию для системного звука созвонов).
 4. Скачайте **`TinyASR Ultra-Fast (38 МБ)`** или **`Large v3 Turbo (Q5_0)`** во вкладке **«Модели и ИИ»**.
@@ -152,9 +155,9 @@ brew install --cask smoothsay
 
 </details>
 
-### Windows (10 / 11 x64 — Бета, Pure Rust + GPUI)
+### Windows (10 / 11 x64 — Pure Rust + GPUI)
 
-1. Скачайте установщик **`SmoothSay-Setup-x64.exe`** (релиз с тегом `win-v*`) на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases).
+1. Скачайте установщик [**SmoothSay-1.5.3-windows-x64-setup.exe**](https://github.com/r1soX/SmoothSay/releases/download/win-v1.5.3/SmoothSay-1.5.3-windows-x64-setup.exe) напрямую (или посмотрите все версии на [GitHub Releases](https://github.com/r1soX/SmoothSay/releases)).
 2. Запустите установщик (по умолчанию устанавливается в `C:\SmoothSay` — все модели, настройки и локальный `llama-server` хранятся рядом с программой).
 3. Скачайте **`TinyASR Ultra-Fast (38 МБ)`** или **`Whisper Large v3 Turbo`** во вкладке **«Модели и ИИ»**.
 4. Встроенный апдейтер поддерживает каналы **Стабильный** и **Бета** с установкой обновлений в 1 клик.
