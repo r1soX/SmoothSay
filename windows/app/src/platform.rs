@@ -609,7 +609,7 @@ pub fn open_file_in_default_app(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+pub fn set_launch_at_login(enabled: bool, minimized: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -617,7 +617,11 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
         if enabled {
-            let val = format!("\"{}\"", exe.to_string_lossy());
+            let val = if minimized {
+                format!("\"{}\" --minimized", exe.to_string_lossy())
+            } else {
+                format!("\"{}\"", exe.to_string_lossy())
+            };
             let _ = std::process::Command::new("reg")
                 .args(["add", key, "/v", "SmoothSay", "/t", "REG_SZ", "/d", &val, "/f"])
                 .creation_flags(CREATE_NO_WINDOW)
@@ -632,7 +636,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = enabled;
+        let _ = (enabled, minimized);
         Ok(())
     }
 }

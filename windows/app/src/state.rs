@@ -353,7 +353,8 @@ impl AppRuntime {
         let (changed_hotkey, changed_login, switched_stt, switched_llm, changed_lang) = {
             if let Ok(mut guard) = self.settings.lock() {
                 let hk = guard.hotkey_trigger != next.hotkey_trigger || guard.hotkey_vk != next.hotkey_vk;
-                let login = guard.launch_at_login != next.launch_at_login;
+                let login = guard.launch_at_login != next.launch_at_login
+                    || guard.launch_minimized != next.launch_minimized;
                 let stt = guard.selected_model_id != next.selected_model_id;
                 let llm = guard.selected_llm_model_id != next.selected_llm_model_id;
                 let lang = guard.ui_language != next.ui_language;
@@ -380,7 +381,7 @@ impl AppRuntime {
                 set_hotkey_trigger(&next.hotkey_trigger, next.hotkey_vk);
             }
             if changed_login {
-                let _ = set_launch_at_login(next.launch_at_login);
+                let _ = set_launch_at_login(next.launch_at_login, next.launch_minimized);
             }
             if let Err(err) = next.save(&rt.settings_path) {
                 logger::error(&format!("Failed to save settings: {err}"));

@@ -533,6 +533,10 @@ fn render_general(view: &SmoothSayView, is_ru: bool) -> Div {
     let s_en = settings.clone();
     let rt_login = Arc::clone(&view.runtime);
     let s_login = settings.clone();
+    let rt_min_tray = Arc::clone(&view.runtime);
+    let s_min_tray = settings.clone();
+    let rt_min_win = Arc::clone(&view.runtime);
+    let s_min_win = settings.clone();
     let rt_snd = Arc::clone(&view.runtime);
     let s_snd = settings.clone();
 
@@ -598,6 +602,47 @@ fn render_general(view: &SmoothSayView, is_ru: bool) -> Div {
                 rt_login.save_settings(next);
             }),
         ))
+        .when(settings.launch_at_login, |d| {
+            d.child(
+                div()
+                    .w_full()
+                    .pl(px(14.0))
+                    .border_l_2()
+                    .border_color(rgba(0x10B98144))
+                    .child(setting_row(
+                        t("Режим автозапуска", "Startup Mode"),
+                        Some(SharedString::from(t(
+                            "Запускать тихо в системном трее или сразу открывать окно",
+                            "Start quietly in the system tray or open the main window",
+                        ))),
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(chip_btn(
+                                "login-mode-tray",
+                                t("Свёрнуто в трей", "Minimized to tray"),
+                                settings.launch_minimized,
+                                move |_, _, _| {
+                                    let mut next = s_min_tray.clone();
+                                    next.launch_minimized = true;
+                                    rt_min_tray.save_settings(next);
+                                },
+                            ))
+                            .child(chip_btn(
+                                "login-mode-win",
+                                t("Открывать окно", "Open window"),
+                                !settings.launch_minimized,
+                                move |_, _, _| {
+                                    let mut next = s_min_win.clone();
+                                    next.launch_minimized = false;
+                                    rt_min_win.save_settings(next);
+                                },
+                            )),
+                    )),
+            )
+        })
         .child(divider())
         .child(setting_row(
             t("Звуки начала и конца записи", "Recording Start & Stop Sounds"),

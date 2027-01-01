@@ -816,12 +816,26 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("open"); });
 
     // Fetch latest GitHub Releases to wire direct macOS (.dmg) & Windows (.exe) links and version badge
-    fetch("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=20")
+    fetch("https://api.github.com/repos/r1soX/SmoothSay/releases?per_page=25")
       .then((r) => (r.ok ? r.json() : null))
       .then((list) => {
         if (!Array.isArray(list)) return;
-        const macRel = list.find((r) => !r.draft && !r.prerelease && r.tag_name && /^v\d/.test(r.tag_name));
-        const winRel = list.find((r) => !r.draft && (r.assets || []).some((a) => a.name && a.name.toLowerCase().endsWith(".exe")));
+        const macRel = list.find(
+          (r) =>
+            !r.draft &&
+            !r.prerelease &&
+            r.tag_name &&
+            /^(mac-)?v\d/.test(r.tag_name) &&
+            (r.assets || []).some((a) => a.name && a.name.endsWith(".dmg"))
+        );
+        const winRel = list.find(
+          (r) =>
+            !r.draft &&
+            !r.prerelease &&
+            r.tag_name &&
+            /^(win-)?v\d/.test(r.tag_name) &&
+            (r.assets || []).some((a) => a.name && a.name.toLowerCase().endsWith(".exe"))
+        );
         if (macRel) {
           const dmg = (macRel.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
           if (dmg && dmg.browser_download_url) {
@@ -836,11 +850,15 @@
             document.getElementById("card-download-win").href = exe.browser_download_url;
           }
         }
-        if (macRel && winRel && macRel.tag_name === winRel.tag_name) {
-          document.getElementById("version-badge").textContent = `${macRel.tag_name} · macOS & Windows x64 · 100% Offline`;
-        } else if (macRel) {
-          const wPart = winRel ? ` · Windows ${winRel.tag_name.replace(/^win-/, "")}` : "";
-          document.getElementById("version-badge").textContent = `macOS ${macRel.tag_name}${wPart} · 100% Offline`;
+        const mVer = macRel ? macRel.tag_name.replace(/^mac-/, "") : "";
+        const wVer = winRel ? winRel.tag_name.replace(/^win-/, "") : "";
+        if (mVer && wVer && mVer === wVer) {
+          document.getElementById("version-badge").textContent = `${mVer} · macOS & Windows x64 · 100% Offline`;
+        } else if (mVer || wVer) {
+          const parts = [];
+          if (mVer) parts.push(`macOS ${mVer}`);
+          if (wVer) parts.push(`Windows ${wVer}`);
+          document.getElementById("version-badge").textContent = `${parts.join(" · ")} · 100% Offline`;
         }
       })
       .catch(() => {});
